@@ -31,6 +31,8 @@ export class Game {
   restart(): void;
   toMenu(): void;
   setAuto(auto: boolean): void;
+  setTouchControl(control: 'throttle' | 'brake' | 'left' | 'right', active: boolean): void;
+  setCameraSwipe(angle: number): void;
   setMuted(m: boolean): void;
   dispose(): void;
 }

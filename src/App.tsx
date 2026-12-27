@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { Game, type LapEvent, type Phase } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { Hud, type HudHandle } from "./Hud";
@@ -68,6 +68,78 @@ function Controls() {
   );
 }
 
+type TouchControl = "throttle" | "brake" | "left" | "right";
+
+function TouchButton({ children, label, onHold, wide = false }: { children: ReactNode; label: string; onHold: (active: boolean) => void; wide?: boolean }) {
+  const [pressed, setPressed] = useState(false);
+  const press = () => {
+    setPressed(true);
+    onHold(true);
+  };
+  const release = () => {
+    setPressed(false);
+    onHold(false);
+  };
+  const releasePointer = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    release();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      onPointerDown={(e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        press();
+      }}
+      onPointerUp={releasePointer}
+      onPointerCancel={releasePointer}
+      onLostPointerCapture={release}
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
+          e.preventDefault();
+          e.stopPropagation();
+          press();
+        }
+      }}
+      onKeyUp={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          release();
+        }
+      }}
+      onBlur={release}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`flex touch-none select-none items-center justify-center rounded-full border border-paper/40 bg-ink/80 font-bold shadow-lg transition-colors focus-visible:outline-2 focus-visible:outline-paper ${wide ? "h-11 min-w-14 px-3 text-[11px]" : "size-11 text-lg"} ${pressed ? "bg-hot text-ink" : "text-paper"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function MobileControls({ game }: { game: Game }) {
+  const hold = (control: TouchControl, active: boolean) => game.setTouchControl(control, active);
+  return (
+    <div className="mobile-controls pointer-events-none absolute inset-x-0 bottom-[11rem] z-20 items-end justify-between px-4" aria-label="Kontrol mobile">
+      <div role="group" aria-label="Belok" className="pointer-events-auto flex flex-col items-center gap-1">
+        <span className="text-[10px] font-bold text-paper/80">Belok</span>
+        <div className="flex gap-1">
+          <TouchButton label="Belok kiri" onHold={(active) => hold("left", active)}>◀</TouchButton>
+          <TouchButton label="Belok kanan" onHold={(active) => hold("right", active)}>▶</TouchButton>
+        </div>
+      </div>
+      <div role="group" aria-label="Gas dan rem" className="pointer-events-auto flex gap-2">
+        <TouchButton wide label="Gas" onHold={(active) => hold("throttle", active)}>Gas</TouchButton>
+        <TouchButton wide label="Rem" onHold={(active) => hold("brake", active)}>Rem</TouchButton>
+      </div>
+    </div>
+  );
+}
+
 function Segmented({ label, options, value, onChange }: { label: string; options: [string, boolean][]; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <fieldset className="flex items-center justify-between gap-4 text-sm">
@@ -98,12 +170,21 @@ function Segmented({ label, options, value, onChange }: { label: string; options
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const hud = useRef<HudHandle>(null);
+  const swipe = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [game, setGame] = useState<Game | null>(null);
   const [phase, setPhase] = useState<Phase>("menu");
   const [auto, setAuto] = useState(true);
   const [muted, setMuted] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
+
+  const isMobilePortrait = () => window.matchMedia("(max-width: 767px) and (orientation: portrait)").matches;
+  const finishSwipe = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!swipe.current || swipe.current.pointerId !== e.pointerId) return;
+    swipe.current = null;
+    game?.setCameraSwipe(0);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
 
   useEffect(() => {
     let g: Game | null = null;
@@ -143,6 +224,13 @@ export default function App() {
   }, []);
 
   useEffect(() => game?.setAuto(auto), [game, auto]);
+
+  useEffect(() => {
+    if (phase === "running") return;
+    swipe.current = null;
+    game?.setCameraSwipe(0);
+    (["throttle", "brake", "left", "right"] as const).forEach((control) => game?.setTouchControl(control, false));
+  }, [game, phase]);
 
   const begin = () => {
     setToast(null);
@@ -191,7 +279,29 @@ export default function App() {
 
   return (
     <main className="fixed inset-0">
-      <canvas ref={canvas} className="block h-full w-full" aria-label="Game balap motor Time Attack" />
+      <canvas
+        ref={canvas}
+        className="block h-full w-full touch-none"
+        aria-label="Game balap motor Time Attack"
+        onPointerDown={(e) => {
+          if (phase !== "running" || e.pointerType === "mouse" || !isMobilePortrait()) return;
+          e.preventDefault();
+          swipe.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const current = swipe.current;
+          if (!current || current.pointerId !== e.pointerId) return;
+          const dx = e.clientX - current.x;
+          const dy = e.clientY - current.y;
+          if ((Math.abs(dx) < 8 && Math.abs(dy) < 8) || Math.abs(dy) > Math.abs(dx)) return;
+          const angle = Math.max(-Math.PI, Math.min(Math.PI, (-dx / 120) * (Math.PI / 2)));
+          game?.setCameraSwipe(angle);
+        }}
+        onPointerUp={finishSwipe}
+        onPointerCancel={finishSwipe}
+        onLostPointerCapture={finishSwipe}
+      />
 
       {!game && !error && <div className="absolute inset-0 grid place-items-center bg-ink text-sm text-mute">Menyiapkan sirkuit…</div>}
       {error && (
@@ -215,6 +325,8 @@ export default function App() {
           }}
         />
       )}
+
+      {game && phase === "running" && <MobileControls game={game} />}
 
       {toast && phase === "running" && (
         <div className="hud pointer-events-none absolute inset-x-0 top-[12%] flex justify-center">
@@ -240,7 +352,7 @@ export default function App() {
           <div className="mt-7">
             <Button primary onClick={begin}>Mulai balapan</Button>
           </div>
-          <p className="mt-3 hidden text-sm text-[#ff6a48] [@media(hover:none)]:block">Game ini dimainkan dengan keyboard.</p>
+          <p className="mt-3 hidden text-sm text-[#ff6a48] [@media(hover:none)]:block">Di mobile, geser layar untuk kamera dan gunakan tombol gas, rem, serta belok.</p>
           <div className="mt-7">{settings}</div>
           <div className="mt-7 border-t border-paper/15 pt-5">
             <Controls />

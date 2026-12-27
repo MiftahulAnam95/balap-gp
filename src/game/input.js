@@ -13,6 +13,7 @@ const HOLD = {
   KeyJ: 'lookLeft',
   KeyL: 'lookRight',
 };
+const VIRTUAL_HOLD = new Set(['throttle', 'brake', 'left', 'right']);
 const TAP = {
   ShiftLeft: 'up',
   ShiftRight: 'up',
@@ -29,6 +30,7 @@ const TAP = {
 export class Input {
   constructor(onAction, isPlaying) {
     this.keys = new Set();
+    this.virtual = new Set();
     this.lastSteer = 0;
     this.lastRiderLean = 0;
     this.down = (e) => {
@@ -51,12 +53,25 @@ export class Input {
       } else onAction(tap);
     };
     this.up = (e) => this.keys.delete(e.code);
-    this.clear = () => this.keys.clear();
+    this.clear = () => {
+      this.keys.clear();
+      this.virtual.clear();
+    };
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
     window.addEventListener('blur', this.clear);
     this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0, look: null, riderLean: 0 };
     this.look = null;
+  }
+
+  /** Input dari tombol touch/pointer tanpa mengubah status keyboard. */
+  setVirtualHold(action, active) {
+    if (!VIRTUAL_HOLD.has(action)) return;
+    if (active) {
+      this.virtual.add(action);
+      if (action === 'left') this.lastSteer = -1;
+      if (action === 'right') this.lastSteer = 1;
+    } else this.virtual.delete(action);
   }
 
   read() {
@@ -67,8 +82,9 @@ export class Input {
     const s = this.state;
     s.throttle = s.brake = s.rearBrake = 0;
     s.look = null;
-    for (const k of this.keys) {
-      const a = HOLD[k];
+    const actions = [...this.keys].map((key) => HOLD[key]).concat([...this.virtual]);
+    for (const a of actions) {
+      if (!a) continue;
       if (a === 'left') l = true;
       else if (a === 'right') r = true;
       else if (a === 'lookBack') s.look = 'back';

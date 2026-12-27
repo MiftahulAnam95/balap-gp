@@ -54,6 +54,17 @@ body,
   text-shadow: 0 0.04em 0.25em rgb(0 0 0 / 0.55);
 }
 
+/* Kontrol touch hanya muncul pada tampilan mobile vertical. */
+.mobile-controls {
+  display: none;
+}
+
+@media (max-width: 767px) and (orientation: portrait) {
+  .mobile-controls {
+    display: flex;
+  }
+}
+
 .key {
   display: inline-flex;
   min-width: 1.9em;
