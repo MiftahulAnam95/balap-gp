@@ -251,7 +251,8 @@ export class BikeModel {
     this.disposed = false;
     // Motor procedural disembunyikan setelah Ducati siap; pembalap dan dash tetap dipakai.
     this.legacyMotorObjects = [
-      ...this.body.children,
+      // chassis adalah induk pembalap, jadi tidak boleh ikut disembunyikan.
+      ...this.body.children.filter((o) => o !== this.chassis),
       ...this.chassis.children.filter((o) => o !== this.rider && o !== this.dashMesh),
     ];
     this.root.traverse((o) => {
@@ -274,6 +275,9 @@ export class BikeModel {
         asset.dispose();
         return;
       }
+      // Pastikan pembalap tetap aktif meskipun motor procedural diganti.
+      this.chassis.visible = true;
+      this.rider.visible = true;
       for (const object of this.legacyMotorObjects) object.visible = false;
       this.screen.visible = false;
       this.body.add(asset.root);
