@@ -253,11 +253,11 @@ export class BikeModel {
     this.firstPerson = false;
     this.lastState = null;
     this.riderTargets = {
+      arms: [],
+      legs: [],
+      lengths: { upper: this.U, lower: this.F, thigh: this.T, calf: this.S },
       torsoPosition: new THREE.Vector3(),
       torsoQuaternion: new THREE.Quaternion(),
-      footPosition: new THREE.Vector3(),
-      look: 0,
-      steer: 0,
     };
     this.disposed = false;
     // Motor procedural disembunyikan setelah Ducati siap; pembalap dan dash tetap dipakai.
@@ -778,6 +778,8 @@ export class BikeModel {
     }
     const { hang, tuck, brake, look } = pose;
     const targets = this.riderTargets;
+    targets.arms.length = 0;
+    targets.legs.length = 0;
     const ah = Math.abs(hang);
     const sgn = Math.sign(hang) || 1;
 
@@ -791,34 +793,8 @@ export class BikeModel {
     targets.torsoPosition.copy(torso.position);
     targets.torsoQuaternion.copy(torso.quaternion);
 
-    targets.footPosition.set(0, 0, 0);
-    for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? 1 : -1;
-      const inner = -side * sgn > 0 ? ah : 0;
-      targets.footPosition.add(V(side * (0.222 + inner * 0.02), 0.475, -0.435));
-    }
-    targets.footPosition.multiplyScalar(0.5);
-    targets.look = look;
-    targets.steer = st;
-
-    if (this.assetRider) {
-      // Bind pose tetap utuh. Footpeg menjadi anchor utama agar rider tidak
-      // melayang; tidak ada IK atau perubahan bone/mesh saat aset aktif.
-      this.assetRider.pose({
-        torsoPosition: targets.torsoPosition,
-        torsoQuaternion: targets.torsoQuaternion,
-        footPosition: targets.footPosition,
-        look,
-        steer: st,
-      });
-      return;
-    }
-
-    const headPosition = V(0, 0, 0)
-      .copy(this.neck)
-      .applyMatrix4(torso.matrix)
-      .add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
-    this.head.position.copy(headPosition);
+    const n = V(0, 0, 0).copy(this.neck).applyMatrix4(torso.matrix);
+    this.head.position.copy(n).add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
     this.head.rotation.order = 'YXZ';
     this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.42, -hang * 0.32);
 
@@ -835,7 +811,9 @@ export class BikeModel {
       const reach = TMP.subVectors(wrist, sh).length();
       const max = (this.U + this.F) * 0.985;
       if (reach > max) sh.lerp(wrist, 1 - max / reach);
-      const el = this.solve(sh, wrist, this.U, this.F, V(side * 1, -0.55 - inner * 0.4, -0.25), V(0, 0, 0));
+      const armPole = V(side * 1, -0.55 - inner * 0.4, -0.25);
+      const el = this.solve(sh, wrist, this.U, this.F, armPole, V(0, 0, 0));
+      targets.arms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armPole };
       this.aim(this.upper[i], sh, el);
       this.aim(this.fore[i], el, wrist);
       this.hands[i].position.copy(hand);
@@ -843,13 +821,25 @@ export class BikeModel {
       // kaki
       const hp = V(0, 0, 0).copy(this.hip[i]).applyMatrix4(torso.matrix);
       const ankle = V(side * (0.222 + inner * 0.02), 0.475, -0.435);
-      const kn = this.solve(hp, ankle, this.T, this.S, V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1), V(0, 0, 0));
+      const legPole = V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1);
+      const kn = this.solve(hp, ankle, this.T, this.S, legPole, V(0, 0, 0));
       this.aim(this.thigh[i], hp, kn);
       this.aim(this.shin[i], kn, ankle);
       this.knee[i].position.copy(kn);
       this.boots[i].position.set(ankle.x, ankle.y - 0.03, ankle.z + 0.035);
       this.boots[i].rotation.set(0.22, side * (0.12 + inner * 0.35), 0);
+      targets.legs[i] = { hip: hp.clone(), ankle: ankle.clone(), pole: legPole, bootQuaternion: this.boots[i].quaternion.clone() };
     }
+    const assetPose = this.assetRider?.pose({
+      torsoPosition: targets.torsoPosition,
+      torsoQuaternion: targets.torsoQuaternion,
+      arms: targets.arms,
+      legs: targets.legs,
+      lengths: targets.lengths,
+      headPosition: this.head.position,
+      headQuaternion: this.head.quaternion,
+    });
+    if (assetPose?.headPosition) this.head.position.copy(assetPose.headPosition);
   }
 
   dispose() {
