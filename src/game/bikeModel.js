@@ -653,6 +653,9 @@ export class BikeModel {
   }
 
   setFirstPerson(on) {
+    // Grup rider harus aktif; hanya mesh yang memang disembunyikan untuk first-person.
+    this.chassis.visible = true;
+    this.rider.visible = true;
     for (const m of [this.head, this.torso, ...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !on;
     // Dengan Ducati, kaca aslinya dipakai; kaca procedural tidak boleh muncul ganda.
     this.screen.visible = !this.ducati;

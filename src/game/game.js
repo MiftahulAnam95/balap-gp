@@ -234,10 +234,10 @@ export class Game {
       root.rotation.y = v.course - v.slip;
       this.bike.update(dt, v);
       const first = this.rig.mode === 'first' && running;
-      if (first !== this.wasFirst) {
-        this.bike.setFirstPerson(first);
-        this.wasFirst = first;
-      }
+      // Tegakkan visibilitas setiap frame; jangan biarkan rider tetap hidden
+      // setelah pergantian model atau perubahan state kamera.
+      this.bike.setFirstPerson(first);
+      this.wasFirst = first;
       if (running) {
         this.rig.setLook(this.input.look);
         this.rig.update(dt, v, this.bike);
