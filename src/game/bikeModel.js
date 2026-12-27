@@ -255,6 +255,9 @@ export class BikeModel {
     this.riderTargets = {
       torsoPosition: new THREE.Vector3(),
       torsoQuaternion: new THREE.Quaternion(),
+      headPosition: new THREE.Vector3(),
+      look: 0,
+      steer: 0,
     };
     this.disposed = false;
     // Motor procedural disembunyikan setelah Ducati siap; pembalap dan dash tetap dipakai.
@@ -788,18 +791,28 @@ export class BikeModel {
     targets.torsoPosition.copy(torso.position);
     targets.torsoQuaternion.copy(torso.quaternion);
 
+    const headPosition = V(0, 0, 0)
+      .copy(this.neck)
+      .applyMatrix4(torso.matrix)
+      .add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
+    targets.headPosition.copy(headPosition);
+    targets.look = look;
+    targets.steer = st;
+
     if (this.assetRider) {
-      // Bind pose apa adanya: hanya root yang mengikuti motor. Jangan jalankan
-      // IK rider procedural yang sedang disembunyikan saat aset 3D aktif.
+      // Bind pose tetap utuh. Target sebelumnya hanya dipakai untuk menghitung
+      // transform root; tidak ada IK atau perubahan bone/mesh saat aset aktif.
       this.assetRider.pose({
         torsoPosition: targets.torsoPosition,
         torsoQuaternion: targets.torsoQuaternion,
+        headPosition: targets.headPosition,
+        look,
+        steer: st,
       });
       return;
     }
 
-    const n = V(0, 0, 0).copy(this.neck).applyMatrix4(torso.matrix);
-    this.head.position.copy(n).add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
+    this.head.position.copy(headPosition);
     this.head.rotation.order = 'YXZ';
     this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.42, -hang * 0.32);
 
