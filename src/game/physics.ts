@@ -59,7 +59,7 @@ export class BikePhysics {
   rearBrake = 0;
   gear = 1;
   rpm = IDLE;
-  autoGear = false;
+  autoGear = true; // default: gigi otomatis aktif
   pitch = 0; // + = hidung turun (dive)
   pitchVel = 0;
   heave = 0;

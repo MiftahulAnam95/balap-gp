@@ -70,7 +70,7 @@ export default function App() {
   const track = useMemo(() => new Track(), []);
   const [state, setState] = useState<GameState>('menu');
   const [muted, setMuted] = useState(false);
-  const [autoGear, setAutoGear] = useState(false);
+  const [autoGear, setAutoGear] = useState(true); // default: gigi otomatis aktif
   const [record, setRecord] = useState<number | null>(null);
 
   useEffect(() => {
