@@ -705,6 +705,23 @@ export class BikeModel {
   private applyDucatiMaterials(root: THREE.Object3D) {
     const paint = (color: number, roughness = 0.32) =>
       new THREE.MeshPhysicalMaterial({ color, metalness: 0.25, roughness, clearcoat: 1, clearcoatRoughness: 0.08 });
+    // texture diffuse utama livery (atlas 4096² dari export model); dilewati di luar
+    // browser sehingga tes Node tetap memakai warna flat
+    let liveryMap: THREE.Texture | null = null;
+    try {
+      if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
+        const base = import.meta.env?.BASE_URL ?? '/';
+        const tex = new THREE.TextureLoader().load(`${base}models/textures/livery001_d.png`);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.flipY = false; // konvensi UV glTF
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 8;
+        liveryMap = tex;
+      }
+    } catch {
+      liveryMap = null;
+    }
     const std = (color: number, roughness: number, metalness: number) =>
       new THREE.MeshStandardMaterial({ color, roughness, metalness });
     const rules: { test: string; mat: THREE.Material }[] = [
@@ -722,7 +739,13 @@ export class BikeModel {
         }),
       },
       { test: 'tyre', mat: std(0x111111, 0.95, 0) },
-      { test: 'livery', mat: paint(0xc8000a) }, // merah Ducati
+      {
+        test: 'livery',
+        // dengan texture: warna murni dari atlas; tanpa texture: merah Ducati flat
+        mat: liveryMap
+          ? new THREE.MeshPhysicalMaterial({ map: liveryMap, metalness: 0.2, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 })
+          : paint(0xc8000a),
+      },
       { test: 'cockpit', mat: std(0x17181c, 0.55, 0.3) },
       {
         test: 'light',
@@ -732,7 +755,7 @@ export class BikeModel {
       { test: 'rim', mat: std(0x15161a, 0.35, 0.75) },
       { test: 'chain', mat: std(0x555a60, 0.4, 1) },
       { test: 'gauge', mat: std(0x05070a, 0.12, 0.3) },
-      { test: 'mechanic', mat: std(0x2c2f36, 0.45, 0.85) },
+      { test: 'mechanic', mat: std(0x0a0a0b, 0.6, 0.5) }, // texture mechanics belum ada: sementara full hitam
     ];
     const fallback = std(0x8a8f98, 0.5, 0.4);
     const replace = (m: THREE.Material): THREE.Material => {
