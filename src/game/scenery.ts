@@ -1,6 +1,7 @@
 // Lingkungan sirkuit: lintasan, kerb, run-off, pagar, tribun, papan sponsor, pepohonan.
 import * as THREE from 'three';
 import { Track, HALF_WIDTH, GRID_DISTANCE } from './track';
+import { makeProceduralNoiseMaps, cloneNoiseTexture } from './noiseMaps';
 
 type Off = (i: number) => number;
 
@@ -265,12 +266,19 @@ export function buildScenery(scene: THREE.Scene, track: Track): void {
 
   // ---------------- material ----------------
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
-  const mAsphalt = std({ map: asphalt, roughness: 0.9, metalness: 0 });
-  const mGrass = std({ map: grass, roughness: 1 });
-  const mGravel = std({ map: gravel, roughness: 1 });
+  // detail permukaan prosedural: noise → roughness map + normal map (tileable)
+  const noiseMaps = makeProceduralNoiseMaps();
+  const nz = (rx: number, ry: number, s: number) => ({
+    roughnessMap: cloneNoiseTexture(noiseMaps.roughness, rx, ry),
+    normalMap: cloneNoiseTexture(noiseMaps.normal, rx, ry),
+    normalScale: new THREE.Vector2(s, s),
+  });
+  const mAsphalt = std({ map: asphalt, roughness: 1, metalness: 0, ...nz(6, 6, 0.35) });
+  const mGrass = std({ map: grass, roughness: 1, ...nz(1, 1, 0.4) });
+  const mGravel = std({ map: gravel, roughness: 1, ...nz(1, 1, 0.5) });
   const mKerb = std({ map: kerb, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 });
   const mLine = std({ color: 0xf2f2f2, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 });
-  const mWall = std({ map: wallTex, roughness: 0.85, side: THREE.DoubleSide });
+  const mWall = std({ map: wallTex, roughness: 0.95, side: THREE.DoubleSide, ...nz(4, 1, 0.3) });
   const mFence = std({
     map: fenceTex,
     transparent: true,
@@ -280,7 +288,7 @@ export function buildScenery(scene: THREE.Scene, track: Track): void {
     metalness: 0.7,
   });
   const mBanner = std({ map: atlas, roughness: 0.6, side: THREE.DoubleSide });
-  const mConcrete = std({ color: 0xb9bcc2, roughness: 0.9 });
+  const mConcrete = std({ color: 0xb9bcc2, roughness: 1, ...nz(2, 2, 0.3) });
   const mDark = std({ color: 0x23262c, roughness: 0.6, metalness: 0.4 });
   const mWhite = std({ color: 0xeef0f3, roughness: 0.7 });
   const mRoof = std({ color: 0xdfe3e8, roughness: 0.5, metalness: 0.3 });
