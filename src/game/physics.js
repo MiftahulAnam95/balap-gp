@@ -125,7 +125,7 @@ export class BikePhysics {
   }
 
   /**
-   * @param input { throttle:0|1, brake:0|1, rearBrake:0|1, steer:-1..1 (kanan positif) }
+   * @param input { throttle:0|1, brake:0|1, rearBrake:0|1, steer:-1..1 (kanan positif), riderLean:-1|0|1 }
    */
   step(dt, input) {
     this.time += dt;
@@ -260,7 +260,7 @@ export class BikePhysics {
     this.surface = track.surfaceAt(loc.i, loc.d);
     this.collideWall(dt);
 
-    this.updateSuspension(dt, surf, lat);
+    this.updateSuspension(dt, surf, lat, input.riderLean ?? 0);
     this.wheelF += (nv / 0.3) * dt * (this.wheelie > 0.05 ? 0.98 : 1);
     this.wheelR += (nv / REAR_RADIUS) * dt * (1 + this.wheelspin * 0.25) * (1 - 0.3 * this.brakeR);
     const heat = this.brakeF * clamp(v / 55, 0, 1);
@@ -309,7 +309,7 @@ export class BikePhysics {
     this.wallTouch = 1;
   }
 
-  updateSuspension(dt, surf, lat) {
+  updateSuspension(dt, surf, lat, riderLean = 0) {
     const v = this.v;
     const s = this.loc.s;
     // Permukaan aspal: gelombang panjang + tekstur pendek; kerb & rumput jauh lebih kasar.
@@ -329,11 +329,19 @@ export class BikePhysics {
     this.suspRv += (kS * (tR - this.suspR) - cS * this.suspRv) * dt;
     this.suspR += this.suspRv * dt;
 
-    // Roda depan ringan saat akselerasi keras, roda belakang ringan saat rem keras.
+    // Input rider mengontrol pitch: +1 = lean depan/stoppie, -1 = lean belakang/wheelie.
+    // Sign wheelie: positif = roda depan terangkat, negatif = buritan terangkat.
     let w = 0;
     const straight = 1 - clamp(Math.abs(this.lean) / 0.6, 0, 1);
-    if (acc > 0.8) w = clamp((acc - 0.8) * 0.45, 0, 0.1) * straight;
-    else if (acc < -1.0) w = -clamp((-acc - 1.0) * 0.12, 0, 0.035) * straight;
+    const rider = clamp(riderLean, -1, 1);
+    if (rider !== 0) {
+      const speedFactor = clamp(v / 8, 0, 1);
+      w = -rider * 0.68 * straight * speedFactor;
+    } else {
+      // Tanpa input lean, gunakan animasi ringan dari akselerasi/pengereman.
+      if (acc > 0.8) w = clamp((acc - 0.8) * 0.45, 0, 0.1) * straight;
+      else if (acc < -1.0) w = -clamp((-acc - 1.0) * 0.12, 0, 0.035) * straight;
+    }
     this.wheelie += (w - this.wheelie) * (1 - Math.exp(-dt * 5));
   }
 

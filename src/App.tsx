@@ -4,15 +4,17 @@ import { formatTime } from "./game/lapTimer.js";
 import { Hud, type HudHandle } from "./Hud";
 
 const CONTROLS: [string[], string][] = [
-  [["W", "↑"], "Gas"],
-  [["S", "↓"], "Rem"],
+  [["W"], "Gas"],
+  [["S"], "Rem"],
+  [["↑"], "Lean depan / stoppie"],
+  [["↓"], "Lean belakang / wheelie"],
   [["A", "←"], "Belok kiri"],
   [["D", "→"], "Belok kanan"],
   [["Spasi"], "Rem belakang"],
   [["Shift", "E"], "Naik gigi"],
   [["Ctrl", "Q"], "Turun gigi"],
   [["C"], "Ganti kamera"],
-  [["I"], "Putar ke belakang"],
+  [["K"], "Putar ke belakang"],
   [["J"], "Putar ke kiri"],
   [["L"], "Putar ke kanan"],
   [["R"], "Reset posisi"],
