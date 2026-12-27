@@ -6,7 +6,7 @@ import { formatTime } from './game/timing';
 
 const CONTROLS: [string, string][] = [
   ['W / ↑', 'Akselerasi'],
-  ['S / ↓', 'Rem'],
+  ['S / ↓', 'Rem / Mundur (tahan di berhenti)'],
   ['A / ←', 'Belok kiri'],
   ['D / →', 'Belok kanan'],
   ['Space', 'Rem belakang'],
