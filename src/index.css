@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Archivo Variable";
+  font-style: normal;
+  font-display: block;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url("@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2") format("woff2-variations");
+}
+
+@theme {
+  --font-sans: "Archivo Variable", "Helvetica Neue", Arial, sans-serif;
+  --color-ink: #0c0e13;
+  --color-paper: #f4f2ec;
+  --color-mute: #a9adb6;
+  --color-hot: #ff3d14;
+  --color-gain: #1f9d57;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+  color-scheme: dark;
+}
+
+.wide {
+  font-stretch: 125%;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Lempeng HUD dengan sudut terpotong */
+.slab {
+  background: rgb(12 14 19 / 0.88);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 0.9em), calc(100% - 0.9em) 100%, 0 100%);
+}
+
+/* Seluruh HUD memakai em, jadi cukup skala font induk */
+.hud {
+  font-size: clamp(10px, 1.05vw + 0.35vh, 19px);
+  user-select: none;
+}
+
+.hud-shadow {
+  text-shadow: 0 0.04em 0.25em rgb(0 0 0 / 0.55);
+}
+
+.key {
+  display: inline-flex;
+  min-width: 1.9em;
+  justify-content: center;
+  padding: 0.12em 0.5em;
+  border: 1px solid rgb(244 242 236 / 0.35);
+  border-radius: 3px;
+  font-weight: 650;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.8em);
+  }
+}
+
+.toast {
+  animation: toast-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

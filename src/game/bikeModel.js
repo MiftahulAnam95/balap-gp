@@ -1,0 +1,754 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as TX from './textures.js';
+
+/**
+ * Motor prototipe + pembalap, seluruhnya prosedural.
+ * Ruang lokal: +z depan, +y atas, sisi kanan motor = -x. Satuan meter.
+ */
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const { lerp, clamp, damp } = THREE.MathUtils;
+
+const REAR = { z: -0.7, y: 0.335, r: 0.335, w: 0.1 };
+const FRONT = { z: 0.74, y: 0.3, r: 0.3, w: 0.062 };
+const WHEELBASE = FRONT.z - REAR.z;
+
+const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+
+/**
+ * Permukaan loft dari penampang super-ellipse sepanjang sumbu z.
+ * Stasiun: [z, yTengah, setengahLebar, tinggiAtas, tinggiBawah, eksponen?]
+ */
+function loft(st, { seg = 20, rows = 24, a0 = 0, a1 = Math.PI * 2, cap = true, exp = 2.3 } = {}) {
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  const at = (f) => {
+    const p = f * (st.length - 1);
+    const i = Math.min(st.length - 2, Math.floor(p));
+    const t = p - i;
+    const g = (q, k) => st[clamp(q, 0, st.length - 1)][k] ?? exp;
+    return [0, 1, 2, 3, 4, 5].map((k) => cr(g(i - 1, k), g(i, k), g(i + 1, k), g(i + 2, k), t));
+  };
+  for (let r = 0; r <= rows; r++) {
+    const [z, y, hw, up, dn, n] = at(r / rows);
+    for (let s = 0; s <= seg; s++) {
+      const a = a0 + ((a1 - a0) * s) / seg;
+      const c = Math.cos(a);
+      const q = Math.sin(a);
+      const e = 2 / n;
+      pos.push(
+        Math.sign(c) * Math.abs(c) ** e * Math.max(0.001, hw),
+        y + Math.sign(q) * Math.abs(q) ** e * Math.max(0.001, q >= 0 ? up : dn),
+        z,
+      );
+      uv.push(s / seg, r / rows);
+    }
+  }
+  const w = seg + 1;
+  const flip = st[0][0] > st[st.length - 1][0];
+  for (let r = 0; r < rows; r++)
+    for (let s = 0; s < seg; s++) {
+      const p = r * w + s;
+      if (flip) idx.push(p, p + w, p + 1, p + 1, p + w, p + w + 1);
+      else idx.push(p, p + 1, p + w, p + 1, p + w + 1, p + w);
+    }
+  if (cap && a1 - a0 > 6) {
+    for (const r of [0, rows]) {
+      const [z, y] = at(r / rows);
+      const c = pos.length / 3;
+      pos.push(0, y, z);
+      uv.push(0.5, r / rows);
+      for (let s = 0; s < seg; s++) {
+        const p = r * w + s;
+        if ((r === 0) === flip) idx.push(c, p, p + 1);
+        else idx.push(c, p + 1, p);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // sambung normal pada jahitan a=0 / a=2pi
+  if (a1 - a0 > 6) {
+    const n = g.attributes.normal;
+    for (let r = 0; r <= rows; r++) {
+      const p = r * w;
+      const q = p + seg;
+      const v = V(n.getX(p) + n.getX(q), n.getY(p) + n.getY(q), n.getZ(p) + n.getZ(q)).normalize();
+      n.setXYZ(p, v.x, v.y, v.z);
+      n.setXYZ(q, v.x, v.y, v.z);
+    }
+  }
+  return g;
+}
+
+/** UV proyeksi samping ke atlas livery, dengan sisi kiri/kanan terpisah. */
+function liveryUv(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const p = g.attributes.position;
+  const uv = g.attributes.uv;
+  const L = TX.LIVERY;
+  for (let i = 0; i < p.count; i += 3) {
+    const right = p.getX(i) + p.getX(i + 1) + p.getX(i + 2) < 0;
+    for (let k = i; k < i + 3; k++) {
+      const u = (p.getZ(k) - L.z0) / (L.z1 - L.z0);
+      const v = clamp((p.getY(k) - L.y0) / (L.y1 - L.y0), 0.004, 0.996);
+      uv.setXY(k, right ? u : 1 - u, right ? 0.5 + v * 0.5 : v * 0.5);
+    }
+  }
+  return g;
+}
+
+/** Pipa dengan radius bervariasi melewati titik-titik. */
+function tube(points, radius, { rows = 14, seg = 9, sx = 1 } = {}) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const g = new THREE.TubeGeometry(curve, rows, 1, seg, false);
+  const p = g.attributes.position;
+  const c = V(0, 0, 0);
+  for (let r = 0; r <= rows; r++) {
+    curve.getPointAt(r / rows, c);
+    const rad = typeof radius === 'function' ? radius(r / rows) : radius;
+    for (let s = 0; s <= seg; s++) {
+      const i = r * (seg + 1) + s;
+      p.setXYZ(i, c.x + (p.getX(i) - c.x) * rad * sx, c.y + (p.getY(i) - c.y) * rad, c.z + (p.getZ(i) - c.z) * rad);
+    }
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Anggota badan sepanjang +y dari 0 sampai len. prof: [t, rx, rz, offsetZ?] */
+function limb(len, prof, seg = 12, rows = 12) {
+  const st = prof.map(([t, rx, rz, oz = 0]) => [t * len, oz, rx, rz, rz, 2.15]);
+  // loft berjalan di z; putar supaya sumbunya menjadi y (z -> y, y -> -z)
+  return loft(st, { seg, rows }).rotateX(-Math.PI / 2);
+}
+
+const merge = (list) =>
+  mergeGeometries(
+    list.map((g) => {
+      const q = g.index ? g.toNonIndexed() : g;
+      for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k);
+      return q;
+    }),
+  );
+const mirror = (fn) => [fn(1), fn(-1)];
+
+function wheelParts(cfg, front) {
+  const { r, w } = cfg;
+  const pts = [];
+  const rimR = front ? 0.218 : 0.222;
+  for (let i = 0; i <= 18; i++) {
+    const a = -Math.PI / 2 + (i / 18) * Math.PI;
+    const c = Math.cos(a);
+    pts.push(new THREE.Vector2(rimR + (r - rimR) * c ** (front ? 0.62 : 0.7), Math.sin(a) * w));
+  }
+  const tyre = new THREE.LatheGeometry(pts, 48).rotateZ(Math.PI / 2);
+  const rim = [];
+  const bw = w * 0.86;
+  rim.push(
+    new THREE.LatheGeometry(
+      [
+        [rimR + 0.006, -bw],
+        [rimR - 0.012, -bw],
+        [rimR - 0.024, -bw * 0.6],
+        [rimR - 0.03, 0],
+        [rimR - 0.024, bw * 0.6],
+        [rimR - 0.012, bw],
+        [rimR + 0.006, bw],
+      ].map(([a, b]) => new THREE.Vector2(a, b)),
+      40,
+    ).rotateZ(Math.PI / 2),
+  );
+  rim.push(new THREE.CylinderGeometry(0.042, 0.042, w * 1.5, 16).rotateZ(Math.PI / 2));
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    for (const e of [-1, 1]) {
+      const len = rimR - 0.05;
+      rim.push(
+        new THREE.BoxGeometry(0.022, len, 0.02)
+          .translate(0, len / 2 + 0.034, 0)
+          .rotateZ(0)
+          .rotateX((i / n) * Math.PI * 2 + e * 0.13),
+      );
+    }
+  }
+  return { tyre, rim: merge(rim) };
+}
+
+function discGeometry(rOut, rIn, x) {
+  const ring = new THREE.LatheGeometry(
+    [
+      [rIn, -0.0035],
+      [rOut, -0.0035],
+      [rOut, 0.0035],
+      [rIn, 0.0035],
+      [rIn, -0.0035],
+    ].map(([a, b]) => new THREE.Vector2(a, b)),
+    40,
+  );
+  return ring.rotateZ(Math.PI / 2).translate(x, 0, 0);
+}
+
+export class BikeModel {
+  constructor() {
+    this.root = new THREE.Group(); // posisi dunia + yaw
+    this.lean = new THREE.Group(); // rebah
+    this.body = new THREE.Group(); // wheelie/stoppie
+    this.chassis = new THREE.Group(); // massa berpegas
+    this.root.add(this.lean);
+    this.lean.add(this.body);
+    this.body.add(this.chassis);
+    this.rider = new THREE.Group();
+    this.chassis.add(this.rider);
+
+    // Alpha 0 = penanda "motor" untuk pass motion blur, supaya motor tetap tajam.
+    const mat = (o, Type = THREE.MeshStandardMaterial) => {
+      const m = new Type(o);
+      m.blending = THREE.NoBlending;
+      m.opacity = 0;
+      return m;
+    };
+    this.M = {
+      livery: mat({ map: TX.liveryTexture(), roughness: 0.36, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08 }, THREE.MeshPhysicalMaterial),
+      carbon: mat({ color: 0x14161a, roughness: 0.42, metalness: 0.2 }),
+      black: mat({ color: 0x0b0c0f, roughness: 0.75 }),
+      alloy: mat({ color: 0xa9adb3, roughness: 0.34, metalness: 0.95 }),
+      engine: mat({ color: 0x4a4d53, roughness: 0.5, metalness: 0.75 }),
+      titan: mat({ color: 0xb39a86, roughness: 0.28, metalness: 1 }),
+      gold: mat({ color: 0xd09a3a, roughness: 0.3, metalness: 0.95 }),
+      tyre: mat({ color: 0x17181a, roughness: 0.72 }),
+      stripe: mat({ color: 0xffd21c, roughness: 0.8 }),
+      rim: mat({ color: 0xff3d14, roughness: 0.4, metalness: 0.4 }),
+      disc: mat({ color: 0x3a3c40, roughness: 0.5, metalness: 0.7, emissive: 0xff3a08, emissiveIntensity: 0 }),
+      suit: mat({ map: TX.suitBackTexture(), roughness: 0.55 }),
+      white: mat({ color: 0xf4f2ec, roughness: 0.5 }),
+      hot: mat({ color: 0xff3d14, roughness: 0.5 }),
+      helmet: mat({ map: TX.helmetTexture(), roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }, THREE.MeshPhysicalMaterial),
+      visor: mat({ color: 0x0c1420, roughness: 0.06, metalness: 0.9 }),
+      rain: mat({ color: 0x300404, emissive: 0xff1200, emissiveIntensity: 0.6 }),
+    };
+    this.M.screen = new THREE.MeshPhysicalMaterial({
+      color: 0x1b2530,
+      transparent: true,
+      opacity: 0.38,
+      roughness: 0.05,
+      metalness: 0.1,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (const k of ['upperArm', 'foreArm', 'thigh', 'shin']) this.M[k] = mat({ map: TX.limbTexture(k), roughness: 0.55 });
+
+    this.buildWheels();
+    this.buildChassis();
+    this.buildRider();
+    this.root.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = o.material !== this.M.screen;
+        o.receiveShadow = true;
+        o.frustumCulled = false;
+      }
+    });
+    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0 };
+    this.kv = V(0, 0, 0);
+    this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0 });
+  }
+
+  add(parent, geo, material) {
+    const m = new THREE.Mesh(geo, material);
+    parent.add(m);
+    return m;
+  }
+
+  buildWheels() {
+    const { M } = this;
+    // ---- roda belakang + lengan ayun (berputar di pivot)
+    this.swing = new THREE.Group();
+    this.swing.position.set(0, 0.46, -0.13);
+    this.body.add(this.swing);
+    const ax = REAR.z + 0.13;
+    const ay = REAR.y - 0.46;
+    this.wheelR = new THREE.Group();
+    this.wheelR.position.set(0, ay, ax);
+    this.swing.add(this.wheelR);
+    const r = wheelParts(REAR, false);
+    this.add(this.wheelR, r.tyre, M.tyre);
+    this.add(this.wheelR, r.rim, M.rim);
+    this.add(this.wheelR, merge(mirror((s) => new THREE.TorusGeometry(0.262, 0.004, 5, 44, 4.6).rotateY(Math.PI / 2).translate(s * 0.0965, 0, 0))), M.stripe);
+    this.add(this.wheelR, discGeometry(0.11, 0.06, -0.075), M.disc);
+    // rantai & sproket di kiri
+    this.add(this.wheelR, new THREE.TorusGeometry(0.1, 0.009, 5, 28).rotateY(Math.PI / 2).translate(0.125, 0, 0), M.gold);
+
+    const arm = mirror((s) =>
+      tube([V(s * 0.09, 0, 0), V(s * 0.135, 0.035, -0.2), V(s * 0.145, ay * 0.5 + 0.02, -0.4), V(s * 0.142, ay, ax)], (t) => 0.05 - 0.018 * t, { sx: 0.55 }),
+    );
+    this.add(this.swing, merge(arm), M.carbon);
+    this.add(this.swing, merge(mirror((s) => new THREE.CylinderGeometry(0.026, 0.026, 0.03, 12).rotateZ(Math.PI / 2).translate(s * 0.165, ay, ax))), M.alloy);
+    this.add(
+      this.swing,
+      merge([
+        new THREE.BoxGeometry(0.012, 0.014, 0.5).rotateX(-0.2).translate(0.125, ay * 0.5 + 0.105, ax * 0.5),
+        new THREE.BoxGeometry(0.012, 0.014, 0.5).rotateX(-0.2).translate(0.125, ay * 0.5 - 0.09, ax * 0.5),
+      ]),
+      M.gold,
+    );
+    this.add(this.swing, new THREE.BoxGeometry(0.05, 0.05, 0.085).translate(-0.095, ay + 0.03, ax + 0.11), M.gold);
+
+    // ---- roda depan, garpu, spatbor (berputar dengan setir)
+    this.steer = new THREE.Group();
+    this.steer.position.set(0, 0, 0.6);
+    this.body.add(this.steer);
+    this.wheelF = new THREE.Group();
+    this.wheelF.position.set(0, FRONT.y, FRONT.z - 0.6);
+    this.steer.add(this.wheelF);
+    const f = wheelParts(FRONT, true);
+    this.add(this.wheelF, f.tyre, M.tyre);
+    this.add(this.wheelF, f.rim, M.rim);
+    this.add(this.wheelF, merge(mirror((s) => new THREE.TorusGeometry(0.25, 0.004, 5, 44, 4.6).rotateY(Math.PI / 2).translate(s * 0.0595, 0, 0))), M.stripe);
+    this.add(this.wheelF, merge(mirror((s) => discGeometry(0.17, 0.115, s * 0.076))), M.disc);
+    this.add(this.wheelF, merge(mirror((s) => discGeometry(0.115, 0.045, s * 0.072))), M.gold);
+    const z = FRONT.z - 0.6;
+    const low = [];
+    for (const s of [1, -1]) {
+      low.push(tube([V(s * 0.108, FRONT.y - 0.01, z), V(s * 0.108, 0.46, z - 0.075), V(s * 0.108, 0.6, z - 0.14)], 0.021, { rows: 4 }));
+      low.push(new THREE.BoxGeometry(0.036, 0.13, 0.07).rotateX(-0.45).translate(s * 0.1, FRONT.y + 0.06, z - 0.15));
+    }
+    this.add(this.steer, merge(low), M.gold);
+    // spatbor depan
+    const fg = [];
+    {
+      const pos = [];
+      const uv = [];
+      const idx = [];
+      const R = 24;
+      for (let i = 0; i <= R; i++) {
+        const a = lerp(0.35, 2.55, i / R);
+        for (let k = 0; k <= 8; k++) {
+          const q = (k / 8 - 0.5) * Math.PI;
+          const rr = 0.255 + 0.07 * Math.cos(q) ** 0.6;
+          pos.push(Math.sin(q) * 0.078, FRONT.y + Math.sin(a) * rr, z + Math.cos(a) * rr);
+          uv.push(k / 8, i / R);
+          if (i < R && k < 8) {
+            const p = i * 9 + k;
+            idx.push(p, p + 9, p + 1, p + 1, p + 9, p + 10);
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      fg.push(g);
+    }
+    M.fender = M.carbon.clone();
+    M.fender.side = THREE.DoubleSide;
+    this.add(this.steer, fg[0], M.fender);
+  }
+
+  buildChassis() {
+    const { M, chassis } = this;
+    // ---- fairing utama
+    const cowl = loft(
+      [
+        [1.02, 0.8, 0.03, 0.02, 0.03],
+        [0.95, 0.8, 0.125, 0.075, 0.09],
+        [0.82, 0.805, 0.19, 0.12, 0.17],
+        [0.66, 0.8, 0.225, 0.15, 0.2],
+        [0.54, 0.77, 0.24, 0.165, 0.28],
+        [0.43, 0.72, 0.245, 0.17, 0.46],
+        [0.28, 0.67, 0.24, 0.18, 0.47],
+        [0.08, 0.6, 0.225, 0.19, 0.42],
+        [-0.1, 0.52, 0.2, 0.17, 0.34],
+        [-0.2, 0.45, 0.16, 0.1, 0.25],
+      ],
+      { seg: 28, rows: 40, exp: 2.5 },
+    );
+    const tank = loft(
+      [
+        [0.46, 0.84, 0.11, 0.05, 0.08],
+        [0.34, 0.86, 0.165, 0.12, 0.1],
+        [0.18, 0.86, 0.185, 0.145, 0.12],
+        [0.02, 0.84, 0.17, 0.125, 0.12],
+        [-0.14, 0.81, 0.115, 0.06, 0.1],
+        [-0.26, 0.8, 0.105, 0.03, 0.08],
+      ],
+      { seg: 22, rows: 22 },
+    );
+    const tail = loft(
+      [
+        [-0.2, 0.79, 0.11, 0.03, 0.07],
+        [-0.36, 0.82, 0.145, 0.035, 0.08],
+        [-0.56, 0.865, 0.15, 0.045, 0.085],
+        [-0.68, 0.91, 0.14, 0.095, 0.08],
+        [-0.84, 0.955, 0.105, 0.075, 0.055],
+        [-0.98, 0.985, 0.065, 0.035, 0.03],
+        [-1.04, 0.995, 0.03, 0.012, 0.012],
+      ],
+      { seg: 22, rows: 28 },
+    );
+    this.add(chassis, liveryUv(merge([cowl, tank, tail])), M.livery);
+    // jok
+    this.add(chassis, loft([[-0.2, 0.822, 0.09, 0.012, 0.02], [-0.36, 0.848, 0.125, 0.018, 0.02], [-0.55, 0.9, 0.125, 0.02, 0.02]], { seg: 14, rows: 8, exp: 3 }), M.black);
+    // kaca depan
+    this.screen = this.add(
+      chassis,
+      loft(
+        [
+          [0.9, 0.86, 0.1, 0.03, 0.01],
+          [0.74, 0.9, 0.165, 0.09, 0.01],
+          [0.56, 0.92, 0.185, 0.17, 0.01],
+          [0.42, 0.93, 0.18, 0.215, 0.01],
+        ],
+        { seg: 18, rows: 14, a1: Math.PI, cap: false, exp: 2.1 },
+      ),
+      M.screen,
+    );
+    // sayap aero
+    const wing = [];
+    for (const s of [1, -1]) {
+      wing.push(new THREE.BoxGeometry(0.15, 0.01, 0.13).rotateX(0.14).translate(s * 0.275, 0.79, 0.76));
+      wing.push(new THREE.BoxGeometry(0.13, 0.01, 0.12).rotateX(0.14).translate(s * 0.28, 0.665, 0.7));
+      wing.push(new THREE.BoxGeometry(0.01, 0.15, 0.15).translate(s * 0.348, 0.727, 0.74));
+    }
+    wing.push(new THREE.SphereGeometry(1, 20, 12).scale(0.078, 0.03, 0.05).translate(0, 0.8, 0.985)); // saluran udara ram-air
+    this.add(chassis, merge(wing), M.carbon);
+
+    // ---- rangka aluminium
+    this.add(
+      chassis,
+      merge(mirror((s) => tube([V(s * 0.05, 0.84, 0.46), V(s * 0.19, 0.76, 0.26), V(s * 0.2, 0.66, 0.02), V(s * 0.155, 0.48, -0.15)], (t) => 0.05 - 0.008 * t, { sx: 0.5 }))),
+      M.alloy,
+    );
+    // ---- mesin V4, kopling, gearbox
+    const eng = [
+      new THREE.BoxGeometry(0.3, 0.24, 0.36).translate(0, 0.44, -0.02),
+      new THREE.BoxGeometry(0.24, 0.2, 0.17).rotateX(-0.55).translate(0, 0.62, 0.1),
+      new THREE.BoxGeometry(0.24, 0.2, 0.17).rotateX(0.6).translate(0, 0.62, -0.13),
+      new THREE.CylinderGeometry(0.088, 0.095, 0.05, 22).rotateZ(Math.PI / 2).translate(-0.17, 0.43, -0.1),
+      new THREE.CylinderGeometry(0.06, 0.066, 0.05, 18).rotateZ(Math.PI / 2).translate(-0.17, 0.4, 0.09),
+      new THREE.CylinderGeometry(0.072, 0.078, 0.05, 18).rotateZ(Math.PI / 2).translate(0.17, 0.42, 0.06),
+    ];
+    for (let i = 0; i < 5; i++) eng.push(new THREE.BoxGeometry(0.27, 0.008, 0.2).rotateX(-0.55).translate(0, 0.55 + i * 0.03, 0.06 + i * 0.019));
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      eng.push(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 6).rotateZ(Math.PI / 2).translate(-0.198, 0.43 + Math.cos(a) * 0.075, -0.1 + Math.sin(a) * 0.075));
+    }
+    this.add(chassis, merge(eng), M.engine);
+    this.add(chassis, new THREE.CylinderGeometry(0.052, 0.052, 0.012, 20).rotateZ(Math.PI / 2).translate(-0.2, 0.43, -0.1), M.gold);
+    // ---- knalpot: satu kanan bawah, dua di bawah buntut
+    const ex = [
+      tube([V(-0.06, 0.34, 0.12), V(-0.13, 0.24, -0.05), V(-0.17, 0.3, -0.28), V(-0.185, 0.42, -0.5), V(-0.19, 0.47, -0.66)], (t) => 0.026 + 0.022 * t, { rows: 20, seg: 12 }),
+      tube([V(0, 0.66, -0.18), V(0, 0.7, -0.36), V(0.0, 0.8, -0.62), V(0.05, 0.875, -0.86), V(0.05, 0.89, -0.93)], (t) => 0.024 + 0.014 * t, { rows: 18, seg: 12 }),
+      tube([V(0, 0.66, -0.18), V(0, 0.7, -0.36), V(0.0, 0.8, -0.62), V(-0.05, 0.875, -0.86), V(-0.05, 0.89, -0.93)], (t) => 0.024 + 0.014 * t, { rows: 18, seg: 12 }),
+    ];
+    this.add(chassis, merge(ex), M.titan);
+    this.add(
+      chassis,
+      merge([
+        new THREE.CircleGeometry(0.041, 16).rotateY(Math.PI).rotateX(0.32).translate(-0.19, 0.4715, -0.664),
+        new THREE.CircleGeometry(0.033, 16).rotateY(Math.PI).translate(0.05, 0.89, -0.9335),
+        new THREE.CircleGeometry(0.033, 16).rotateY(Math.PI).translate(-0.05, 0.89, -0.9335),
+      ]),
+      M.black,
+    );
+    this.add(chassis, new THREE.BoxGeometry(0.05, 0.022, 0.014).translate(0, 0.985, -1.035), M.rain);
+    // ---- suspensi belakang
+    const coil = [];
+    for (let i = 0; i < 6; i++) coil.push(new THREE.TorusGeometry(0.036, 0.007, 6, 16).rotateX(Math.PI / 2).translate(0, 0.52 + i * 0.026, -0.27));
+    this.add(chassis, merge(coil), M.gold);
+    this.add(chassis, new THREE.CylinderGeometry(0.018, 0.018, 0.24, 10).translate(0, 0.58, -0.27), M.alloy);
+    // pelindung ban belakang
+    this.add(chassis, new THREE.BoxGeometry(0.17, 0.01, 0.2).rotateX(0.35).translate(0, 0.715, -0.5), M.carbon);
+    // ---- pijakan kaki
+    const pegs = [];
+    for (const s of [1, -1]) {
+      pegs.push(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 8).rotateZ(Math.PI / 2).translate(s * 0.225, 0.42, -0.36));
+      pegs.push(new THREE.BoxGeometry(0.012, 0.16, 0.09).rotateX(0.3).translate(s * 0.18, 0.47, -0.32));
+    }
+    this.add(chassis, merge(pegs), M.alloy);
+
+    // ---- stang + garpu atas (ikut setir, tetapi ikut massa berpegas)
+    this.bars = new THREE.Group();
+    this.bars.position.set(0, 0, 0.47);
+    chassis.add(this.bars);
+    const top = [];
+    const grip = [];
+    for (const s of [1, -1]) {
+      top.push(tube([V(s * 0.108, 0.56, 0.115), V(s * 0.108, 0.74, 0.04), V(s * 0.108, 0.93, -0.035)], 0.028, { rows: 4 }));
+      top.push(tube([V(s * 0.12, 0.885, -0.02), V(s * 0.21, 0.88, -0.03), V(s * 0.31, 0.865, -0.07)], 0.012, { rows: 5 }));
+      top.push(tube([V(s * 0.17, 0.875, 0.03), V(s * 0.24, 0.87, 0.035), V(s * 0.31, 0.86, 0.0)], 0.006, { rows: 5, seg: 5 }));
+      grip.push(tube([V(s * 0.2, 0.88, -0.03), V(s * 0.31, 0.865, -0.07)], 0.0175, { rows: 2 }));
+    }
+    top.push(new THREE.BoxGeometry(0.28, 0.025, 0.09).translate(0, 0.925, -0.02));
+    this.add(this.bars, merge(top), M.alloy);
+    this.add(this.bars, merge(grip), M.black);
+    this.grip = [V(0.265, 0.873, -0.052), V(-0.265, 0.873, -0.052)];
+    // panel instrumen
+    this.add(chassis, new THREE.BoxGeometry(0.17, 0.1, 0.012).rotateX(0.55).translate(0, 0.985, 0.56), M.black);
+    this.dash = document.createElement('canvas');
+    this.dash.width = 256;
+    this.dash.height = 144;
+    this.dashCtx = this.dash.getContext('2d');
+    this.dashTex = new THREE.CanvasTexture(this.dash);
+    this.dashTex.colorSpace = THREE.SRGBColorSpace;
+    M.dash = new THREE.MeshBasicMaterial({ map: this.dashTex, blending: THREE.NoBlending, opacity: 0, fog: false });
+    this.add(chassis, new THREE.PlaneGeometry(0.156, 0.088).rotateY(Math.PI).rotateX(0.55).translate(0, 0.9887, 0.554), M.dash);
+  }
+
+  buildRider() {
+    const { M, rider } = this;
+    this.U = 0.285;
+    this.F = 0.275;
+    this.T = 0.43;
+    this.S = 0.44;
+    // ---- badan (pivot di pinggul, tulang belakang = +y, punggung = -z)
+    this.torso = new THREE.Group();
+    rider.add(this.torso);
+    const spine = 0.56;
+    const tg = limb(
+      spine,
+      [
+        [-0.2, 0.05, 0.05, 0.0],
+        [-0.1, 0.145, 0.11, 0.0],
+        [0.04, 0.172, 0.128, 0.0],
+        [0.25, 0.152, 0.112, 0.008],
+        [0.5, 0.172, 0.122, 0.018],
+        [0.74, 0.2, 0.13, 0.024],
+        [0.9, 0.185, 0.108, 0.018],
+        [1.0, 0.1, 0.075, 0.0],
+        [1.05, 0.065, 0.06, 0.0],
+      ],
+      24,
+      26,
+    );
+    {
+      const p = tg.attributes.position;
+      const uv = tg.attributes.uv;
+      for (let i = 0; i < p.count; i++) uv.setXY(i, clamp(0.5 - p.getX(i) / 0.42, 0.01, 0.99), clamp((p.getY(i) + 0.1) / 0.68, 0.01, 0.99));
+    }
+    // dilihat dari belakang, sisi kanan pembalap (-x) ada di kanan layar -> u naik ke -x
+    this.add(this.torso, tg, M.suit);
+    // punuk aerodinamis
+    const hump = loft(
+      [
+        [0.24, 0, 0.03, 0.005, 0.01],
+        [0.34, 0, 0.07, 0.045, 0.01],
+        [0.46, 0, 0.085, 0.085, 0.01],
+        [0.55, 0, 0.075, 0.095, 0.01],
+        [0.62, 0, 0.045, 0.06, 0.01],
+      ],
+      { seg: 14, rows: 12 },
+    ).rotateX(-Math.PI / 2).translate(0, 0, -0.095);
+    this.hump = this.add(this.torso, hump, M.white);
+    // bahu
+    this.add(this.torso, merge(mirror((s) => new THREE.SphereGeometry(0.078, 14, 10).scale(1, 1.05, 0.98).translate(s * 0.178, 0.45, 0.0))), M.hot);
+    this.shoulder = [V(0.19, 0.45, 0.0), V(-0.19, 0.45, 0.0)];
+    this.hip = [V(0.1, -0.01, 0.02), V(-0.1, -0.01, 0.02)];
+    this.neck = V(0, 0.6, 0.0);
+
+    // ---- helm
+    this.head = new THREE.Group();
+    rider.add(this.head);
+    const hg = new THREE.SphereGeometry(1, 32, 22);
+    {
+      const p = hg.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        let x = p.getX(i);
+        let y = p.getY(i);
+        let z = p.getZ(i);
+        // dagu maju, belakang memanjang aerodinamis
+        if (z > 0 && y < 0) z *= 1 + 0.16 * -y;
+        if (z < 0) z *= 1.1 + 0.12 * Math.max(0, y);
+        if (y < -0.7) y = -0.7 + (y + 0.7) * 0.3;
+        p.setXYZ(i, x * 0.128, y * 0.146, z * 0.15);
+      }
+      hg.computeVertexNormals();
+    }
+    this.add(this.head, hg, M.helmet);
+    // visor: potongan bola dengan ujung membulat
+    const vg = new THREE.PlaneGeometry(1, 1, 28, 8);
+    {
+      const p = vg.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const u = p.getX(i) * 2;
+        const phi = u * 1.32;
+        const th = 0.02 + p.getY(i) * 0.74 * Math.sqrt(Math.max(0, 1 - Math.abs(u) ** 3.4)) + 0.06 * Math.abs(u);
+        p.setXYZ(i, Math.sin(phi) * Math.cos(th) * 0.1315, Math.sin(th) * 0.15, Math.cos(phi) * Math.cos(th) * 0.157);
+      }
+      vg.computeVertexNormals();
+    }
+    this.add(this.head, vg, M.visor);
+    this.add(this.head, new THREE.BoxGeometry(0.13, 0.012, 0.07).rotateX(0.18).translate(0, 0.085, -0.155), M.black);
+
+    // ---- anggota badan
+    const L = (g, m) => mirror(() => this.add(rider, g, m));
+    this.upper = L(limb(this.U, [[-0.06, 0.03, 0.03], [0.02, 0.064, 0.066], [0.35, 0.062, 0.066], [0.8, 0.05, 0.052], [1.02, 0.05, 0.05], [1.1, 0.02, 0.02]]), M.upperArm);
+    this.fore = L(limb(this.F, [[-0.08, 0.02, 0.02], [0, 0.05, 0.05], [0.25, 0.054, 0.052], [0.75, 0.041, 0.041], [0.95, 0.042, 0.04]]), M.foreArm);
+    const hand = merge([
+      new THREE.SphereGeometry(1, 12, 9).scale(0.05, 0.04, 0.05),
+      new THREE.BoxGeometry(0.085, 0.034, 0.045).translate(0, -0.008, 0.034),
+      new THREE.CylinderGeometry(0.044, 0.048, 0.06, 12).rotateX(Math.PI / 2 - 0.5).translate(0, 0.02, -0.055),
+    ]);
+    this.hands = L(hand, M.white);
+    this.thigh = L(limb(this.T, [[-0.1, 0.04, 0.04], [0.0, 0.088, 0.092], [0.3, 0.09, 0.093], [0.75, 0.067, 0.07], [0.98, 0.06, 0.066], [1.08, 0.02, 0.02]]), M.thigh);
+    this.shin = L(limb(this.S, [[-0.1, 0.02, 0.02], [0, 0.062, 0.064], [0.22, 0.064, 0.068], [0.65, 0.05, 0.053], [0.97, 0.046, 0.05]]), M.shin);
+    this.knee = L(new THREE.SphereGeometry(0.066, 12, 9), M.black);
+    const boot = merge([
+      loft([[-0.075, 0.0, 0.036, 0.05, 0.035], [-0.02, 0.0, 0.044, 0.07, 0.035], [0.05, -0.01, 0.045, 0.045, 0.03], [0.13, -0.015, 0.046, 0.032, 0.022], [0.185, -0.018, 0.03, 0.02, 0.016]], { seg: 14, rows: 14 }),
+      new THREE.CylinderGeometry(0.052, 0.046, 0.1, 14).translate(0, 0.07, -0.03),
+    ]);
+    this.boots = L(boot, M.white);
+  }
+
+  /** IK dua tulang; mengembalikan posisi sendi tengah. */
+  solve(a, b, l1, l2, pole, out) {
+    const d = V(0, 0, 0).subVectors(b, a);
+    const len = Math.min(d.length(), (l1 + l2) * 0.999);
+    d.normalize();
+    const x = (l1 * l1 - l2 * l2 + len * len) / (2 * len);
+    const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+    const p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
+    return out.copy(a).addScaledVector(d, x).addScaledVector(p, h);
+  }
+
+  aim(mesh, from, to) {
+    mesh.position.copy(from);
+    mesh.quaternion.setFromUnitVectors(UP, TMP.subVectors(to, from).normalize());
+  }
+
+  setFirstPerson(on) {
+    for (const m of [this.head, this.torso, ...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !on;
+    this.screen.visible = true;
+  }
+
+  /** Layar instrumen, hanya diperbarui saat kamera first-person. */
+  updateDash(rpm, gear, kmh) {
+    const key = `${Math.round(rpm / 250)}|${gear}|${Math.round(kmh)}`;
+    if (key === this.dashKey) return;
+    this.dashKey = key;
+    const x = this.dashCtx;
+    x.fillStyle = '#0a0d12';
+    x.fillRect(0, 0, 256, 144);
+    const n = Math.round(clamp(rpm / 18000, 0, 1) * 16);
+    for (let i = 0; i < 16; i++) {
+      x.fillStyle = i < n ? (i > 13 ? '#ff3d14' : '#f4f2ec') : '#232831';
+      x.fillRect(12 + i * 14.6, 12, 11, 22);
+    }
+    x.fillStyle = '#f4f2ec';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.font = '800 86px "Archivo Variable", sans-serif';
+    x.fillText(String(gear), 64, 94);
+    x.textAlign = 'right';
+    x.font = '700 50px "Archivo Variable", sans-serif';
+    x.fillText(String(Math.round(kmh)), 240, 88);
+    x.fillStyle = '#a9adb6';
+    x.font = '600 18px "Archivo Variable", sans-serif';
+    x.fillText('km/h', 240, 124);
+    this.dashTex.needsUpdate = true;
+  }
+
+  /** @param s keadaan motor hasil interpolasi fisika */
+  update(dt, s) {
+    const { chassis, pose } = this;
+    // ---- roda & suspensi
+    this.wheelF.rotation.x = s.wheelF % (Math.PI * 2);
+    this.wheelR.rotation.x = s.wheelR % (Math.PI * 2);
+    chassis.position.y = -(s.suspF * 0.5 + s.suspR * 0.5);
+    chassis.rotation.x = Math.atan((s.suspF - s.suspR) / WHEELBASE);
+    // pivot lengan ayun ikut turun, as roda tetap di tanah
+    const drop = s.suspR * 0.8 + s.suspF * 0.2;
+    this.swing.position.y = 0.46 - drop;
+    this.swing.rotation.x = -Math.asin(clamp(drop / 0.58, -0.3, 0.3));
+
+    // ---- rebah di atas profil bulat ban
+    const crown = 0.085;
+    this.lean.rotation.z = s.lean;
+    this.lean.position.set(-s.lean * crown * 0.5, crown, 0);
+    this.body.position.y = -crown;
+    const w = s.wheelie;
+    this.body.rotation.x = -w;
+    const pz = w >= 0 ? REAR.z : FRONT.z;
+    this.body.position.y -= pz * Math.sin(w); // tumpuan di roda yang tetap menapak
+    this.body.position.z = pz - pz * Math.cos(w);
+
+    const slow = 1 - clamp(s.speed / 14, 0, 1);
+    const st = -s.steer * (0.05 + 0.24 * slow);
+    this.steer.rotation.y = st;
+    this.bars.rotation.y = st;
+
+    this.M.disc.emissiveIntensity = s.disc * s.disc * 2.6;
+
+    // ---- pose pembalap
+    const leanN = clamp(s.lean / 0.95, -1, 1);
+    const straight = 1 - Math.abs(leanN);
+    const tuckT = s.throttle * clamp((s.speed - 14) / 26, 0, 1) * straight ** 1.5;
+    if (dt > 0) {
+      pose.hang = damp(pose.hang, leanN, 7, dt);
+      pose.tuck = damp(pose.tuck, tuckT, 4.5, dt);
+      pose.brake = damp(pose.brake, s.brake * clamp(s.speed / 20, 0, 1), 6, dt);
+      pose.look = damp(pose.look, leanN * 0.8 + s.steer * 0.25, 6, dt);
+    }
+    const { hang, tuck, brake, look } = pose;
+    const ah = Math.abs(hang);
+    const sgn = Math.sign(hang) || 1;
+
+    const torso = this.torso;
+    torso.position.set(-hang * 0.17, 0.965 + brake * 0.03 - ah * 0.035 - tuck * 0.012, -0.44 + brake * 0.07 - tuck * 0.05);
+    torso.rotation.order = 'YXZ';
+    torso.rotation.set(1.12 + tuck * 0.17 - brake * 0.3 + ah * 0.06, -hang * 0.2, 0);
+    torso.rotateZ(hang * 0.16);
+    torso.updateMatrix();
+
+    const n = V(0, 0, 0).copy(this.neck).applyMatrix4(torso.matrix);
+    this.head.position.copy(n).add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
+    this.head.rotation.order = 'YXZ';
+    this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.42, -hang * 0.32);
+
+    const cb = Math.cos(st);
+    const sb = Math.sin(st);
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1; // +x kiri, -x kanan
+      const inner = -side * sgn > 0 ? ah : 0; // sisi dalam tikungan
+      // tangan
+      const g = this.grip[i];
+      const hand = V(g.x * cb + g.z * sb, g.y + 0.012, 0.47 - g.x * sb + g.z * cb);
+      const sh = V(0, 0, 0).copy(this.shoulder[i]).applyMatrix4(torso.matrix);
+      const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05);
+      const reach = TMP.subVectors(wrist, sh).length();
+      const max = (this.U + this.F) * 0.985;
+      if (reach > max) sh.lerp(wrist, 1 - max / reach);
+      const el = this.solve(sh, wrist, this.U, this.F, V(side * 1, -0.55 - inner * 0.4, -0.25), V(0, 0, 0));
+      this.aim(this.upper[i], sh, el);
+      this.aim(this.fore[i], el, wrist);
+      this.hands[i].position.copy(hand);
+      this.hands[i].rotation.set(0.25, -side * 0.32 + st, side * 0.05);
+      // kaki
+      const hp = V(0, 0, 0).copy(this.hip[i]).applyMatrix4(torso.matrix);
+      const ankle = V(side * (0.222 + inner * 0.02), 0.475, -0.435);
+      const kn = this.solve(hp, ankle, this.T, this.S, V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1), V(0, 0, 0));
+      this.aim(this.thigh[i], hp, kn);
+      this.aim(this.shin[i], kn, ankle);
+      this.knee[i].position.copy(kn);
+      this.boots[i].position.set(ankle.x, ankle.y - 0.03, ankle.z + 0.035);
+      this.boots[i].rotation.set(0.22, side * (0.12 + inner * 0.35), 0);
+    }
+  }
+
+  dispose() {
+    this.root.traverse((o) => o.geometry?.dispose());
+    for (const m of Object.values(this.M)) {
+      m.map?.dispose();
+      m.dispose();
+    }
+  }
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const TMP = new THREE.Vector3();
+const TMP2 = new THREE.Vector3();

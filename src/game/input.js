@@ -1,0 +1,76 @@
+/** Keyboard berbasis status tombol, jadi kombinasi tombol apa pun bisa ditahan bersamaan. */
+const HOLD = {
+  KeyW: 'throttle',
+  ArrowUp: 'throttle',
+  KeyS: 'brake',
+  ArrowDown: 'brake',
+  KeyA: 'left',
+  ArrowLeft: 'left',
+  KeyD: 'right',
+  ArrowRight: 'right',
+  Space: 'rearBrake',
+};
+const TAP = {
+  ShiftLeft: 'up',
+  ShiftRight: 'up',
+  KeyE: 'up',
+  ControlLeft: 'down',
+  ControlRight: 'down',
+  KeyQ: 'down',
+  KeyC: 'camera',
+  KeyR: 'reset',
+  KeyM: 'mute',
+  Escape: 'pause',
+};
+
+export class Input {
+  constructor(onAction, isPlaying) {
+    this.keys = new Set();
+    this.lastSteer = 0;
+    this.down = (e) => {
+      if (!isPlaying()) {
+        if (e.code === 'Escape' && !e.repeat) onAction('pause');
+        return;
+      }
+      const hold = HOLD[e.code];
+      const tap = TAP[e.code];
+      if (!hold && !tap) return;
+      // cegah scroll, Ctrl+S, Ctrl+D, dan pintasan lain ketika Ctrl dipakai turun gigi
+      e.preventDefault();
+      if (e.repeat) return;
+      if (hold) {
+        this.keys.add(e.code);
+        if (hold === 'left') this.lastSteer = -1;
+        if (hold === 'right') this.lastSteer = 1;
+      } else onAction(tap);
+    };
+    this.up = (e) => this.keys.delete(e.code);
+    this.clear = () => this.keys.clear();
+    window.addEventListener('keydown', this.down);
+    window.addEventListener('keyup', this.up);
+    window.addEventListener('blur', this.clear);
+    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0 };
+  }
+
+  read() {
+    let l = false;
+    let r = false;
+    const s = this.state;
+    s.throttle = s.brake = s.rearBrake = 0;
+    for (const k of this.keys) {
+      const a = HOLD[k];
+      if (a === 'left') l = true;
+      else if (a === 'right') r = true;
+      else s[a] = 1;
+    }
+    // kiri + kanan ditekan bersamaan: tombol terakhir yang menang
+    s.steer = l && r ? this.lastSteer : r ? 1 : l ? -1 : 0;
+    return s;
+  }
+
+  dispose() {
+    window.removeEventListener('keydown', this.down);
+    window.removeEventListener('keyup', this.up);
+    window.removeEventListener('blur', this.clear);
+  }
+}
