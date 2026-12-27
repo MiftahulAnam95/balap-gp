@@ -20,6 +20,7 @@ export class CameraRig {
     // orbit kamera di sekitar motor: 0 = depan, +π/2 = kiri, -π/2 = kanan, π = belakang
     this.look = 0;
     this.lookWant = 0;
+    this.swipeLook = 0;
   }
 
   toggle() {
@@ -33,6 +34,11 @@ export class CameraRig {
    */
   setLook(dir) {
     this.lookWant = dir === 'back' ? Math.PI : dir === 'left' ? Math.PI / 2 : dir === 'right' ? -Math.PI / 2 : 0;
+  }
+
+  /** Offset orbit dari gesture horizontal; keyboard look tetap independen. */
+  setSwipeLook(angle) {
+    this.swipeLook = Number.isFinite(angle) ? clamp(angle, -Math.PI, Math.PI) : 0;
   }
 
   /** s: keadaan motor hasil interpolasi */
@@ -51,8 +57,9 @@ export class CameraRig {
     this.yaw += e * (1 - Math.exp(-dt * (5.2 + 2.2 * speedN)));
     this.side = damp(this.side, s.lean, 4.2, dt);
     this.roll = damp(this.roll, s.lean, 5, dt);
-    // orbit berputar halus lalu kembali ke depan saat tombol dilepas
-    this.look = damp(this.look, this.lookWant, 7.5, dt);
+    // orbit berputar halus lalu kembali ke depan saat tombol/gesture dilepas
+    const targetLook = clamp(this.lookWant + this.swipeLook, -Math.PI, Math.PI);
+    this.look = damp(this.look, targetLook, 7.5, dt);
 
     if (this.mode === 'first') {
       bike.chassis.updateWorldMatrix(true, false);

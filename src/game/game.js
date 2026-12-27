@@ -125,6 +125,7 @@ export class Game {
   pause() {
     if (this.phase !== 'running') return;
     this.input.clear();
+    this.rig.setSwipeLook(0);
     this.audio.suspend();
     this.setPhase('paused');
   }
@@ -149,6 +150,7 @@ export class Game {
     this.input.clear();
     this.rig.snap = true;
     this.rig.setLook(null);
+    this.rig.setSwipeLook(0);
   }
 
   restart() {
@@ -172,6 +174,14 @@ export class Game {
 
   setAuto(auto) {
     this.physics.auto = auto;
+  }
+
+  setTouchControl(control, active) {
+    this.input.setVirtualHold(control, active);
+  }
+
+  setCameraSwipe(angle) {
+    this.rig.setSwipeLook(angle);
   }
 
   setMuted(m) {
