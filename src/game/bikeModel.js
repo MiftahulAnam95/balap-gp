@@ -739,7 +739,8 @@ export class BikeModel {
     const torso = this.torso;
     torso.position.set(-hang * 0.17, 0.965 + brake * 0.03 - ah * 0.035 - tuck * 0.012, -0.44 + brake * 0.07 - tuck * 0.05);
     torso.rotation.order = 'YXZ';
-    torso.rotation.set(1.12 + tuck * 0.17 - brake * 0.3 + ah * 0.06, -hang * 0.2, 0);
+    // Lean rider mengikuti pitch: depan untuk stoppie, belakang untuk wheelie.
+    torso.rotation.set(1.12 + tuck * 0.17 - brake * 0.3 + ah * 0.06 - w * 0.28, -hang * 0.2, 0);
     torso.rotateZ(hang * 0.16);
     torso.updateMatrix();
 

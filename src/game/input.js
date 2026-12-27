@@ -1,15 +1,15 @@
 /** Keyboard berbasis status tombol, jadi kombinasi tombol apa pun bisa ditahan bersamaan. */
 const HOLD = {
   KeyW: 'throttle',
-  ArrowUp: 'throttle',
   KeyS: 'brake',
-  ArrowDown: 'brake',
+  ArrowUp: 'riderForward',
+  ArrowDown: 'riderBack',
   KeyA: 'left',
   ArrowLeft: 'left',
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'rearBrake',
-  KeyI: 'lookBack',
+  KeyK: 'lookBack',
   KeyJ: 'lookLeft',
   KeyL: 'lookRight',
 };
@@ -30,6 +30,7 @@ export class Input {
   constructor(onAction, isPlaying) {
     this.keys = new Set();
     this.lastSteer = 0;
+    this.lastRiderLean = 0;
     this.down = (e) => {
       if (!isPlaying()) {
         if (e.code === 'Escape' && !e.repeat) onAction('pause');
@@ -45,6 +46,8 @@ export class Input {
         this.keys.add(e.code);
         if (hold === 'left') this.lastSteer = -1;
         if (hold === 'right') this.lastSteer = 1;
+        if (hold === 'riderForward') this.lastRiderLean = 1;
+        if (hold === 'riderBack') this.lastRiderLean = -1;
       } else onAction(tap);
     };
     this.up = (e) => this.keys.delete(e.code);
@@ -52,13 +55,15 @@ export class Input {
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
     window.addEventListener('blur', this.clear);
-    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0, look: null };
+    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0, look: null, riderLean: 0 };
     this.look = null;
   }
 
   read() {
     let l = false;
     let r = false;
+    let riderForward = false;
+    let riderBack = false;
     const s = this.state;
     s.throttle = s.brake = s.rearBrake = 0;
     s.look = null;
@@ -69,10 +74,14 @@ export class Input {
       else if (a === 'lookBack') s.look = 'back';
       else if (a === 'lookLeft') s.look = 'left';
       else if (a === 'lookRight') s.look = 'right';
+      else if (a === 'riderForward') riderForward = true;
+      else if (a === 'riderBack') riderBack = true;
       else s[a] = 1;
     }
     // tombol yang terakhir ditekan menang bila beberapa tombol pandang ditahan bersamaan
     this.look = s.look;
+    // +1 = lean depan/stoppie, -1 = lean belakang/wheelie
+    s.riderLean = riderForward && riderBack ? this.lastRiderLean : riderForward ? 1 : riderBack ? -1 : 0;
     // kiri + kanan ditekan bersamaan: tombol terakhir yang menang
     s.steer = l && r ? this.lastSteer : r ? 1 : l ? -1 : 0;
     return s;
