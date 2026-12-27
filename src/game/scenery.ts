@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Track, HALF_WIDTH, GRID_DISTANCE } from './track';
 import { makeProceduralNoiseMaps, makeRoughnessTexture, cloneNoiseTexture } from './noiseMaps';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 
 type Off = (i: number) => number;
 
@@ -671,5 +672,79 @@ export function buildScenery(scene: THREE.Scene, track: Track): void {
       m.position.set(cx + Math.cos(a) * r, h / 2 - 5, cz + Math.sin(a) * r);
       m.rotation.y = rand() * 6;
     }
+  }
+
+  // ---- planar reflection: tambalan aspal basah di lintasan start ----
+  // Reflector merender scene dari kamera virtual di bawah bidang panel;
+  // hasilnya diproyeksikan kembali dengan fresnel (memantul kuat saat peka)
+  // dan distorsi kecil dari noise normal agar terlihat seperti genangan air.
+  {
+    const wetShader = {
+      name: 'WetPatchShader',
+      uniforms: {
+        color: { value: null },
+        tDiffuse: { value: null },
+        textureMatrix: { value: null },
+        uNoise: { value: null },
+        uStrength: { value: 0.9 },
+      },
+      vertexShader: /* glsl */ `
+        uniform mat4 textureMatrix;
+        varying vec4 vProj;
+        varying vec3 vWorldPos;
+        varying vec2 vMapUv;
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        void main() {
+          vMapUv = uv;
+          vec4 wp = modelMatrix * vec4( position, 1.0 );
+          vWorldPos = wp.xyz;
+          vProj = textureMatrix * vec4( position, 1.0 );
+          gl_Position = projectionMatrix * viewMatrix * wp;
+          #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 color;
+        uniform sampler2D tDiffuse;
+        uniform sampler2D uNoise;
+        uniform float uStrength;
+        varying vec4 vProj;
+        varying vec3 vWorldPos;
+        varying vec2 vMapUv;
+        #include <common>
+        #include <logdepthbuf_pars_fragment>
+        void main() {
+          #include <logdepthbuf_fragment>
+          vec3 viewDir = normalize( cameraPosition - vWorldPos );
+          float fresnel = 0.10 + 0.90 * pow( 1.0 - max( viewDir.y, 0.0 ), 3.0 );
+          vec3 nz = texture2D( uNoise, vWorldPos.xz * 0.055 ).rgb * 2.0 - 1.0;
+          vec4 proj = vProj;
+          proj.xy += nz.xy * 0.05 * proj.w;
+          vec3 refl = texture2DProj( tDiffuse, proj ).rgb * 0.9;
+          float edge = smoothstep( 0.0, 0.16, vMapUv.x ) * smoothstep( 1.0, 0.84, vMapUv.x )
+                     * smoothstep( 0.0, 0.09, vMapUv.y ) * smoothstep( 1.0, 0.91, vMapUv.y );
+          float alpha = clamp( fresnel * uStrength, 0.0, 1.0 ) * edge;
+          gl_FragColor = vec4( refl, alpha );
+        }`,
+    };
+    const pf = track.pointAt(track.gridS + 20, 0);
+    const wetGeo = new THREE.PlaneGeometry(HW * 2 * 0.94, 22);
+    wetGeo.rotateX(-Math.PI / 2);
+    const wet = new Reflector(wetGeo, {
+      clipBias: 0.003,
+      textureWidth: 1024,
+      textureHeight: 1024,
+      color: 0x889999,
+      shader: wetShader,
+      multisample: 4,
+    });
+    wet.position.set(pf.x, 0.035, pf.z);
+    wet.rotation.y = pf.yaw;
+    wet.renderOrder = 2;
+    const wetMat = wet.material as THREE.ShaderMaterial;
+    wetMat.transparent = true;
+    wetMat.depthWrite = false;
+    wetMat.uniforms.uNoise.value = makeProceduralNoiseMaps().normal;
+    scene.add(wet);
   }
 }
