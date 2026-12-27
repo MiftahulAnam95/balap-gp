@@ -54,14 +54,22 @@ body,
   text-shadow: 0 0.04em 0.25em rgb(0 0 0 / 0.55);
 }
 
-/* Kontrol touch hanya muncul pada tampilan mobile vertical. */
+/* Kontrol touch muncul pada mobile portrait dan landscape. */
 .mobile-controls {
   display: none;
+  bottom: 11rem;
 }
 
-@media (max-width: 767px) and (orientation: portrait) {
+@media (max-width: 767px) and (orientation: portrait),
+       (pointer: coarse) and (hover: none) {
   .mobile-controls {
     display: flex;
+  }
+}
+
+@media (pointer: coarse) and (hover: none) and (orientation: landscape) {
+  .mobile-controls {
+    bottom: 9rem;
   }
 }
 
