@@ -686,7 +686,7 @@ export class Game {
     }
     const tm = this.timing;
     this.hud.update({
-      speed: p.v * 3.6,
+      speed: Math.abs(p.v) * 3.6,
       rpm: p.rpm,
       gear: p.gear,
       lap: tm.lap,

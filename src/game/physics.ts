@@ -17,6 +17,7 @@ export const BRAKE_REAR = 3.6;
 export const REDLINE = 16500;
 export const IDLE = 2600;
 export const GEAR_VMAX = [0, 41, 53.5, 66, 77.5, 88, 98.5]; // kecepatan (m/s) pada redline per gigi
+export const V_REVERSE_MAX = 3.0; // kecepatan mundur maksimum (m/s, ±11 km/h)
 export const WHEELBASE = 1.45;
 export const WHEEL_R_FRONT = 0.3;
 export const WHEEL_R_REAR = 0.32;
@@ -186,12 +187,22 @@ export class BikePhysics {
     }
 
     let aLong = aDrive - aBrake - aEngBrake - aDrag;
-    if (this.v <= 0.01 && aLong < 0) {
+    if (this.v >= 0 && this.v <= 0.01 && aLong < 0) {
       aLong = 0;
       this.v = 0;
     }
-    this.v = Math.max(0, this.v + aLong * dt);
+    const vPrev = this.v;
+    this.v = Math.max(-V_REVERSE_MAX, this.v + aLong * dt);
+    if (vPrev >= 0 && this.v < 0) this.v = 0; // pengereman berhenti tepat di 0
     this.ax = aLong;
+    // mundur: rem depan (S/↓) ditahan setelah motor berhenti → motor mundur pelan;
+    // lepas rem → meluncur berhenti halus. Gas membatalkan mode mundur.
+    if (this.throttle < 0.05 && (this.v < 0 || (this.brake > 0.05 && this.v <= 0.05))) {
+      const prev = this.v;
+      const target = -V_REVERSE_MAX * this.brake;
+      this.v += clamp(target - this.v, -2.2 * dt, 2.2 * dt);
+      if (dt > 0) this.ax = (this.v - prev) / dt;
+    }
 
     // ---------- lean angle ----------
     const leanMaxSpeed = Math.min(MAX_LEAN, Math.atan((this.v * this.v) / (G * R_MIN)));
@@ -208,7 +219,9 @@ export class BikePhysics {
 
     // ---------- yaw ----------
     const leanEff = clamp(this.lean, -hardLimit, hardLimit);
-    let yawRate = (-G * Math.tan(leanEff)) / Math.max(this.v, 0.3);
+    // saat mundur arah belok terbalik secara alami (penyebut bertanda negatif)
+    const vYaw = this.v >= 0 ? Math.max(this.v, 0.3) : -Math.max(-this.v, 0.8);
+    let yawRate = (-G * Math.tan(leanEff)) / vYaw;
     if (this.brake > 0.5 && this.v > 25) {
       // pengereman keras pada kecepatan tinggi → sedikit weave (stabilitas berkurang)
       this.weavePhase += dt * 21;
@@ -252,7 +265,7 @@ export class BikePhysics {
         this.velYaw = target; // meluncur sejajar pagar
         this.yaw += wrapAngle(target - this.yaw) * 0.5;
       }
-      this.v = Math.max(0, this.v - 6 * dt);
+      this.v = this.v >= 0 ? Math.max(0, this.v - 6 * dt) : Math.min(0, this.v + 6 * dt);
       this.lean *= Math.exp(-dt * 6);
       loc = track.locate(this.x, this.z, i);
     }
@@ -287,7 +300,8 @@ export class BikePhysics {
 
     this.wheelAngleF += (this.v / WHEEL_R_FRONT) * dt;
     this.wheelAngleR += (this.v / WHEEL_R_REAR) * dt;
-    this.steerAngle = clamp(Math.atan((WHEELBASE * this.yawRate) / Math.max(this.v, 1.5)), -0.5, 0.5);
+    const vSteer = this.v >= 0 ? Math.max(this.v, 1.5) : -Math.max(-this.v, 1.5);
+    this.steerAngle = clamp(Math.atan((WHEELBASE * this.yawRate) / vSteer), -0.5, 0.5);
     this.brakeHeat = clamp(this.brakeHeat + this.brake * this.v * dt * 0.012 - dt * 0.35, 0, 1);
   }
 
