@@ -117,12 +117,37 @@ export async function loadRiderAssets() {
     if (bone) restHipCenter.add(bone.getWorldPosition(new THREE.Vector3()));
   }
   restHipCenter.multiplyScalar(0.5);
+  const restHead = suit.scene.getObjectByName('head')?.getWorldPosition(new THREE.Vector3())
+    ?? restHipCenter.clone().add(new THREE.Vector3(0, 0.6, 0));
+  const yAxis = new THREE.Vector3(0, 1, 0);
 
-  const pose = ({ torsoPosition, torsoQuaternion }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, headPosition, look = 0, steer = 0 }) => {
     if (!torsoPosition || !torsoQuaternion) return;
-    const hipCenter = torsoPosition.clone().add(new THREE.Vector3(0, -0.01, 0.02).applyQuaternion(torsoQuaternion));
-    root.quaternion.copy(torsoQuaternion);
-    root.position.copy(hipCenter).sub(restHipCenter.clone().applyQuaternion(torsoQuaternion));
+
+    // Semua animasi tetap berupa transformasi rigid root. Tidak ada bone yang
+    // di-retarget dan tidak ada vertex/skeleton yang dideformasi.
+    const rootQuaternion = torsoQuaternion.clone();
+    const yaw = -look * 0.16 - steer * 0.12;
+    if (Math.abs(yaw) > 1e-5) {
+      rootQuaternion.multiply(new THREE.Quaternion().setFromAxisAngle(yAxis, yaw));
+    }
+
+    const hipCenter = torsoPosition.clone().add(new THREE.Vector3(0, -0.01, 0.02).applyQuaternion(rootQuaternion));
+    const rootPosition = hipCenter.sub(restHipCenter.clone().applyQuaternion(rootQuaternion));
+
+    // Target kepala dari pose sebelumnya dipakai sebagai anchor tambahan.
+    // Sebagian koreksi dipindahkan ke root agar tuck/brake/lean tetap terbaca,
+    // sementara pinggul tetap menjadi anchor utama di atas motor.
+    if (headPosition) {
+      const predictedHead = restHead.clone().applyQuaternion(rootQuaternion).add(rootPosition);
+      const correction = headPosition.clone().sub(predictedHead);
+      const maxCorrection = 0.18;
+      if (correction.length() > maxCorrection) correction.setLength(maxCorrection);
+      rootPosition.addScaledVector(correction, 0.35);
+    }
+
+    root.quaternion.copy(rootQuaternion);
+    root.position.copy(rootPosition);
   };
 
   return {
