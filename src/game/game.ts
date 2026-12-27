@@ -130,17 +130,6 @@ float computeAO(vec2 uv) {
   return 1.0 - uAoStrength * clamp(ao / kn, 0.0, 1.0) * edge;
 }
 
-// color grade sinematik di ruang tampil (setelah tonemapping + colorspace):
-// kurva S lembut, split-tone hangat/dingin, saturasi ringan
-vec3 gradeColor(vec3 c) {
-  c = mix(c, smoothstep(0.0, 1.0, c), 0.35);
-  float lum = dot(c, vec3(0.299, 0.587, 0.114));
-  vec3 tint = mix(vec3(0.96, 1.0, 1.06), vec3(1.06, 1.0, 0.92), smoothstep(0.05, 0.85, lum));
-  c *= tint;
-  c = mix(vec3(lum), c, 1.12);
-  return clamp(c, 0.0, 1.0);
-}
-
 void main() {
   vec2 d = vUv - center;
   float dist = length(d * vec2(1.0, 0.8));
@@ -166,7 +155,6 @@ void main() {
   gl_FragColor = vec4(blurred * computeAO(vUv), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  gl_FragColor.rgb = gradeColor(gl_FragColor.rgb);
 }`;
 
 export class Game {
