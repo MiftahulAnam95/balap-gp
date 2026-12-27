@@ -93,6 +93,37 @@ export function makeProceduralNoiseMaps(size = 256, seed = 1337): ProceduralNois
   return { roughness: dataTexture(roughData, size), normal: dataTexture(normData, size) };
 }
 
+/**
+ * Roughness map khusus satu kelas material: nilai roughness absolut di sekitar
+ * `base` dengan variasi `variation` dari noise (dipakai dengan material.roughness = 1).
+ */
+export function makeRoughnessTexture(base: number, variation: number, seed = 41, size = 256): THREE.DataTexture {
+  const h = makeNoiseHeight(size, seed);
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < h.length; i++) {
+    const v = Math.max(0.03, Math.min(1, base + (h[i] - 0.5) * 2 * variation));
+    const b = Math.round(v * 255);
+    data[i * 4] = b;
+    data[i * 4 + 1] = b;
+    data[i * 4 + 2] = b;
+    data[i * 4 + 3] = 255;
+  }
+  return dataTexture(data, size);
+}
+
+/** Texture RGB acak (untuk rotasi kernel SSAO per-piksel, dsb.). */
+export function makeRandomNoiseTexture(size = 256, seed = 777): THREE.DataTexture {
+  const rand = mulberry(seed);
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = Math.floor(rand() * 256);
+    data[i + 1] = Math.floor(rand() * 256);
+    data[i + 2] = Math.floor(rand() * 256);
+    data[i + 3] = 255;
+  }
+  return dataTexture(data, size);
+}
+
 /** Clone texture noise dengan pengulangan sendiri (berbagi data gambar yang sama). */
 export function cloneNoiseTexture(src: THREE.DataTexture, repeatX: number, repeatY: number): THREE.DataTexture {
   const t = src.clone();
