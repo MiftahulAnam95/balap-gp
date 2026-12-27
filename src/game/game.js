@@ -148,6 +148,7 @@ export class Game {
     this.timer.reset(this.physics.loc.s);
     this.input.clear();
     this.rig.snap = true;
+    this.rig.setLook(null);
   }
 
   restart() {
@@ -237,8 +238,10 @@ export class Game {
         this.bike.setFirstPerson(first);
         this.wasFirst = first;
       }
-      if (running) this.rig.update(dt, v, this.bike);
-      else this.rig.showcase(dt, v);
+      if (running) {
+        this.rig.setLook(this.input.look);
+        this.rig.update(dt, v, this.bike);
+      } else this.rig.showcase(dt, v);
       if (first) this.bike.updateDash(p.rpm, p.gear, v.speed * 3.6);
       this.updateSun(v, running ? 16 : 0);
     }
