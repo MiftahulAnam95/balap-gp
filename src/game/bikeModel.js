@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
+import { loadDucatiAsset } from './ducatiModel.js';
 
 /**
- * Motor prototipe + pembalap, seluruhnya prosedural.
+ * Ducati dari aset + pembalap; motor procedural dipakai sebagai fallback.
  * Ruang lokal: +z depan, +y atas, sisi kanan motor = -x. Satuan meter.
  */
 
@@ -246,6 +247,13 @@ export class BikeModel {
     this.buildWheels();
     this.buildChassis();
     this.buildRider();
+    this.ducati = null;
+    this.disposed = false;
+    // Motor procedural disembunyikan setelah Ducati siap; pembalap dan dash tetap dipakai.
+    this.legacyMotorObjects = [
+      ...this.body.children,
+      ...this.chassis.children.filter((o) => o !== this.rider && o !== this.dashMesh),
+    ];
     this.root.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = o.material !== this.M.screen;
@@ -256,6 +264,25 @@ export class BikeModel {
     this.pose = { hang: 0, tuck: 0, brake: 0, look: 0 };
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0 });
+    this.loadDucati();
+  }
+
+  async loadDucati() {
+    try {
+      const asset = await loadDucatiAsset();
+      if (this.disposed) {
+        asset.dispose();
+        return;
+      }
+      for (const object of this.legacyMotorObjects) object.visible = false;
+      this.screen.visible = false;
+      this.body.add(asset.root);
+      this.ducati = asset;
+      this.ducati.pose(0, 0, 0);
+    } catch (error) {
+      // Tetap pakai motor procedural jika aset tidak bisa dimuat.
+      console.error('Gagal memuat model Ducati; menggunakan motor procedural.', error);
+    }
   }
 
   add(parent, geo, material) {
@@ -497,7 +524,7 @@ export class BikeModel {
     this.dashTex = new THREE.CanvasTexture(this.dash);
     this.dashTex.colorSpace = THREE.SRGBColorSpace;
     M.dash = new THREE.MeshBasicMaterial({ map: this.dashTex, blending: THREE.NoBlending, opacity: 0, fog: false });
-    this.add(chassis, new THREE.PlaneGeometry(0.156, 0.088).rotateY(Math.PI).rotateX(0.55).translate(0, 0.9887, 0.554), M.dash);
+    this.dashMesh = this.add(chassis, new THREE.PlaneGeometry(0.156, 0.088).rotateY(Math.PI).rotateX(0.55).translate(0, 0.9887, 0.554), M.dash);
   }
 
   buildRider() {
@@ -623,7 +650,8 @@ export class BikeModel {
 
   setFirstPerson(on) {
     for (const m of [this.head, this.torso, ...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !on;
-    this.screen.visible = true;
+    // Dengan Ducati, kaca aslinya dipakai; kaca procedural tidak boleh muncul ganda.
+    this.screen.visible = !this.ducati;
   }
 
   /** Layar instrumen, hanya diperbarui saat kamera first-person. */
@@ -681,8 +709,11 @@ export class BikeModel {
     const st = -s.steer * (0.05 + 0.24 * slow);
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
+    this.ducati?.pose(s.wheelF, s.wheelR, st);
 
-    this.M.disc.emissiveIntensity = s.disc * s.disc * 2.6;
+    const discGlow = s.disc * s.disc * 2.6;
+    this.M.disc.emissiveIntensity = discGlow;
+    if (this.ducati?.brakeMaterial) this.ducati.brakeMaterial.emissiveIntensity = discGlow;
 
     // ---- pose pembalap
     const leanN = clamp(s.lean / 0.95, -1, 1);
@@ -741,7 +772,11 @@ export class BikeModel {
   }
 
   dispose() {
-    this.root.traverse((o) => o.geometry?.dispose());
+    this.disposed = true;
+    this.root.traverse((o) => {
+      if (o.geometry && !o.userData.ducatiAsset) o.geometry.dispose();
+    });
+    this.ducati?.dispose();
     for (const m of Object.values(this.M)) {
       m.map?.dispose();
       m.dispose();
