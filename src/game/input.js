@@ -9,6 +9,9 @@ const HOLD = {
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'rearBrake',
+  KeyI: 'lookBack',
+  KeyJ: 'lookLeft',
+  KeyL: 'lookRight',
 };
 const TAP = {
   ShiftLeft: 'up',
@@ -49,7 +52,8 @@ export class Input {
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
     window.addEventListener('blur', this.clear);
-    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0 };
+    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0, look: null };
+    this.look = null;
   }
 
   read() {
@@ -57,12 +61,18 @@ export class Input {
     let r = false;
     const s = this.state;
     s.throttle = s.brake = s.rearBrake = 0;
+    s.look = null;
     for (const k of this.keys) {
       const a = HOLD[k];
       if (a === 'left') l = true;
       else if (a === 'right') r = true;
+      else if (a === 'lookBack') s.look = 'back';
+      else if (a === 'lookLeft') s.look = 'left';
+      else if (a === 'lookRight') s.look = 'right';
       else s[a] = 1;
     }
+    // tombol yang terakhir ditekan menang bila beberapa tombol pandang ditahan bersamaan
+    this.look = s.look;
     // kiri + kanan ditekan bersamaan: tombol terakhir yang menang
     s.steer = l && r ? this.lastSteer : r ? 1 : l ? -1 : 0;
     return s;
