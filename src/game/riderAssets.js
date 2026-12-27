@@ -109,7 +109,7 @@ export async function loadRiderAssets() {
   if (helmetAnchor) helmetAnchor.add(helmet.scene, visor.scene);
   else root.add(helmet.scene, visor.scene);
 
-  // Anchor pinggul hanya untuk menempatkan root; bukan retarget atau IK.
+  // Anchor pinggul dan footpeg hanya untuk menempatkan root; bukan retarget atau IK.
   suit.scene.updateMatrixWorld(true);
   const restHipCenter = new THREE.Vector3();
   for (const name of ['thigh_l', 'thigh_r']) {
@@ -117,16 +117,24 @@ export async function loadRiderAssets() {
     if (bone) restHipCenter.add(bone.getWorldPosition(new THREE.Vector3()));
   }
   restHipCenter.multiplyScalar(0.5);
-  const restHead = suit.scene.getObjectByName('head')?.getWorldPosition(new THREE.Vector3())
-    ?? restHipCenter.clone().add(new THREE.Vector3(0, 0.6, 0));
-  const yAxis = new THREE.Vector3(0, 1, 0);
+  const restFootCenter = new THREE.Vector3();
+  for (const name of ['foot_l', 'foot_r']) {
+    const bone = suit.scene.getObjectByName(name);
+    if (bone) restFootCenter.add(bone.getWorldPosition(new THREE.Vector3()));
+  }
+  if (restFootCenter.lengthSq() > 0) restFootCenter.multiplyScalar(0.5);
+  else restFootCenter.copy(restHipCenter).add(new THREE.Vector3(0, -0.826, -0.006));
 
-  const pose = ({ torsoPosition, torsoQuaternion, headPosition, look = 0, steer = 0 }) => {
+  const xAxis = new THREE.Vector3(1, 0, 0);
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const pitchCorrection = new THREE.Quaternion().setFromAxisAngle(xAxis, -0.35);
+
+  const pose = ({ torsoPosition, torsoQuaternion, footPosition, look = 0, steer = 0 }) => {
     if (!torsoPosition || !torsoQuaternion) return;
 
     // Semua animasi tetap berupa transformasi rigid root. Tidak ada bone yang
     // di-retarget dan tidak ada vertex/skeleton yang dideformasi.
-    const rootQuaternion = torsoQuaternion.clone();
+    const rootQuaternion = torsoQuaternion.clone().multiply(pitchCorrection);
     const yaw = -look * 0.16 - steer * 0.12;
     if (Math.abs(yaw) > 1e-5) {
       rootQuaternion.multiply(new THREE.Quaternion().setFromAxisAngle(yAxis, yaw));
@@ -135,15 +143,11 @@ export async function loadRiderAssets() {
     const hipCenter = torsoPosition.clone().add(new THREE.Vector3(0, -0.01, 0.02).applyQuaternion(rootQuaternion));
     const rootPosition = hipCenter.sub(restHipCenter.clone().applyQuaternion(rootQuaternion));
 
-    // Target kepala dari pose sebelumnya dipakai sebagai anchor tambahan.
-    // Sebagian koreksi dipindahkan ke root agar tuck/brake/lean tetap terbaca,
-    // sementara pinggul tetap menjadi anchor utama di atas motor.
-    if (headPosition) {
-      const predictedHead = restHead.clone().applyQuaternion(rootQuaternion).add(rootPosition);
-      const correction = headPosition.clone().sub(predictedHead);
-      const maxCorrection = 0.18;
-      if (correction.length() > maxCorrection) correction.setLength(maxCorrection);
-      rootPosition.addScaledVector(correction, 0.35);
+    // Footpeg adalah anchor utama agar boots tidak melayang. Sebagian kecil
+    // anchor pinggul dipertahankan supaya tubuh tetap berada di atas motor.
+    if (footPosition) {
+      const footRootPosition = footPosition.clone().sub(restFootCenter.clone().applyQuaternion(rootQuaternion));
+      rootPosition.lerp(footRootPosition, 0.75);
     }
 
     root.quaternion.copy(rootQuaternion);

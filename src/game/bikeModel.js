@@ -255,7 +255,7 @@ export class BikeModel {
     this.riderTargets = {
       torsoPosition: new THREE.Vector3(),
       torsoQuaternion: new THREE.Quaternion(),
-      headPosition: new THREE.Vector3(),
+      footPosition: new THREE.Vector3(),
       look: 0,
       steer: 0,
     };
@@ -791,27 +791,33 @@ export class BikeModel {
     targets.torsoPosition.copy(torso.position);
     targets.torsoQuaternion.copy(torso.quaternion);
 
-    const headPosition = V(0, 0, 0)
-      .copy(this.neck)
-      .applyMatrix4(torso.matrix)
-      .add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
-    targets.headPosition.copy(headPosition);
+    targets.footPosition.set(0, 0, 0);
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1;
+      const inner = -side * sgn > 0 ? ah : 0;
+      targets.footPosition.add(V(side * (0.222 + inner * 0.02), 0.475, -0.435));
+    }
+    targets.footPosition.multiplyScalar(0.5);
     targets.look = look;
     targets.steer = st;
 
     if (this.assetRider) {
-      // Bind pose tetap utuh. Target sebelumnya hanya dipakai untuk menghitung
-      // transform root; tidak ada IK atau perubahan bone/mesh saat aset aktif.
+      // Bind pose tetap utuh. Footpeg menjadi anchor utama agar rider tidak
+      // melayang; tidak ada IK atau perubahan bone/mesh saat aset aktif.
       this.assetRider.pose({
         torsoPosition: targets.torsoPosition,
         torsoQuaternion: targets.torsoQuaternion,
-        headPosition: targets.headPosition,
+        footPosition: targets.footPosition,
         look,
         steer: st,
       });
       return;
     }
 
+    const headPosition = V(0, 0, 0)
+      .copy(this.neck)
+      .applyMatrix4(torso.matrix)
+      .add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
     this.head.position.copy(headPosition);
     this.head.rotation.order = 'YXZ';
     this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.42, -hang * 0.32);
