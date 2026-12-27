@@ -46,10 +46,7 @@ const LEFT_KEYS = ['KeyA', 'ArrowLeft'];
 const RIGHT_KEYS = ['KeyD', 'ArrowRight'];
 const THROTTLE_KEYS = ['KeyW', 'ArrowUp'];
 const BRAKE_KEYS = ['KeyS', 'ArrowDown'];
-const CAMERA_KEYS = new Set(['KeyI', 'KeyJ', 'KeyK', 'KeyL']);
-const CAM_ELEV_DEFAULT = 0.17; // sudut elevasi orbit kamera chase/menu (rad)
-const CAM_ELEV_MIN = -0.05;
-const CAM_ELEV_MAX = 0.95;
+const CAMERA_KEYS = new Set(['KeyI', 'KeyJ', 'KeyL']);
 const GAME_KEYS = new Set([
   ...LEFT_KEYS,
   ...RIGHT_KEYS,
@@ -166,7 +163,6 @@ export class Game {
   private camYaw = 0;
   private camDist = 5;
   private camYawOffset = 0; // offset orbit kamera dari tombol J/L (rad)
-  private camElev = CAM_ELEV_DEFAULT; // sudut elevasi orbit dari tombol I/K (rad)
   private camFov = 60;
   private menuAngle = 2.4;
   private shake = 0;
@@ -355,7 +351,6 @@ export class Game {
     this.timing.reset();
     this.camYaw = this.phys.yaw;
     this.camYawOffset = 0;
-    this.camElev = CAM_ELEV_DEFAULT;
     this.shake = 0;
     this.hud.message('SESI TIME ATTACK DIMULAI ULANG', 'info');
     if (this.state === 'paused') this.togglePause();
@@ -560,16 +555,16 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Putaran kamera bebas: J/L mengorbit kiri/kanan, I/K menaikkan/menurunkan sudut kamera. */
+  /** Putaran kamera bebas: J/L mengorbit kiri/kanan. I ditahan untuk nengok ke belakang. */
   private updateCameraKeys(dt: number) {
+    if (this.state === 'menu') return;
     const yawRate = 1.9;
-    const elevRate = 0.85;
-    if (this.state !== 'menu') {
-      if (this.codes.has('KeyL')) this.camYawOffset = wrapAngle(this.camYawOffset + yawRate * dt);
-      if (this.codes.has('KeyJ')) this.camYawOffset = wrapAngle(this.camYawOffset - yawRate * dt);
-    }
-    if (this.codes.has('KeyI')) this.camElev = clamp(this.camElev + elevRate * dt, CAM_ELEV_MIN, CAM_ELEV_MAX);
-    if (this.codes.has('KeyK')) this.camElev = clamp(this.camElev - elevRate * dt, CAM_ELEV_MIN, CAM_ELEV_MAX);
+    if (this.codes.has('KeyL')) this.camYawOffset = wrapAngle(this.camYawOffset + yawRate * dt);
+    if (this.codes.has('KeyJ')) this.camYawOffset = wrapAngle(this.camYawOffset - yawRate * dt);
+  }
+
+  private get lookingBack() {
+    return this.codes.has('KeyI');
   }
 
   private updateCamera(dt: number, t: number) {
@@ -581,8 +576,7 @@ export class Game {
       this.menuAngle += dt * 0.2;
       if (this.codes.has('KeyL')) this.menuAngle += 1.9 * dt;
       if (this.codes.has('KeyJ')) this.menuAngle -= 1.9 * dt;
-      const mr = 5.4 * Math.cos(this.camElev);
-      cam.position.set(p.x + Math.sin(this.menuAngle) * mr, 0.8 + 5.4 * Math.sin(this.camElev), p.z + Math.cos(this.menuAngle) * mr);
+      cam.position.set(p.x + Math.sin(this.menuAngle) * 5.4, 1.55, p.z + Math.cos(this.menuAngle) * 5.4);
       cam.up.set(0, 1, 0);
       cam.lookAt(p.x, 0.8, p.z);
       cam.near = 0.2;
@@ -603,10 +597,10 @@ export class Game {
       const cy = Math.cos(p.yaw);
       const sy = Math.sin(p.yaw);
       cam.position.set(p.x + lx * cy + zc * sy, ly + p.heave + shakeAmp, p.z - lx * sy + zc * cy);
-      // J/L melirik kanan/kiri, I/K melirik atas/bawah dari posisi kokpit
+      // J/L melirik kanan/kiri, I ditahan untuk nengok ke belakang dari kokpit
       cam.rotation.set(
-        -0.07 + (this.camElev - CAM_ELEV_DEFAULT),
-        p.yaw + Math.PI - p.leanVis * 0.3 - this.camYawOffset,
+        -0.07,
+        p.yaw + Math.PI - p.leanVis * 0.3 - this.camYawOffset + (this.lookingBack ? Math.PI : 0),
         -p.leanVis * 0.85,
         'YZX',
       );
@@ -616,20 +610,19 @@ export class Game {
     }
 
     // third-person: mengikuti arah motor dengan sedikit jeda, bergeser ke luar tikungan;
-    // J/L (camYawOffset) dan I/K (camElev) memutar orbit kamera secara bebas
-    const targetYaw = p.yaw - p.leanVis * 0.2 + this.camYawOffset;
+    // J/L (camYawOffset) memutar orbit kamera, I ditahan untuk nengok ke belakang (offset π)
+    const targetYaw = p.yaw - p.leanVis * 0.2 + this.camYawOffset + (this.lookingBack ? Math.PI : 0);
     this.camYaw += wrapAngle(targetYaw - this.camYaw) * (1 - Math.exp(-dt * 5.5));
     const stretch = clamp(p.ax * 0.035, -0.35, 0.45);
     this.camDist += (4.5 + sp * 1.2 + stretch - this.camDist) * (1 - Math.exp(-dt * 3.5));
-    const horiz = this.camDist * Math.cos(this.camElev);
-    const height = 0.9 + this.camDist * Math.sin(this.camElev);
+    const height = 1.7 + sp * 0.12;
     const fx = Math.sin(this.camYaw);
     const fz = Math.cos(this.camYaw);
     const lx = fz;
     const lz = -fx;
     const shift = p.leanVis * 0.7;
     const ahead = 3.5 + sp * 5;
-    cam.position.set(p.x - fx * horiz + lx * shift, height + shakeAmp, p.z - fz * horiz + lz * shift);
+    cam.position.set(p.x - fx * this.camDist + lx * shift, height + shakeAmp, p.z - fz * this.camDist + lz * shift);
     cam.up.set(0, 1, 0);
     cam.lookAt(p.x + fx * ahead + lx * shift * 0.35, 0.9, p.z + fz * ahead + lz * shift * 0.35);
     cam.rotateZ(-p.leanVis * 0.1);
