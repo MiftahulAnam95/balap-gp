@@ -124,7 +124,7 @@ function TouchButton({ children, label, onHold, wide = false }: { children: Reac
 function MobileControls({ game }: { game: Game }) {
   const hold = (control: TouchControl, active: boolean) => game.setTouchControl(control, active);
   return (
-    <div className="mobile-controls pointer-events-none absolute inset-x-0 bottom-[11rem] z-20 items-end justify-between px-4" aria-label="Kontrol mobile">
+    <div className="mobile-controls pointer-events-none absolute inset-x-0 z-20 items-end justify-between px-4" aria-label="Kontrol mobile">
       <div role="group" aria-label="Belok" className="pointer-events-auto flex flex-col items-center gap-1">
         <span className="text-[10px] font-bold text-paper/80">Belok</span>
         <div className="flex gap-1">
@@ -178,7 +178,9 @@ export default function App() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
 
-  const isMobilePortrait = () => window.matchMedia("(max-width: 767px) and (orientation: portrait)").matches;
+  const isMobileTouch = () =>
+    window.matchMedia("(pointer: coarse) and (hover: none)").matches ||
+    window.matchMedia("(max-width: 767px) and (orientation: portrait)").matches;
   const finishSwipe = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!swipe.current || swipe.current.pointerId !== e.pointerId) return;
     swipe.current = null;
@@ -284,7 +286,7 @@ export default function App() {
         className="block h-full w-full touch-none"
         aria-label="Game balap motor Time Attack"
         onPointerDown={(e) => {
-          if (phase !== "running" || e.pointerType === "mouse" || !isMobilePortrait()) return;
+          if (phase !== "running" || e.pointerType === "mouse" || !isMobileTouch()) return;
           e.preventDefault();
           swipe.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
           e.currentTarget.setPointerCapture(e.pointerId);
