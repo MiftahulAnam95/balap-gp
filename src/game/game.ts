@@ -6,8 +6,6 @@ import { RaceTiming, formatTime } from './timing';
 import { BikeModel } from './bikeModel';
 import { makeRandomNoiseTexture } from './noiseMaps';
 import { makeHdriSkyTexture } from './sky';
-import { DustParticles } from './particles';
-import { sunScreenInfo } from './volumetric';
 import { buildScenery } from './scenery';
 import { GameAudio } from './audio';
 
@@ -76,9 +74,6 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _t = new THREE.Vector3();
 const _r = new THREE.Vector3();
 const _u = new THREE.Vector3();
-const _dustPos = new THREE.Vector3();
-const _dustVel = new THREE.Vector3();
-const _dustFwd = new THREE.Vector3();
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 const POST_FRAG = /* glsl */ `
@@ -90,8 +85,6 @@ uniform mat4 uProj;
 uniform vec2 uTexelSize;
 uniform float uAoRadius;
 uniform float uAoStrength;
-uniform vec2 uSunUv;
-uniform float uVolStrength;
 uniform float strength;
 uniform vec2 center;
 varying vec2 vUv;
@@ -137,38 +130,43 @@ float computeAO(vec2 uv) {
   return 1.0 - uAoStrength * clamp(ao / kn, 0.0, 1.0) * edge;
 }
 
+// color grade sinematik di ruang tampil (setelah tonemapping + colorspace):
+// kurva S lembut, split-tone hangat/dingin, saturasi ringan
+vec3 gradeColor(vec3 c) {
+  c = mix(c, smoothstep(0.0, 1.0, c), 0.35);
+  float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  vec3 tint = mix(vec3(0.96, 1.0, 1.06), vec3(1.06, 1.0, 0.92), smoothstep(0.05, 0.85, lum));
+  c *= tint;
+  c = mix(vec3(lum), c, 1.12);
+  return clamp(c, 0.0, 1.0);
+}
+
 void main() {
   vec2 d = vUv - center;
   float dist = length(d * vec2(1.0, 0.8));
   float amt = strength * smoothstep(0.14, 0.72, dist);
+  float centerDepth = texture2D(tDepth, vUv).x;
+  // motion blur radial berbasis kecepatan layar + kedalaman: latar jauh
+  // melesat kuat, motor di dekat kamera tetap relatif tajam
+  float depthScale = mix(0.35, 1.25, smoothstep(0.90, 0.999, centerDepth));
+  amt *= depthScale;
   vec3 col = vec3(0.0);
   float wsum = 0.0;
-  for (int i = 0; i < 8; i++) {
-    float t = float(i) / 7.0;
-    float w = 1.0 - 0.5 * t;
-    col += texture2D(tDiffuse, vUv - d * amt * t).rgb * w;
-    wsum += w;
+  for (int i = 0; i < 16; i++) {
+    float t = float(i) / 15.0;
+    float w = 1.0 - 0.55 * t;
+    vec2 suv = vUv - d * amt * t;
+    float sdepth = texture2D(tDepth, suv).x;
+    // pisahkan foreground/background agar tidak ada halo di siluet motor
+    float dw = 1.0 - 0.85 * smoothstep(0.008, 0.045, abs(sdepth - centerDepth));
+    col += texture2D(tDiffuse, suv).rgb * w * dw;
+    wsum += w * dw;
   }
-  vec3 blurred = col / wsum;
-  // volumetric light: pancarkan cahaya langit ke arah matahari di layar.
-  // Hanya sampel langit (depth jauh) yang berkontribusi, sehingga objek
-  // di antara piksel dan matahari membentuk shaft cahaya (god rays).
-  if (uVolStrength > 0.0005) {
-    vec2 delta = (uSunUv - vUv) / 24.0;
-    float weight = 1.0;
-    vec3 illum = vec3(0.0);
-    for (int i = 1; i <= 24; i++) {
-      vec2 suv = vUv + delta * float(i);
-      if (suv.x < 0.001 || suv.x > 0.999 || suv.y < 0.001 || suv.y > 0.999) break;
-      float skyMask = smoothstep(0.99985, 0.99998, texture2D(tDepth, suv).x);
-      illum += texture2D(tDiffuse, suv).rgb * skyMask * weight;
-      weight *= 0.965;
-    }
-    blurred += illum * uVolStrength;
-  }
+  vec3 blurred = col / max(wsum, 0.0001);
   gl_FragColor = vec4(blurred * computeAO(vUv), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  gl_FragColor.rgb = gradeColor(gl_FragColor.rgb);
 }`;
 
 export class Game {
@@ -184,7 +182,6 @@ export class Game {
   private readonly cb: GameCallbacks;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly dust: DustParticles;
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.3, 6000);
   private readonly sun: THREE.DirectionalLight;
   private readonly bike = new BikeModel();
@@ -256,8 +253,6 @@ export class Game {
 
     // ---------- sirkuit & motor ----------
     buildScenery(this.scene, this.track);
-    this.dust = new DustParticles();
-    this.scene.add(this.dust.points);
     this.scene.add(this.bike.root);
     this.phys.placeOnTrack(this.track, this.track.gridS, 0);
     this.camYaw = this.phys.yaw;
@@ -281,8 +276,6 @@ export class Game {
         uTexelSize: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
         uAoRadius: { value: 0.4 },
         uAoStrength: { value: 0.55 },
-        uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
-        uVolStrength: { value: 0 },
         strength: { value: 0 },
         center: { value: new THREE.Vector2(0.5, 0.56) },
       },
@@ -687,16 +680,6 @@ export class Game {
       wheelAngleF: p.wheelAngleF,
       wheelAngleR: p.wheelAngleR,
     });
-    // partikel debu dari roda belakang (laju sebanding kecepatan + burnout)
-    {
-      const sp = Math.abs(p.v);
-      const burnout = p.throttle > 0.4 && sp < 7 ? 42 : 0;
-      const rate = this.state === 'running' ? Math.min(85, sp * 3.0) + burnout : 0;
-      _dustFwd.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
-      _dustPos.set(p.x - _dustFwd.x * 0.75, 0.06, p.z - _dustFwd.z * 0.75);
-      _dustVel.set(_dustFwd.x * p.v, 0, _dustFwd.z * p.v);
-      this.dust.update(dt, _dustPos, _dustVel, _dustFwd, rate);
-    }
     if (this.state !== 'paused') this.updateCamera(dt, t);
 
     // bayangan mengikuti motor (di-snap ke texel agar tidak berkedip)
@@ -747,7 +730,7 @@ export class Game {
       distToLine: tm.started ? 0 : (this.track.length - p.s) % this.track.length,
     });
     const sp = Math.min(1, p.v / 95);
-    this.postMat.uniforms.strength.value = this.state === 'running' ? sp * sp * 0.055 : 0;
+    this.postMat.uniforms.strength.value = this.state === 'running' ? sp * sp * 0.07 : 0;
   }
 
   private render() {
@@ -755,12 +738,6 @@ export class Game {
     // matriks proyeksi terbaru untuk rekonstruksi posisi view pada SSAO
     (this.postMat.uniforms.uProj.value as THREE.Matrix4).copy(this.camera.projectionMatrix);
     (this.postMat.uniforms.uInvProj.value as THREE.Matrix4).copy(this.camera.projectionMatrixInverse);
-    // posisi matahari di layar untuk volumetric light (god rays); memudar
-    // saat matahari di luar bidang pandang kamera
-    const sunInfo = sunScreenInfo(this.camera, SUN_DIR);
-    (this.postMat.uniforms.uSunUv.value as THREE.Vector2).copy(sunInfo.uv);
-    const facingT = clamp((sunInfo.facing - 0.15) / 0.55, 0, 1);
-    this.postMat.uniforms.uVolStrength.value = 0.055 * facingT * facingT * (3 - 2 * facingT);
     r.setRenderTarget(this.rt);
     r.render(this.scene, this.camera);
     r.setRenderTarget(null);
