@@ -183,6 +183,37 @@ export interface BikeVisualState {
   wheelAngleR: number;
 }
 
+/**
+ * Subsurface scattering tiruan: diffuse dengan wrap lighting (terminator lembut,
+ * cahaya seolah menembus ke sisi bayangan permukaan) + backscatter hangat saat
+ * permukaan disinari dari belakang. Diterapkan via onBeforeCompile pada baris
+ * irradiance di RE_Direct_Physical (dipakai MeshStandardMaterial & Physical).
+ */
+function addSubsurfaceScattering(
+  mat: THREE.MeshStandardMaterial,
+  wrap: number,
+  scatter: [number, number, number],
+  strength: number,
+): THREE.MeshStandardMaterial {
+  const w = wrap.toFixed(3);
+  const invW = (1 / (1 + wrap)).toFixed(3);
+  const s0 = scatter[0].toFixed(2);
+  const s1 = scatter[1].toFixed(2);
+  const s2 = scatter[2].toFixed(2);
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      'vec3 irradiance = dotNL * directLight.color;',
+      [
+        `float wrapDotNL = clamp( ( dotNL + ${w} ) * ${invW}, 0.0, 1.0 );`,
+        'vec3 irradiance = wrapDotNL * directLight.color;',
+        'float backScatter = pow( clamp( dot( geometryViewDir, -directLight.direction ), 0.0, 1.0 ), 3.0 );',
+        `irradiance += directLight.color * vec3( ${s0}, ${s1}, ${s2} ) * backScatter * ${strength.toFixed(2)};`,
+      ].join('\n\t'),
+    );
+  };
+  return mat;
+}
+
 export class BikeModel {
   readonly root = new THREE.Group();
   private readonly leanGroup = new THREE.Group();
@@ -280,6 +311,15 @@ export class BikeModel {
       helmet: new THREE.MeshPhysicalMaterial({ color: 0x0b2fbe, roughness: 0.2, metalness: 0.2, clearcoat: 1 }),
       visor: new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.08, metalness: 0.9 }),
     };
+    // subsurface scattering tiruan: cat motor & material pembalap
+    addSubsurfaceScattering(mats.fairing, 0.3, [0.85, 0.3, 0.18], 0.18);
+    addSubsurfaceScattering(mats.blue, 0.3, [0.4, 0.45, 0.9], 0.12);
+    addSubsurfaceScattering(mats.white, 0.3, [0.9, 0.85, 0.75], 0.12);
+    addSubsurfaceScattering(mats.red, 0.3, [0.9, 0.25, 0.15], 0.18);
+    addSubsurfaceScattering(mats.suit, 0.5, [0.85, 0.5, 0.4], 0.25);
+    addSubsurfaceScattering(mats.suitBlue, 0.5, [0.45, 0.5, 0.9], 0.18);
+    addSubsurfaceScattering(mats.boot, 0.45, [0.85, 0.35, 0.25], 0.2);
+    addSubsurfaceScattering(mats.glove, 0.45, [0.7, 0.45, 0.35], 0.18);
     this.discMat = new THREE.MeshStandardMaterial({
       color: 0x4a4d52,
       roughness: 0.4,
@@ -763,9 +803,14 @@ export class BikeModel {
         test: 'livery',
         // dengan texture: warna murni dari atlas; tanpa texture: merah Ducati flat
         mat: detail(
-          liveryMap
-            ? new THREE.MeshPhysicalMaterial({ map: liveryMap, metalness: 0.2, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 })
-            : paint(0xc8000a),
+          addSubsurfaceScattering(
+            liveryMap
+              ? new THREE.MeshPhysicalMaterial({ map: liveryMap, metalness: 0.2, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 })
+              : paint(0xc8000a),
+            0.3,
+            [0.88, 0.28, 0.16],
+            0.18,
+          ),
           24,
           0.18,
           roughLivery,
