@@ -4,6 +4,7 @@ import { Track, wrapAngle } from './track';
 import { BikePhysics, BikeInput, REDLINE } from './physics';
 import { RaceTiming, formatTime } from './timing';
 import { BikeModel } from './bikeModel';
+import { makeRandomNoiseTexture } from './noiseMaps';
 import { buildScenery } from './scenery';
 import { GameAudio } from './audio';
 
@@ -115,9 +116,58 @@ void main() {
 
 const POST_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
+uniform sampler2D tDepth;
+uniform sampler2D uNoiseTex;
+uniform mat4 uInvProj;
+uniform mat4 uProj;
+uniform vec2 uTexelSize;
+uniform float uAoRadius;
+uniform float uAoStrength;
 uniform float strength;
 uniform vec2 center;
 varying vec2 vUv;
+
+vec3 viewPosFromUv(vec2 uv) {
+  float depth = texture2D(tDepth, uv).x;
+  vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 view = uInvProj * clip;
+  return view.xyz / view.w;
+}
+
+float computeAO(vec2 uv) {
+  float depth = texture2D(tDepth, uv).x;
+  if (depth > 0.999) return 1.0;
+  vec3 centerView = viewPosFromUv(uv);
+  vec3 right = viewPosFromUv(uv + vec2(uTexelSize.x, 0.0)) - centerView;
+  vec3 up = viewPosFromUv(uv + vec2(0.0, uTexelSize.y)) - centerView;
+  vec3 normal = normalize(cross(right, up));
+  if (dot(normal, -centerView) < 0.0) normal = -normal;
+  float edge = clamp(1.0 - (abs(right.z) + abs(up.z)) * 6.0, 0.25, 1.0);
+  vec3 randVec = texture2D(uNoiseTex, uv * 24.0).rgb * 2.0 - 1.0;
+  vec3 tangent = normalize(randVec - normal * dot(randVec, normal) + vec3(0.0001));
+  vec3 bitangent = cross(normal, tangent);
+  float phase = atan(randVec.y, randVec.x);
+  float ao = 0.0;
+  float kn = 16.0;
+  for (int i = 0; i < 16; i++) {
+    float fi = float(i);
+    float cosT = 1.0 - (fi + 0.5) / kn;
+    float sinT = sqrt(max(0.0, 1.0 - cosT * cosT));
+    float phi = fi * 2.399963 + phase;
+    vec3 dir = tangent * (cos(phi) * sinT) + bitangent * (sin(phi) * sinT) + normal * cosT;
+    float scale = 0.35 + 0.65 * (fi / kn);
+    vec3 sampleView = centerView + dir * (uAoRadius * scale);
+    vec4 proj = uProj * vec4(sampleView, 1.0);
+    vec2 suv = proj.xy / proj.w * 0.5 + 0.5;
+    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+    vec3 sceneView = viewPosFromUv(suv);
+    float rangeCheck = smoothstep(0.0, 1.0, uAoRadius / max(0.001, abs(centerView.z - sceneView.z)));
+    float occluded = sceneView.z >= sampleView.z + 0.03 ? 1.0 : 0.0;
+    ao += occluded * rangeCheck;
+  }
+  return 1.0 - uAoStrength * clamp(ao / kn, 0.0, 1.0) * edge;
+}
+
 void main() {
   vec2 d = vUv - center;
   float dist = length(d * vec2(1.0, 0.8));
@@ -130,7 +180,7 @@ void main() {
     col += texture2D(tDiffuse, vUv - d * amt * t).rgb * w;
     wsum += w;
   }
-  gl_FragColor = vec4(col / wsum, 1.0);
+  gl_FragColor = vec4((col / wsum) * computeAO(vUv), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -252,9 +302,21 @@ export class Game {
       samples: 4,
       type: floatOK ? THREE.HalfFloatType : THREE.UnsignedByteType,
       depthBuffer: true,
+      depthTexture: new THREE.DepthTexture(4, 4),
     });
     this.postMat = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: this.rt.texture }, strength: { value: 0 }, center: { value: new THREE.Vector2(0.5, 0.56) } },
+      uniforms: {
+        tDiffuse: { value: this.rt.texture },
+        tDepth: { value: this.rt.depthTexture },
+        uNoiseTex: { value: makeRandomNoiseTexture(256, 999) },
+        uInvProj: { value: new THREE.Matrix4() },
+        uProj: { value: new THREE.Matrix4() },
+        uTexelSize: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
+        uAoRadius: { value: 0.4 },
+        uAoStrength: { value: 0.55 },
+        strength: { value: 0 },
+        center: { value: new THREE.Vector2(0.5, 0.56) },
+      },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: POST_FRAG,
       depthTest: false,
@@ -397,6 +459,7 @@ export class Game {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('beforeunload', this.onBeforeUnload);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.rt.depthTexture?.dispose();
     this.rt.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -478,6 +541,7 @@ export class Game {
     this.renderer.setSize(w, h);
     const pr = this.renderer.getPixelRatio();
     this.rt.setSize(Math.round(w * pr), Math.round(h * pr));
+    this.postMat.uniforms.uTexelSize.value.set(1 / Math.max(1, this.rt.width), 1 / Math.max(1, this.rt.height));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
@@ -710,6 +774,9 @@ export class Game {
 
   private render() {
     const r = this.renderer;
+    // matriks proyeksi terbaru untuk rekonstruksi posisi view pada SSAO
+    (this.postMat.uniforms.uProj.value as THREE.Matrix4).copy(this.camera.projectionMatrix);
+    (this.postMat.uniforms.uInvProj.value as THREE.Matrix4).copy(this.camera.projectionMatrixInverse);
     r.setRenderTarget(this.rt);
     r.render(this.scene, this.camera);
     r.setRenderTarget(null);

@@ -1,7 +1,7 @@
 // Lingkungan sirkuit: lintasan, kerb, run-off, pagar, tribun, papan sponsor, pepohonan.
 import * as THREE from 'three';
 import { Track, HALF_WIDTH, GRID_DISTANCE } from './track';
-import { makeProceduralNoiseMaps, cloneNoiseTexture } from './noiseMaps';
+import { makeProceduralNoiseMaps, makeRoughnessTexture, cloneNoiseTexture } from './noiseMaps';
 
 type Off = (i: number) => number;
 
@@ -266,19 +266,23 @@ export function buildScenery(scene: THREE.Scene, track: Track): void {
 
   // ---------------- material ----------------
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
-  // detail permukaan prosedural: noise → roughness map + normal map (tileable)
+  // detail permukaan prosedural: noise → normal map (tileable) + roughness map khusus per permukaan
   const noiseMaps = makeProceduralNoiseMaps();
-  const nz = (rx: number, ry: number, s: number) => ({
-    roughnessMap: cloneNoiseTexture(noiseMaps.roughness, rx, ry),
+  const nz = (rx: number, ry: number, s: number, rough: THREE.DataTexture) => ({
+    roughnessMap: cloneNoiseTexture(rough, rx, ry),
     normalMap: cloneNoiseTexture(noiseMaps.normal, rx, ry),
     normalScale: new THREE.Vector2(s, s),
   });
-  const mAsphalt = std({ map: asphalt, roughness: 1, metalness: 0, ...nz(6, 6, 0.35) });
-  const mGrass = std({ map: grass, roughness: 1, ...nz(1, 1, 0.4) });
-  const mGravel = std({ map: gravel, roughness: 1, ...nz(1, 1, 0.5) });
+  const roughAsphalt = makeRoughnessTexture(0.93, 0.07, 51);
+  const roughGrass = makeRoughnessTexture(0.97, 0.04, 52);
+  const roughGravel = makeRoughnessTexture(0.96, 0.05, 53);
+  const roughConcrete = makeRoughnessTexture(0.9, 0.09, 54);
+  const mAsphalt = std({ map: asphalt, roughness: 1, metalness: 0, ...nz(6, 6, 0.35, roughAsphalt) });
+  const mGrass = std({ map: grass, roughness: 1, ...nz(1, 1, 0.4, roughGrass) });
+  const mGravel = std({ map: gravel, roughness: 1, ...nz(1, 1, 0.5, roughGravel) });
   const mKerb = std({ map: kerb, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 });
   const mLine = std({ color: 0xf2f2f2, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20 });
-  const mWall = std({ map: wallTex, roughness: 0.95, side: THREE.DoubleSide, ...nz(4, 1, 0.3) });
+  const mWall = std({ map: wallTex, roughness: 1, side: THREE.DoubleSide, ...nz(4, 1, 0.3, roughConcrete) });
   const mFence = std({
     map: fenceTex,
     transparent: true,
@@ -288,7 +292,7 @@ export function buildScenery(scene: THREE.Scene, track: Track): void {
     metalness: 0.7,
   });
   const mBanner = std({ map: atlas, roughness: 0.6, side: THREE.DoubleSide });
-  const mConcrete = std({ color: 0xb9bcc2, roughness: 1, ...nz(2, 2, 0.3) });
+  const mConcrete = std({ color: 0xb9bcc2, roughness: 1, ...nz(2, 2, 0.3, roughConcrete) });
   const mDark = std({ color: 0x23262c, roughness: 0.6, metalness: 0.4 });
   const mWhite = std({ color: 0xeef0f3, roughness: 0.7 });
   const mRoof = std({ color: 0xdfe3e8, roughness: 0.5, metalness: 0.3 });

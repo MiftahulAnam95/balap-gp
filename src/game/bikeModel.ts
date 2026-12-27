@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WHEEL_R_FRONT, WHEEL_R_REAR } from './physics';
-import { makeProceduralNoiseMaps, cloneNoiseTexture } from './noiseMaps';
+import { makeProceduralNoiseMaps, makeRoughnessTexture, cloneNoiseTexture } from './noiseMaps';
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -725,10 +725,21 @@ export class BikeModel {
     }
     const std = (color: number, roughness: number, metalness: number) =>
       new THREE.MeshStandardMaterial({ color, roughness, metalness });
-    // detail permukaan prosedural: roughness map + normal map dari noise tileable
+    // detail permukaan prosedural: roughness map khusus kelas material (nilai absolut
+    // di dalam texture, material.roughness = 1) + normal map dari noise tileable
     const noiseMaps = makeProceduralNoiseMaps();
-    const detail = <T extends THREE.MeshStandardMaterial>(mat: T, repeat: number, normalScale: number): T => {
-      mat.roughnessMap = cloneNoiseTexture(noiseMaps.roughness, repeat, repeat);
+    const roughLivery = makeRoughnessTexture(0.34, 0.1, 41);
+    const roughTyre = makeRoughnessTexture(0.92, 0.07, 42);
+    const roughCarbon = makeRoughnessTexture(0.52, 0.12, 43);
+    const roughMetal = makeRoughnessTexture(0.38, 0.15, 44);
+    const detail = <T extends THREE.MeshStandardMaterial>(
+      mat: T,
+      repeat: number,
+      normalScale: number,
+      rough: THREE.DataTexture,
+    ): T => {
+      mat.roughness = 1;
+      mat.roughnessMap = cloneNoiseTexture(rough, repeat, repeat);
       mat.normalMap = cloneNoiseTexture(noiseMaps.normal, repeat, repeat);
       mat.normalScale.set(normalScale, normalScale);
       return mat;
@@ -747,7 +758,7 @@ export class BikeModel {
           depthWrite: false,
         }),
       },
-      { test: 'tyre', mat: detail(std(0x111111, 0.95, 0), 28, 0.55) },
+      { test: 'tyre', mat: detail(std(0x111111, 0.95, 0), 28, 0.55, roughTyre) },
       {
         test: 'livery',
         // dengan texture: warna murni dari atlas; tanpa texture: merah Ducati flat
@@ -757,20 +768,21 @@ export class BikeModel {
             : paint(0xc8000a),
           24,
           0.18,
+          roughLivery,
         ),
       },
-      { test: 'cockpit', mat: detail(std(0x17181c, 0.55, 0.3), 16, 0.3) },
+      { test: 'cockpit', mat: detail(std(0x17181c, 0.55, 0.3), 16, 0.3, roughCarbon) },
       {
         test: 'light',
         mat: new THREE.MeshStandardMaterial({ color: 0xf5f7ff, roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.35 }),
       },
-      { test: 'brake', mat: detail(std(0x9aa0a8, 0.35, 1), 16, 0.35) },
-      { test: 'rim', mat: detail(std(0x15161a, 0.35, 0.75), 16, 0.3) },
-      { test: 'chain', mat: detail(std(0x555a60, 0.4, 1), 16, 0.35) },
+      { test: 'brake', mat: detail(std(0x9aa0a8, 0.35, 1), 16, 0.35, roughMetal) },
+      { test: 'rim', mat: detail(std(0x15161a, 0.35, 0.75), 16, 0.3, roughMetal) },
+      { test: 'chain', mat: detail(std(0x555a60, 0.4, 1), 16, 0.35, roughMetal) },
       { test: 'gauge', mat: std(0x05070a, 0.12, 0.3) },
-      { test: 'mechanic', mat: detail(std(0x0a0a0b, 0.6, 0.5), 16, 0.35) }, // texture mechanics belum ada: sementara full hitam
+      { test: 'mechanic', mat: detail(std(0x0a0a0b, 0.6, 0.5), 16, 0.35, roughCarbon) }, // texture mechanics belum ada: sementara full hitam
     ];
-    const fallback = detail(std(0x8a8f98, 0.5, 0.4), 16, 0.3);
+    const fallback = detail(std(0x8a8f98, 0.5, 0.4), 16, 0.3, roughMetal);
     const replace = (m: THREE.Material): THREE.Material => {
       const name = m.name.toLowerCase();
       for (const r of rules) if (name.includes(r.test)) return r.mat;
