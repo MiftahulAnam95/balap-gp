@@ -14,7 +14,7 @@ const CONTROLS: [string, string][] = [
   ['Ctrl / Q', 'Turun gigi'],
   ['C', 'Ganti kamera'],
   ['J / L', 'Putar kamera kiri / kanan'],
-  ['I / K', 'Kamera naik / turun'],
+  ['I (tahan)', 'Nengok ke belakang'],
   ['R', 'Reset posisi motor'],
   ['ESC', 'Pause'],
 ];
