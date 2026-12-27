@@ -162,7 +162,7 @@ export class Game {
   private resetHold = 0;
   private camYaw = 0;
   private camDist = 5;
-  private camYawOffset = 0; // offset orbit kamera dari tombol J/L (rad)
+  private camYawOffset = 0; // offset orbit kamera dari tombol J/L; kembali ke 0 saat dilepas
   private camFov = 60;
   private menuAngle = 2.4;
   private shake = 0;
@@ -555,12 +555,19 @@ export class Game {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Putaran kamera bebas: J/L mengorbit kiri/kanan. I ditahan untuk nengok ke belakang. */
+  /**
+   * Putaran kamera bebas: J/L ditahan untuk mengorbit kiri/kanan, masing-masing
+   * maksimal setengah putaran (π) dari posisi default; begitu dilepas, offset
+   * meluruh kembali ke 0 (kamera default). I ditahan untuk nengok ke belakang.
+   */
   private updateCameraKeys(dt: number) {
     if (this.state === 'menu') return;
     const yawRate = 1.9;
-    if (this.codes.has('KeyL')) this.camYawOffset = wrapAngle(this.camYawOffset + yawRate * dt);
-    if (this.codes.has('KeyJ')) this.camYawOffset = wrapAngle(this.camYawOffset - yawRate * dt);
+    const left = this.codes.has('KeyJ');
+    const right = this.codes.has('KeyL');
+    if (right) this.camYawOffset = clamp(this.camYawOffset + yawRate * dt, -Math.PI, Math.PI);
+    if (left) this.camYawOffset = clamp(this.camYawOffset - yawRate * dt, -Math.PI, Math.PI);
+    if (!left && !right) this.camYawOffset *= Math.exp(-4.5 * dt);
   }
 
   private get lookingBack() {
