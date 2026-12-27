@@ -3,6 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import modelUrl from '../../bahan 3d/motor/ducati/ducati.gltf?url';
 import binaryUrl from '../../bahan 3d/motor/ducati/chassis104.bin?url';
 import liveryUrl from '../../bahan 3d/motor/ducati/texture/livery001_d.png?url';
+import brakeUrl from '../../bahan 3d/motor/ducati/texture/brake001_d.png?url';
+import cockpitUrl from '../../bahan 3d/motor/ducati/texture/cockpit001_d.png?url';
+import chainUrl from '../../bahan 3d/motor/ducati/texture/chain1_001_d.png?url';
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -38,10 +41,10 @@ function glassMaterial(name, opacity) {
   return material;
 }
 
-function materialFor(name, livery) {
+function materialFor(name, textures) {
   if (name === 'mat_livery001') {
     const material = new THREE.MeshPhysicalMaterial({
-      map: livery,
+      map: textures.livery,
       color: 0xffffff,
       roughness: 0.34,
       metalness: 0.12,
@@ -58,14 +61,14 @@ function materialFor(name, livery) {
   if (name === 'mat_innerglass001') return glassMaterial(name, 0.18);
 
   const palette = {
-    mat_cockpit001: { color: 0xa61e24, roughness: 0.36, metalness: 0.18 },
+    mat_cockpit001: { map: textures.cockpit, color: 0xffffff, roughness: 0.36, metalness: 0.18 },
     mat_tyre001_001: { color: 0x111214, roughness: 0.82, metalness: 0.05 },
     mat_lights001: { color: 0xfff0c2, emissive: 0xffc766, emissiveIntensity: 1.4, roughness: 0.2 },
-    mat_brake001: { color: 0x555a60, roughness: 0.28, metalness: 0.85, emissive: 0xff3a08, emissiveIntensity: 0 },
+    mat_brake001: { map: textures.brake, color: 0xffffff, roughness: 0.28, metalness: 0.85, emissive: 0xff3a08, emissiveIntensity: 0 },
     // Warna yang diminta untuk bagian mechanic pada aset Ducati.
     mat_mechanics001: { color: 0x262626, roughness: 0.52, metalness: 0.35 },
     mat_rim001: { color: 0x8f9298, roughness: 0.28, metalness: 0.9 },
-    mat_chain1_001: { color: 0x55585c, roughness: 0.32, metalness: 0.9 },
+    mat_chain1_001: { map: textures.chain, color: 0xffffff, roughness: 0.32, metalness: 0.9 },
     mat_gauge001: { color: 0x10141a, roughness: 0.4, metalness: 0.15 },
   };
   return opaqueMaterial(name, palette[name] ?? { color: 0x555555 });
@@ -77,7 +80,7 @@ function boneWithRest(scene, name, extra = {}) {
 }
 
 /**
- * Muat model Ducati asli beserta texture livery.
+ * Muat model Ducati asli beserta texture livery, brake, cockpit, dan chain.
  * Koordinat aset: +x depan, +y atas, sumbu roda = z. Game: +z depan, +y atas.
  */
 export async function loadDucatiAsset() {
@@ -86,18 +89,25 @@ export async function loadDucatiAsset() {
   manager.setURLModifier((url) => {
     if (url.includes('chassis104.bin')) return binaryUrl;
     if (url.includes('livery001_d.png')) return liveryUrl;
+    if (url.includes('brake001_d.png')) return brakeUrl;
+    if (url.includes('cockpit001_d.png')) return cockpitUrl;
+    if (url.includes('chain1_001_d.png')) return chainUrl;
     return url;
   });
   const loader = new GLTFLoader(manager);
-  const [gltf, livery] = await Promise.all([
+  const textureLoader = new THREE.TextureLoader();
+  const [gltf, livery, brake, cockpit, chain] = await Promise.all([
     loader.loadAsync(modelUrl),
-    new THREE.TextureLoader().loadAsync(liveryUrl),
+    ...[liveryUrl, brakeUrl, cockpitUrl, chainUrl].map((url) => textureLoader.loadAsync(url)),
   ]);
-  livery.colorSpace = THREE.SRGBColorSpace;
-  // Tekstur glTF memakai konvensi UV yang berbeda dari TextureLoader default.
-  livery.flipY = false;
-  livery.anisotropy = 8;
-  livery.needsUpdate = true;
+  const textures = { livery, brake, cockpit, chain };
+  for (const texture of Object.values(textures)) {
+    texture.colorSpace = THREE.SRGBColorSpace;
+    // Tekstur glTF memakai konvensi UV yang berbeda dari TextureLoader default.
+    texture.flipY = false;
+    texture.anisotropy = 8;
+    texture.needsUpdate = true;
+  }
 
   const root = new THREE.Group();
   root.name = 'DucatiMotor';
@@ -112,7 +122,7 @@ export async function loadDucatiAsset() {
     const source = Array.isArray(object.material) ? object.material[0] : object.material;
     if (source) oldMaterials.add(source);
     const name = source?.name ?? 'mat_unknown';
-    if (!materials.has(name)) materials.set(name, materialFor(name, livery));
+    if (!materials.has(name)) materials.set(name, materialFor(name, textures));
     const material = materials.get(name);
     object.material = material;
     object.geometry.deleteAttribute('color');
