@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
 import { loadDucatiAsset } from './ducatiModel.js';
+import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 
 /**
  * Ducati dari aset + pembalap; motor procedural dipakai sebagai fallback.
@@ -248,6 +249,15 @@ export class BikeModel {
     this.buildChassis();
     this.buildRider();
     this.ducati = null;
+    this.assetRider = null;
+    this.firstPerson = false;
+    this.lastState = null;
+    this.riderTargets = {
+      arms: [],
+      legs: [],
+      torsoPosition: new THREE.Vector3(),
+      torsoQuaternion: new THREE.Quaternion(),
+    };
     this.disposed = false;
     // Motor procedural disembunyikan setelah Ducati siap; pembalap dan dash tetap dipakai.
     this.legacyMotorObjects = [
@@ -266,6 +276,7 @@ export class BikeModel {
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0 });
     this.loadDucati();
+    this.loadRiderAssets();
   }
 
   async loadDucati() {
@@ -286,6 +297,30 @@ export class BikeModel {
     } catch (error) {
       // Tetap pakai motor procedural jika aset tidak bisa dimuat.
       console.error('Gagal memuat model Ducati; menggunakan motor procedural.', error);
+    }
+  }
+
+  async loadRiderAssets() {
+    let asset = null;
+    try {
+      asset = await loadRiderAssetModels();
+      if (this.disposed) {
+        asset.dispose();
+        return;
+      }
+      this.chassis.add(asset.root);
+      this.assetRider = asset;
+      this.setFirstPerson(this.firstPerson);
+      if (this.lastState) this.update(0, this.lastState);
+    } catch (error) {
+      // Jangan tinggalkan aset setengah jadi: fallback harus tetap terlihat.
+      if (asset) {
+        this.chassis.remove(asset.root);
+        asset.dispose();
+      }
+      this.assetRider = null;
+      this.setFirstPerson(this.firstPerson);
+      console.error('Gagal memuat suit/boots rider; menggunakan rider procedural.', error);
     }
   }
 
@@ -653,10 +688,18 @@ export class BikeModel {
   }
 
   setFirstPerson(on) {
+    this.firstPerson = on;
     // Grup rider harus aktif; hanya mesh yang memang disembunyikan untuk first-person.
     this.chassis.visible = true;
     this.rider.visible = true;
-    for (const m of [this.head, this.torso, ...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !on;
+    const assetMode = Boolean(this.assetRider);
+    if (this.assetRider) this.assetRider.root.visible = !on;
+    this.head.visible = !on;
+    this.torso.visible = !assetMode && !on;
+    // Di first-person, tangan procedural tetap terlihat seperti sebelumnya;
+    // body suit aset disembunyikan agar tidak menutupi kamera.
+    for (const m of [...this.upper, ...this.fore, ...this.hands]) m.visible = assetMode ? on : true;
+    for (const m of [...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !on && !assetMode;
     // Dengan Ducati, kaca aslinya dipakai; kaca procedural tidak boleh muncul ganda.
     this.screen.visible = !this.ducati;
   }
@@ -690,6 +733,7 @@ export class BikeModel {
 
   /** @param s keadaan motor hasil interpolasi fisika */
   update(dt, s) {
+    this.lastState = s;
     const { chassis, pose } = this;
     // ---- roda & suspensi
     this.wheelF.rotation.x = s.wheelF % (Math.PI * 2);
@@ -733,6 +777,9 @@ export class BikeModel {
       pose.look = damp(pose.look, leanN * 0.8 + s.steer * 0.25, 6, dt);
     }
     const { hang, tuck, brake, look } = pose;
+    const targets = this.riderTargets;
+    targets.arms.length = 0;
+    targets.legs.length = 0;
     const ah = Math.abs(hang);
     const sgn = Math.sign(hang) || 1;
 
@@ -743,6 +790,8 @@ export class BikeModel {
     torso.rotation.set(1.12 + tuck * 0.17 - brake * 0.3 + ah * 0.06 - w * 0.28, -hang * 0.2, 0);
     torso.rotateZ(hang * 0.16);
     torso.updateMatrix();
+    targets.torsoPosition.copy(torso.position);
+    targets.torsoQuaternion.copy(torso.quaternion);
 
     const n = V(0, 0, 0).copy(this.neck).applyMatrix4(torso.matrix);
     this.head.position.copy(n).add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
@@ -762,7 +811,9 @@ export class BikeModel {
       const reach = TMP.subVectors(wrist, sh).length();
       const max = (this.U + this.F) * 0.985;
       if (reach > max) sh.lerp(wrist, 1 - max / reach);
-      const el = this.solve(sh, wrist, this.U, this.F, V(side * 1, -0.55 - inner * 0.4, -0.25), V(0, 0, 0));
+      const armPole = V(side * 1, -0.55 - inner * 0.4, -0.25);
+      const el = this.solve(sh, wrist, this.U, this.F, armPole, V(0, 0, 0));
+      targets.arms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armPole };
       this.aim(this.upper[i], sh, el);
       this.aim(this.fore[i], el, wrist);
       this.hands[i].position.copy(hand);
@@ -770,21 +821,32 @@ export class BikeModel {
       // kaki
       const hp = V(0, 0, 0).copy(this.hip[i]).applyMatrix4(torso.matrix);
       const ankle = V(side * (0.222 + inner * 0.02), 0.475, -0.435);
-      const kn = this.solve(hp, ankle, this.T, this.S, V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1), V(0, 0, 0));
+      const legPole = V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1);
+      const kn = this.solve(hp, ankle, this.T, this.S, legPole, V(0, 0, 0));
       this.aim(this.thigh[i], hp, kn);
       this.aim(this.shin[i], kn, ankle);
       this.knee[i].position.copy(kn);
       this.boots[i].position.set(ankle.x, ankle.y - 0.03, ankle.z + 0.035);
       this.boots[i].rotation.set(0.22, side * (0.12 + inner * 0.35), 0);
+      targets.legs[i] = { ankle: ankle.clone(), pole: legPole, bootQuaternion: this.boots[i].quaternion.clone() };
     }
+    const assetPose = this.assetRider?.pose({
+      torsoPosition: targets.torsoPosition,
+      torsoQuaternion: targets.torsoQuaternion,
+      arms: targets.arms,
+      legs: targets.legs,
+      headPosition: this.head.position,
+    });
+    if (assetPose?.headPosition) this.head.position.copy(assetPose.headPosition);
   }
 
   dispose() {
     this.disposed = true;
     this.root.traverse((o) => {
-      if (o.geometry && !o.userData.ducatiAsset) o.geometry.dispose();
+      if (o.geometry && !o.userData.ducatiAsset && !o.userData.riderAsset) o.geometry.dispose();
     });
     this.ducati?.dispose();
+    this.assetRider?.dispose();
     for (const m of Object.values(this.M)) {
       m.map?.dispose();
       m.dispose();
