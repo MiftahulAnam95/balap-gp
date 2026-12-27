@@ -1,8 +1,14 @@
-// Model motor sport prototype bergaya MotoGP + pembalap, dibangun prosedural dari Three.js.
+// Model motor utama: Ducati (bahan/ducati.gltf, dimuat dari public/models/ducati.gltf)
+// sebagai skinned mesh glTF. Motor prosedural di bawah ini dipertahankan sebagai
+// cadangan: selama file buffer `chassis104.bin` belum tersedia (gltf memuatnya
+// eksternal), atau di luar browser (tes Node), motor prosedural yang dipakai.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WHEEL_R_FRONT, WHEEL_R_REAR } from './physics';
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const _q = new THREE.Quaternion();
 const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -186,6 +192,18 @@ export class BikeModel {
   private readonly rider = new THREE.Group();
   private readonly discMat: THREE.MeshStandardMaterial;
   private readonly tailLight: THREE.MeshStandardMaterial;
+
+  // bone model Ducati (glTF): diisi setelah load berhasil; null = pakai motor prosedural
+  private frontWheelBone: THREE.Object3D | null = null;
+  private rearWheelBone: THREE.Object3D | null = null;
+  private steerBone: THREE.Object3D | null = null;
+  private readonly frontWheelBind = new THREE.Quaternion();
+  private readonly rearWheelBind = new THREE.Quaternion();
+  private readonly steerBind = new THREE.Quaternion();
+  private gloveL: THREE.Mesh | null = null;
+  private gloveR: THREE.Mesh | null = null;
+  private bootL: THREE.Mesh | null = null;
+  private bootR: THREE.Mesh | null = null;
 
   // pembalap
   private readonly torso = new THREE.Group();
@@ -553,6 +571,14 @@ export class BikeModel {
       this.rider.add(glove);
       const boot = box(0.09, 0.085, 0.27, mats.boot, p.x * sx, p.y - 0.02, p.z + 0.07);
       this.rider.add(boot);
+      // disimpan agar bisa digeser mengikuti posisi tangan model Ducati setelah glTF dimuat
+      if (sx > 0) {
+        this.gloveL = glove;
+        this.bootL = boot;
+      } else {
+        this.gloveR = glove;
+        this.bootR = boot;
+      }
       // footpeg
       this.chassis.add(tube(V(sx * 0.13, 0.44, -0.3), V(sx * 0.24, 0.44, -0.3), 0.014, 0.014, mats.metal, 6));
     }
@@ -561,6 +587,163 @@ export class BikeModel {
       if ((o as THREE.Mesh).isMesh) {
         o.castShadow = true;
       }
+    });
+    // tandai semua mesh motor prosedural (bukan pembalap) agar bisa disembunyikan
+    // saat model Ducati berhasil dimuat
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      let p: THREE.Object3D | null = m;
+      while (p && p !== this.rider && p !== this.root) p = p.parent;
+      if (p !== this.rider) m.userData.proceduralBike = true;
+    });
+    this.loadDucati();
+  }
+
+  /** Muat model Ducati dari public/models/ducati.gltf (fallback: bahan/ducati.gltf di dev). */
+  private loadDucati() {
+    // di luar browser (mis. scripts/test-build.ts) lewati: tidak ada fetch/URL relatif
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const proto = window.location?.protocol;
+    if (proto !== 'http:' && proto !== 'https:') return;
+    const base = import.meta.env?.BASE_URL ?? '/';
+    const urls = [`${base}models/ducati.gltf`, `${base}bahan/ducati.gltf`];
+    const loader = new GLTFLoader();
+    let attempt = 0;
+    const tryLoad = () => {
+      if (attempt >= urls.length) {
+        console.warn(
+          '[BikeModel] Model Ducati di public/models/ducati.gltf gagal dimuat — ' +
+            'pastikan public/models/chassis104.bin (buffer eksternal glTF) ikut tersedia. ' +
+            'Motor prosedural tetap dipakai.',
+        );
+        return;
+      }
+      const url = urls[attempt++];
+      try {
+        loader.load(
+          url,
+          (gltf) => {
+            if (!this.setupDucati(gltf.scene)) tryLoad();
+          },
+          undefined,
+          () => tryLoad(),
+        );
+      } catch {
+        tryLoad();
+      }
+    };
+    tryLoad();
+  }
+
+  /** Pasang model glTF Ducati: orientasi, material, bone roda/setir, dan posisi pembalap. */
+  private setupDucati(sceneRoot: THREE.Object3D): boolean {
+    // validasi isi buffer: jika .bin tidak ada/salah, beberapa server membalas HTML/404
+    // dan loader bisa menghasilkan geometri kosong — tolak dan pakai motor prosedural
+    sceneRoot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(sceneRoot);
+    const size = box.getSize(new THREE.Vector3());
+    if (!Number.isFinite(size.x + size.y + size.z) || size.x < 0.5 || size.y < 0.3 || size.z < 0.1) {
+      console.warn('[BikeModel] Data model Ducati tidak valid (chassis104.bin kosong/salah) — motor prosedural tetap dipakai.');
+      return false;
+    }
+    this.applyDucatiMaterials(sceneRoot);
+    sceneRoot.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.frustumCulled = false; // skinned mesh: bounding sphere dari bind pose bisa meleset
+    });
+
+    // glTF: depan = +X, samping = +Z. Game: depan = +Z, kiri motor = +X.
+    // Rotasi -90° terhadap sumbu Y memetakan keduanya (X glTF → Z game, Z glTF → -X game).
+    const holder = new THREE.Group();
+    holder.rotation.y = -Math.PI / 2;
+    holder.add(sceneRoot);
+    this.chassis.add(holder);
+
+    // bone roda & setir (nama dari hierarki tulang model): simpan quaternion bind-pose-nya
+    const bind = (name: string, field: THREE.Object3D | null, quat: THREE.Quaternion) => {
+      const bone = sceneRoot.getObjectByName(name);
+      if (bone) quat.copy(bone.quaternion);
+      return bone ?? field;
+    };
+    this.frontWheelBone = bind('BONE_F_VIS_WHEEL', this.frontWheelBone, this.frontWheelBind);
+    this.rearWheelBone = bind('BONE_B_VIS_WHEEL', this.rearWheelBone, this.rearWheelBind);
+    this.steerBone = bind('BONE_HANDLE', this.steerBone, this.steerBind);
+
+    // sembunyikan motor prosedural (pembalap tetap tampil)
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.userData.proceduralBike) m.visible = false;
+    });
+
+    // sesuaikan titik pegang kaki/tangan pembalap ke soket model Ducati
+    // (SOCKET_L/R_HANDLE_POSE ≈ (±0,29; 0,95; 0,28), SOCKET_L/R_FOOT ≈ (±0,22; 0,56; -0,32)
+    // dalam koordinat game, SOCKET_RIDER di z ≈ -0,31)
+    const newHandL = new THREE.Vector3(0.29, 0.95, 0.28);
+    const newHandR = new THREE.Vector3(-0.29, 0.95, 0.28);
+    const dL = newHandL.clone().sub(this.handL);
+    const dR = newHandR.clone().sub(this.handR);
+    this.handL.copy(newHandL);
+    this.handR.copy(newHandR);
+    this.footL.set(0.22, 0.565, -0.325);
+    this.footR.set(-0.23, 0.565, -0.325);
+    this.pelvis.set(0, 0.955, -0.33);
+    if (this.gloveL) this.gloveL.position.copy(this.handL);
+    if (this.gloveR) this.gloveR.position.copy(this.handR);
+    if (this.bootL) this.bootL.position.add(dL);
+    if (this.bootR) this.bootR.position.add(dR);
+    return true;
+  }
+
+  /**
+   * Material hasil export UE Viewer masih berupa warna placeholder per-slot
+   * (ban putih, kaca hijau, dsb) karena teksturnya tidak ikut terekspor.
+   * Ganti berdasarkan nama material glTF dengan PBR realistis.
+   */
+  private applyDucatiMaterials(root: THREE.Object3D) {
+    const paint = (color: number, roughness = 0.32) =>
+      new THREE.MeshPhysicalMaterial({ color, metalness: 0.25, roughness, clearcoat: 1, clearcoatRoughness: 0.08 });
+    const std = (color: number, roughness: number, metalness: number) =>
+      new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    const rules: { test: string; mat: THREE.Material }[] = [
+      { test: 'innerglass', mat: std(0x0a0d12, 0.18, 0.2) },
+      {
+        test: 'glass',
+        mat: new THREE.MeshPhysicalMaterial({
+          color: 0x8fa8b8,
+          transparent: true,
+          opacity: 0.32,
+          roughness: 0.06,
+          metalness: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      },
+      { test: 'tyre', mat: std(0x111111, 0.95, 0) },
+      { test: 'livery', mat: paint(0xc8000a) }, // merah Ducati
+      { test: 'cockpit', mat: std(0x17181c, 0.55, 0.3) },
+      {
+        test: 'light',
+        mat: new THREE.MeshStandardMaterial({ color: 0xf5f7ff, roughness: 0.25, emissive: 0xffffff, emissiveIntensity: 0.35 }),
+      },
+      { test: 'brake', mat: std(0x9aa0a8, 0.35, 1) },
+      { test: 'rim', mat: std(0x15161a, 0.35, 0.75) },
+      { test: 'chain', mat: std(0x555a60, 0.4, 1) },
+      { test: 'gauge', mat: std(0x05070a, 0.12, 0.3) },
+      { test: 'mechanic', mat: std(0x2c2f36, 0.45, 0.85) },
+    ];
+    const fallback = std(0x8a8f98, 0.5, 0.4);
+    const replace = (m: THREE.Material): THREE.Material => {
+      const name = m.name.toLowerCase();
+      for (const r of rules) if (name.includes(r.test)) return r.mat;
+      return fallback;
+    };
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(replace) : replace(mesh.material);
     });
   }
 
@@ -596,6 +779,21 @@ export class BikeModel {
     this.frontSpin.rotation.x = s.wheelAngleF;
     this.rearSpin.rotation.x = s.wheelAngleR;
     this.steerPivot.rotation.y = s.steerAngle;
+    // model Ducati: putar bone roda (poros = sumbu Z lokal bone, tanda negatif agar
+    // bagian atas ban bergerak ke depan +X glTF) dan belokkan BONE_HANDLE pada
+    // sumbu garpu (sumbu Y lokal bone) mengikuti sudut setir
+    if (this.frontWheelBone) {
+      _q.setFromAxisAngle(Z_AXIS, -s.wheelAngleF);
+      this.frontWheelBone.quaternion.copy(this.frontWheelBind).multiply(_q);
+    }
+    if (this.rearWheelBone) {
+      _q.setFromAxisAngle(Z_AXIS, -s.wheelAngleR);
+      this.rearWheelBone.quaternion.copy(this.rearWheelBind).multiply(_q);
+    }
+    if (this.steerBone) {
+      _q.setFromAxisAngle(Y_AXIS, s.steerAngle);
+      this.steerBone.quaternion.copy(this.steerBind).multiply(_q);
+    }
     this.discMat.emissiveIntensity = s.brakeHeat * 3;
     this.tailLight.emissiveIntensity = 1.0 + s.brake * 3;
 
