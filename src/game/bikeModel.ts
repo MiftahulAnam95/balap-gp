@@ -1,4 +1,4 @@
-// Model motor utama: Ducati (bahan/ducati.gltf, dimuat dari public/models/ducati.gltf)
+// Model motor utama: Ducati (bahan 3d/motor/ducati/ducati.gltf, dimuat dari public/models/ducati.gltf)
 // sebagai skinned mesh glTF. Motor prosedural di bawah ini dipertahankan sebagai
 // cadangan: selama file buffer `chassis104.bin` belum tersedia (gltf memuatnya
 // eksternal), atau di luar browser (tes Node), motor prosedural yang dipakai.
@@ -600,14 +600,14 @@ export class BikeModel {
     this.loadDucati();
   }
 
-  /** Muat model Ducati dari public/models/ducati.gltf (fallback: bahan/ducati.gltf di dev). */
+  /** Muat model Ducati dari public/models/ducati.gltf (fallback dev: bahan 3d/motor/ducati/). */
   private loadDucati() {
     // di luar browser (mis. scripts/test-build.ts) lewati: tidak ada fetch/URL relatif
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     const proto = window.location?.protocol;
     if (proto !== 'http:' && proto !== 'https:') return;
     const base = import.meta.env?.BASE_URL ?? '/';
-    const urls = [`${base}models/ducati.gltf`, `${base}bahan/ducati.gltf`];
+    const urls = [`${base}models/ducati.gltf`, `${base}bahan%203d/motor/ducati/ducati.gltf`];
     const loader = new GLTFLoader();
     let attempt = 0;
     const tryLoad = () => {
