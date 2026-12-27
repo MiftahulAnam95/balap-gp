@@ -5,6 +5,7 @@ import { BikePhysics, BikeInput, REDLINE } from './physics';
 import { RaceTiming, formatTime } from './timing';
 import { BikeModel } from './bikeModel';
 import { makeRandomNoiseTexture } from './noiseMaps';
+import { makeHdriSkyTexture } from './sky';
 import { buildScenery } from './scenery';
 import { GameAudio } from './audio';
 
@@ -74,45 +75,6 @@ const _t = new THREE.Vector3();
 const _r = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-
-const SKY_VERT = /* glsl */ `
-varying vec3 vDir;
-void main() {
-  vDir = position;
-  vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  gl_Position = p.xyww;
-}`;
-
-const SKY_FRAG = /* glsl */ `
-uniform vec3 uTop;
-uniform vec3 uHorizon;
-uniform vec3 uSunDir;
-uniform vec3 uSunColor;
-varying vec3 vDir;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float fbm(vec2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
-void main() {
-  vec3 d = normalize(vDir);
-  float h = max(d.y, 0.0);
-  vec3 col = mix(uHorizon, uTop, pow(h, 0.5));
-  float s = max(dot(d, uSunDir), 0.0);
-  col += uSunColor * (pow(s, 900.0) * 6.0 + pow(s, 24.0) * 0.35 + pow(s, 4.0) * 0.08);
-  if (d.y > 0.01) {
-    vec2 uv = d.xz / (d.y + 0.12) * 1.3;
-    float c = fbm(uv + vec2(3.1, 1.7));
-    float cov = smoothstep(0.5, 0.78, c) * smoothstep(0.01, 0.2, d.y);
-    vec3 cloudCol = mix(vec3(0.72, 0.78, 0.86), vec3(1.3), smoothstep(0.55, 0.9, c));
-    col = mix(col, cloudCol, cov * 0.85);
-  }
-  col = mix(col, uHorizon * 0.9, smoothstep(0.0, -0.08, d.y));
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
 
 const POST_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
@@ -200,7 +162,6 @@ export class Game {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.3, 6000);
   private readonly sun: THREE.DirectionalLight;
-  private readonly sky: THREE.Mesh;
   private readonly bike = new BikeModel();
   private readonly rt: THREE.WebGLRenderTarget;
   private readonly postScene = new THREE.Scene();
@@ -232,43 +193,21 @@ export class Game {
     this.renderer = renderer;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     container.appendChild(renderer.domElement);
 
-    // ---------- langit & lingkungan ----------
+    // ---------- langit HDRI & lingkungan ----------
     const horizon = new THREE.Color(0xbcd4ea);
-    const skyMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTop: { value: new THREE.Color(0x2a6fd6) },
-        uHorizon: { value: horizon },
-        uSunDir: { value: SUN_DIR },
-        uSunColor: { value: new THREE.Color(1.0, 0.93, 0.8) },
-      },
-      vertexShader: SKY_VERT,
-      fragmentShader: SKY_FRAG,
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-    });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), skyMat);
-    this.sky.renderOrder = -1000;
-    this.sky.frustumCulled = false;
-    this.scene.add(this.sky);
     this.scene.fog = new THREE.Fog(horizon, 350, 3300);
 
+    // langit HDRI prosedural: sekaligus background dan sumber IBL (PMREM)
+    const hdriTex = makeHdriSkyTexture(SUN_DIR);
+    this.scene.background = hdriTex;
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new THREE.Scene();
-    envScene.add(new THREE.Mesh(this.sky.geometry, skyMat));
-    const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(950, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x3d5a34 }),
-    );
-    disc.position.y = -3;
-    envScene.add(disc);
-    this.scene.environment = pmrem.fromScene(envScene, 0, 0.1, 2500).texture;
-    this.scene.environmentIntensity = 0.6;
+    this.scene.environment = pmrem.fromEquirectangular(hdriTex).texture;
+    this.scene.environmentIntensity = 0.65;
     pmrem.dispose();
 
     // ---------- pencahayaan ----------
@@ -277,7 +216,7 @@ export class Game {
     const sun = new THREE.DirectionalLight(0xfff0dc, 3.1);
     this.sun = sun;
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(4096, 4096);
     const sc = sun.shadow.camera;
     sc.left = -55;
     sc.right = 55;
@@ -287,6 +226,7 @@ export class Game {
     sc.far = 330;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.05;
+    sun.shadow.radius = 3;
     this.scene.add(sun, sun.target);
 
     // ---------- sirkuit & motor ----------
@@ -735,7 +675,6 @@ export class Game {
     this.sun.target.position.copy(_t);
     this.sun.position.copy(_t).addScaledVector(SUN_DIR, 160);
     this.sun.target.updateMatrixWorld();
-    this.sky.position.copy(this.camera.position);
 
     if (running) {
       this.audio.update({
