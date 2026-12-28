@@ -562,7 +562,8 @@ export class Game {
     const blur = running ? clamp((v.v - 12) / 45, 0, 1) : 0;
     if (this.wasRunning !== running) this.post.valid = false;
     this.wasRunning = running;
-    this.post.render(this.scene, this.camera, dt, blur);
+    // TV replay memakai gambar bersih tanpa motion blur/reprojection.
+    this.post.render(this.scene, this.camera, dt, blur, !replaying);
     this.cb.onHud(this);
   }
 

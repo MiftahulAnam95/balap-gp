@@ -84,8 +84,9 @@ body,
 }
 
 @media (pointer: coarse) and (hover: none) and (orientation: landscape) {
-  /* Satu baris bawah: Belok – Mini map – Speedometer – Rem/Gas. */
+  /* Tombol tetap di bawah; mini map dan speedometer naik di atas grupnya. */
   .game-ui {
+    --touch-size: 5.25rem;
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
@@ -104,9 +105,9 @@ body,
 
   /* 84 px = 1,5 × target sentuh 56 px sebelumnya. */
   .mobile-controls .touch-button {
-    width: 5.25rem;
-    height: 5.25rem;
-    min-width: 5.25rem;
+    width: var(--touch-size);
+    height: var(--touch-size);
+    min-width: var(--touch-size);
     padding: 0;
     flex-shrink: 0;
   }
@@ -147,40 +148,49 @@ body,
     flex: 0 0 auto;
   }
 
+  /* Mini map berada di atas grup Belok, bukan di baris tombol. */
   .game-ui .hud-minimap {
-    position: static;
-    order: 2;
-    left: auto;
-    bottom: auto;
+    position: absolute;
+    order: initial;
+    left: 0.5rem;
+    bottom: calc(1rem + var(--touch-size) + 1.75rem);
     width: 14em;
+    max-width: 11rem;
     min-width: 0;
-    flex: 0 1 14em;
+    flex: none;
     transform: none;
     font-size: clamp(6px, 1.1vw, 10px);
   }
 
   .game-ui .hud-minimap svg {
     width: 100%;
+    max-width: 100%;
     height: auto;
   }
 
+  /* Speedometer diperkecil dan ditempatkan di atas grup Gas–Rem. */
   .game-ui .hud-telemetry {
-    position: static;
-    order: 3;
+    position: absolute;
+    order: initial;
     top: auto;
-    right: auto;
-    bottom: auto;
+    right: 0.5rem;
+    bottom: calc(1rem + var(--touch-size) + 0.5rem);
     left: auto;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: 11rem;
     min-width: 0;
-    flex: 0 1 auto;
+    flex: none;
     transform: none;
     font-size: clamp(6px, 1.1vw, 10px);
   }
 
   .game-ui .hud-telemetry > svg {
+    width: 10em;
+    height: 10em;
     min-width: 0;
-    flex-shrink: 1;
-    height: auto;
+    flex: 0 0 auto;
   }
 
   .mobile-fullscreen {
