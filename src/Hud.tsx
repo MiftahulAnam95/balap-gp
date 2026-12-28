@@ -157,12 +157,12 @@ export function Hud({ game, ref, paused, onReset, onPause }: { game: Game; ref: 
       </div>
 
       {/* Kiri bawah: peta */}
-      <div className={`absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
+      <div className={`hud-minimap absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
         <Minimap track={game.track} dot={dot} />
       </div>
 
       {/* Kanan bawah: kecepatan, gigi, RPM */}
-      <div className="absolute bottom-[1.4em] right-[1.8em] flex items-end gap-[0.7em]">
+      <div className="hud-telemetry absolute bottom-[1.4em] right-[1.8em] flex items-end gap-[0.7em]">
         <div className="slab mb-[0.5em] w-[11.6em] px-[1em] pb-[0.9em] pt-[0.6em]">
           <div className="text-[0.72em] font-semibold text-mute">SPEED</div>
           <div className="flex items-baseline justify-end gap-[0.35em]">
