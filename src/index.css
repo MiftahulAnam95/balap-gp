@@ -60,6 +60,11 @@ body,
   bottom: 11rem;
 }
 
+/* Icon pedal hanya ditampilkan pada layout landscape yang lebih besar. */
+.touch-control-icon {
+  display: none;
+}
+
 @media (max-width: 767px) and (orientation: portrait),
        (pointer: coarse) and (hover: none) {
   .mobile-controls {
@@ -70,6 +75,41 @@ body,
 @media (pointer: coarse) and (hover: none) and (orientation: landscape) {
   .mobile-controls {
     bottom: 9rem;
+  }
+
+  /* Target sentuh 56 px nyaman untuk jari pada layar landscape. */
+  .mobile-controls .touch-button {
+    width: 3.5rem;
+    height: 3.5rem;
+    min-width: 3.5rem;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .mobile-controls .touch-button:not(.touch-button-wide) {
+    font-size: 1.5rem;
+  }
+
+  .mobile-controls .touch-button-wide {
+    flex-direction: column;
+    gap: 0.125rem;
+    font-size: 0.625rem;
+  }
+
+  .mobile-controls .touch-control-icon {
+    display: block;
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .mobile-controls .touch-control-label {
+    font-size: 0.625rem;
+    line-height: 1;
+  }
+
+  /* Gas–Rem pada DOM menjadi Rem–Gas secara visual di landscape. */
+  .mobile-controls .touch-pedals {
+    flex-direction: row-reverse;
   }
 }
 
