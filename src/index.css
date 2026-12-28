@@ -173,23 +173,13 @@ body,
     left: auto;
     min-width: 0;
     flex: 0 1 auto;
-    gap: 0.35em;
     transform: none;
     font-size: clamp(6px, 1.1vw, 10px);
   }
 
-  /* Indikator pedal sudah terlihat pada tombol Rem/Gas. */
-  .game-ui .hud-telemetry > div:last-child {
-    display: none;
-  }
-
-  .game-ui .hud-telemetry > .slab,
   .game-ui .hud-telemetry > svg {
     min-width: 0;
     flex-shrink: 1;
-  }
-
-  .game-ui .hud-telemetry > svg {
     height: auto;
   }
 
