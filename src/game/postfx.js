@@ -1,6 +1,79 @@
 import * as THREE from 'three';
 
 /**
+ * Material transparan di dalam root motor/rider harus tetap memantulkan warna
+ * seperti biasa, tetapi alpha-nya tidak boleh mengubah mask motion blur.
+ * Alpha nol pada material opaque sudah cukup; material kaca/panel yang
+ * transparan perlu blending RGB normal dengan faktor alpha nol.
+ */
+function motionMaskMaterials(scene) {
+  const materials = new Set();
+  const visit = (object, inMaskRoot = false) => {
+    const masked = inMaskRoot || object.userData?.motionMaskRoot === true;
+    if (masked && object.isMesh) {
+      for (const material of [].concat(object.material || [])) {
+        if (material?.transparent) materials.add(material);
+      }
+    }
+    for (const child of object.children) visit(child, masked);
+  };
+  visit(scene);
+  return [...materials];
+}
+
+function renderWithMotionMask(renderer, scene, camera) {
+  const saved = [];
+  for (const material of motionMaskMaterials(scene)) {
+    const premultiplied = material.premultipliedAlpha;
+    let src;
+    let dst;
+    let equation = THREE.AddEquation;
+    if (material.blending === THREE.CustomBlending) {
+      src = material.blendSrc;
+      dst = material.blendDst;
+      equation = material.blendEquation;
+    } else if (material.blending === THREE.AdditiveBlending) {
+      src = premultiplied ? THREE.OneFactor : THREE.SrcAlphaFactor;
+      dst = THREE.OneFactor;
+    } else if (material.blending === THREE.NormalBlending) {
+      src = premultiplied ? THREE.OneFactor : THREE.SrcAlphaFactor;
+      dst = THREE.OneMinusSrcAlphaFactor;
+    } else continue;
+    saved.push({
+      material,
+      blending: material.blending,
+      blendEquation: material.blendEquation,
+      blendSrc: material.blendSrc,
+      blendDst: material.blendDst,
+      blendEquationAlpha: material.blendEquationAlpha,
+      blendSrcAlpha: material.blendSrcAlpha,
+      blendDstAlpha: material.blendDstAlpha,
+    });
+    material.blending = THREE.CustomBlending;
+    material.blendEquation = equation;
+    material.blendSrc = src;
+    material.blendDst = dst;
+    material.blendEquationAlpha = THREE.AddEquation;
+    material.blendSrcAlpha = THREE.ZeroFactor;
+    material.blendDstAlpha = THREE.ZeroFactor;
+  }
+  try {
+    renderer.render(scene, camera);
+  } finally {
+    for (const state of saved) {
+      const material = state.material;
+      material.blending = state.blending;
+      material.blendEquation = state.blendEquation;
+      material.blendSrc = state.blendSrc;
+      material.blendDst = state.blendDst;
+      material.blendEquationAlpha = state.blendEquationAlpha;
+      material.blendSrcAlpha = state.blendSrcAlpha;
+      material.blendDstAlpha = state.blendDstAlpha;
+    }
+  }
+}
+
+/**
  * Satu pass akhir: motion blur ringan berbasis reproyeksi kedalaman, tone mapping, vignette.
  * Piksel motor ditandai alpha 0 sehingga tidak ikut kabur dan tidak bocor ke aspal.
  */
@@ -85,7 +158,7 @@ export class PostFX {
     this.prev.copy(this.cur);
     this.valid = true;
     r.setRenderTarget(this.rt);
-    r.render(scene, camera);
+    renderWithMotionMask(r, scene, camera);
     r.setRenderTarget(null);
     r.render(this.scene, this.cam);
   }
