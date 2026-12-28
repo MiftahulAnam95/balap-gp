@@ -869,7 +869,11 @@ export class BikeModel {
     const straight = 1 - Math.abs(leanN);
     // Koreksi pose rapat hanya untuk lurusan; pada tikungan penuh nilainya nol.
     const straightPose = straight ** 4;
-    const tuckT = s.throttle * clamp((s.speed - 14) / 26, 0, 1) * straight ** 1.5;
+    // Respons tuck langsung mengikuti throttle dari start pada lurusan;
+    // di tikungan kurva kecepatan lama tetap dipakai agar pose belok tidak berubah.
+    const speedTuck = clamp((s.speed - 14) / 26, 0, 1);
+    const launchTuck = clamp(((s.speed || 0) + 6) / 40, 0, 1);
+    const tuckT = s.throttle * lerp(speedTuck, launchTuck, straightPose) * straight ** 1.5;
     // Foot down hanya saat motor hampir berhenti dan throttle benar-benar nol;
     // saat coasting atau gas diberikan, kedua kaki kembali ke footpeg.
     const turnAmount = clamp(Math.max(Math.abs(leanN), Math.abs(visualSteer)) / 0.12, 0, 1);
@@ -881,15 +885,16 @@ export class BikeModel {
     const brakeInput = clamp(Math.max(s.brake || 0, s.rearBrake || 0), 0, 1);
     // Idle/start dan rem membuka tangan. Rem tetap membuka saat motor miring;
     // arah tikungan mengatur bukaan kaki, sedangkan gas tetap diprioritaskan.
-    const brakeOpen = brakeInput * (1 - throttleInput);
+    // Gas tetap diprioritaskan; kurva tambahan meredam bukaan saat gas mulai ditekan.
+    const brakeOpen = brakeInput * (1 - throttleInput) * (1 - throttleInput);
     const handSpreadTarget = clamp(idle + brakeOpen, 0, 1);
     if (dt > 0) {
       pose.hang = damp(pose.hang, leanN, 7, dt);
-      pose.tuck = damp(pose.tuck, tuckT, 4.5, dt);
-      pose.brake = damp(pose.brake, brakeOpen, 6, dt);
+      pose.tuck = damp(pose.tuck, tuckT, 10, dt);
+      pose.brake = damp(pose.brake, brakeOpen, 8, dt);
       pose.look = damp(pose.look, leanN * 0.8 + visualSteer * 0.25, 6, dt);
-      pose.footDown = damp(pose.footDown, idle, 5, dt);
-      pose.handSpread = damp(pose.handSpread ?? 0, handSpreadTarget, 7, dt);
+      pose.footDown = damp(pose.footDown, idle, 9, dt);
+      pose.handSpread = damp(pose.handSpread ?? 0, handSpreadTarget, 10, dt);
     } else {
       pose.footDown = idle;
       pose.handSpread = handSpreadTarget;
@@ -939,7 +944,7 @@ export class BikeModel {
     torso.rotation.order = 'YXZ';
     // Idle sedikit menunduk; rem menunduk lebih jauh seperti pose referensi.
     // Tanpa idle/rem formula tetap sama dengan pose lurusan dan tikungan lama.
-    torso.rotation.set(0.85 + tuck * 0.44 + footDown * 0.04 + brake * 0.12 + ah * 0.28 - w * 0.28, 0, 0);
+    torso.rotation.set(0.85 + tuck * 0.44 + footDown * 0.08 + brake * 0.12 + ah * 0.28 - w * 0.28, 0, 0);
     torso.updateMatrix();
     targets.torsoPosition.copy(torso.position);
     targets.torsoQuaternion.copy(torso.quaternion);
@@ -965,7 +970,7 @@ export class BikeModel {
         : V(g.x * cb + g.z * sb, g.y + 0.012, 0.47 - g.x * sb + g.z * cb);
       // Ikuti arah bagian luar gagang (sedikit keluar, turun, dan mundur)
       // agar tangan mendekati ujung stang tanpa mengubah orientasi pergelangan.
-      hand.add(V(side * 0.14 * handSpread, -0.022 * handSpread, -0.022 * handSpread));
+      hand.add(V(side * 0.06 * handSpread, -0.022 * handSpread, -0.022 * handSpread));
       const sh = V(0, 0, 0).copy(this.shoulder[i]).applyMatrix4(torso.matrix);
       const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05);
       const reach = TMP.subVectors(wrist, sh).length();
@@ -993,9 +998,9 @@ export class BikeModel {
       const ankle = footSocket
         ? footSocket.clone()
         : V(side * (0.222 + inner * 0.02), 0.475, -0.435);
-      // Saat rem, boots ikut terbuka sedikit ke luar; sisi dalam tikungan
-      // mendapat tambahan agar arah bukaan kaki mengikuti arah belok.
-      ankle.x += side * brake * (0.04 + brakeInner * 0.06);
+      // Hanya kaki sisi dalam tikungan yang membuka saat rem. Tanpa tikungan,
+      // kedua boots tetap pada footpeg; bukaan juga dibuat lebih rapat.
+      ankle.x += side * brake * brakeInner * 0.05;
       if (i === 1 && footDown > 0) {
         // Ankle kanan diturunkan ke tanah di luar motor; boot tetap mengikuti
         // target ini melalui retargeting IK yang sama dengan pose lainnya.
@@ -1014,10 +1019,10 @@ export class BikeModel {
           ankle.copy(ankleWorld.applyMatrix4(chassisInverse));
         }
       }
-      // Rem membuka kedua lutut; sisi dalam tikungan mendapat bukaan tambahan.
-      // Tanpa rem (termasuk gas dan belok biasa) nilai ini identik dengan sebelumnya.
+      // Rem hanya menambah bukaan pada lutut sisi dalam tikungan. Lutut lain,
+      // gas, dan belok tanpa rem tetap memakai formula lama.
       const legPole = V(
-        side * (0.36 - legStraightPose * 0.26 + inner * 1.75 + brake * (0.9 + brakeInner * 0.8)),
+        side * (0.36 - legStraightPose * 0.26 + inner * 1.75 + brake * brakeInner * 0.75),
         0.12 - inner * 0.2,
         1,
       );
