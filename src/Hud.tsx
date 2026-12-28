@@ -60,13 +60,10 @@ export function Hud({ game, ref, paused, onReset, onPause }: { game: Game; ref: 
   const best = useRef<HTMLSpanElement>(null);
   const last = useRef<HTMLSpanElement>(null);
   const total = useRef<HTMLSpanElement>(null);
-  const speed = useRef<HTMLSpanElement>(null);
-  const speedBar = useRef<HTMLDivElement>(null);
+  const speed = useRef<SVGTextElement>(null);
   const gear = useRef<SVGTextElement>(null);
   const rpm = useRef<SVGTextElement>(null);
   const arc = useRef<SVGCircleElement>(null);
-  const gas = useRef<HTMLDivElement>(null);
-  const brk = useRef<HTMLDivElement>(null);
   const dot = useRef<SVGGElement>(null);
   const wrong = useRef<HTMLDivElement>(null);
   const cache = useRef(new Map<Element, string>());
@@ -97,7 +94,6 @@ export function Hud({ game, ref, paused, onReset, onPause }: { game: Game; ref: 
       }
       const kmh = p.v * 3.6;
       text(speed.current, String(Math.round(kmh)));
-      if (speedBar.current) speedBar.current.style.transform = `scaleX(${Math.min(1, kmh / 350).toFixed(3)})`;
       text(gear.current, String(p.gear));
       text(rpm.current, (Math.round(p.rpm / 100) * 100).toLocaleString("id-ID"));
       if (arc.current) {
@@ -105,14 +101,12 @@ export function Hud({ game, ref, paused, onReset, onPause }: { game: Game; ref: 
         arc.current.style.strokeDashoffset = String(CIRC * SWEEP * (1 - f));
         arc.current.style.stroke = p.rpm > 16600 ? "#ff3d14" : "#f4f2ec";
       }
-      if (gas.current) gas.current.style.transform = `scaleY(${p.throttle.toFixed(2)})`;
-      if (brk.current) brk.current.style.transform = `scaleY(${Math.max(p.brakeF, p.brakeR * 0.6).toFixed(2)})`;
       dot.current?.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.z.toFixed(1)})`);
       if (wrong.current) wrong.current.style.display = t.wrongWay ? "block" : "none";
     },
   }));
 
-  const ticks = Array.from({ length: 10 }, (_, i) => i * 2);
+  const ticks = Array.from({ length: 36 }, (_, i) => i);
   return (
     <div className="hud pointer-events-none absolute inset-0 p-[1.6em]">
       {/* Kiri atas: lap */}
@@ -161,19 +155,9 @@ export function Hud({ game, ref, paused, onReset, onPause }: { game: Game; ref: 
         <Minimap track={game.track} dot={dot} />
       </div>
 
-      {/* Kanan bawah: kecepatan, gigi, RPM */}
-      <div className="hud-telemetry absolute bottom-[1.4em] right-[1.8em] flex items-end gap-[0.7em]">
-        <div className="slab mb-[0.5em] w-[11.6em] px-[1em] pb-[0.9em] pt-[0.6em]">
-          <div className="text-[0.72em] font-semibold text-mute">SPEED</div>
-          <div className="flex items-baseline justify-end gap-[0.35em]">
-            <span ref={speed} className="wide tnum text-[2.9em] font-extrabold leading-none">0</span>
-            <span className="text-[0.8em] font-semibold text-mute">km/h</span>
-          </div>
-          <div className="mt-[0.55em] h-[0.3em] w-full bg-paper/20">
-            <div ref={speedBar} className="h-full origin-left bg-paper" style={{ transform: "scaleX(0)" }} />
-          </div>
-        </div>
-        <svg viewBox="0 0 200 200" className="size-[12.5em]" role="img" aria-label="Indikator RPM dan gigi">
+      {/* Kanan bawah: satu speedometer untuk kecepatan dan gigi */}
+      <div className="hud-telemetry absolute bottom-[1.4em] right-[1.8em]">
+        <svg viewBox="0 0 200 200" className="size-[12.5em]" role="img" aria-label="Speedometer kecepatan dan gigi">
           <circle cx={100} cy={100} r={98} fill="#0c0e13" fillOpacity={0.86} />
           <circle cx={100} cy={100} r={R} fill="none" stroke="#f4f2ec" strokeOpacity={0.17} strokeWidth={9} strokeDasharray={`${CIRC * SWEEP} ${CIRC}`} transform="rotate(135 100 100)" />
           <circle
@@ -181,23 +165,28 @@ export function Hud({ game, ref, paused, onReset, onPause }: { game: Game; ref: 
             strokeDasharray={`${CIRC * SWEEP * 0.08} ${CIRC}`} transform={`rotate(${135 + 270 * 0.92} 100 100)`}
           />
           <circle ref={arc} cx={100} cy={100} r={R} fill="none" stroke="#f4f2ec" strokeWidth={9} strokeDasharray={`${CIRC * SWEEP} ${CIRC}`} strokeDashoffset={CIRC * SWEEP} transform="rotate(135 100 100)" />
-          {ticks.map((k) => {
-            const [x, y] = polar(k / 18, 71);
+          {ticks.map((tick) => {
+            const [x1, y1] = polar(tick / 36, 94);
+            const [x2, y2] = polar(tick / 36, tick % 3 === 0 ? 83 : 88);
             return (
-              <text key={k} x={x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill={k >= 16 ? "#ff6a48" : "#a9adb6"}>
-                {k}
-              </text>
+              <line
+                key={tick}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={tick >= 30 ? "#ff6a48" : "#a9adb6"}
+                strokeWidth={tick % 3 === 0 ? 2 : 1}
+              />
             );
           })}
-          <text x={100} y={67} textAnchor="middle" fontSize={11} fontWeight={600} fill="#a9adb6">GEAR</text>
-          <text ref={gear} x={100} y={128} textAnchor="middle" fontSize={70} fontWeight={800} fill="#f4f2ec" className="wide">1</text>
-          <text ref={rpm} x={100} y={166} textAnchor="middle" fontSize={19} fontWeight={700} fill="#f4f2ec" className="tnum">0</text>
-          <text x={100} y={181} textAnchor="middle" fontSize={11} fontWeight={600} fill="#a9adb6">RPM</text>
+          <text x={100} y={43} textAnchor="middle" fontSize={10} fontWeight={700} fill="#a9adb6">KM/H</text>
+          <text ref={speed} x={100} y={73} textAnchor="middle" fontSize={32} fontWeight={800} fill="#f4f2ec" className="wide tnum">0</text>
+          <text x={100} y={94} textAnchor="middle" fontSize={9} fontWeight={600} fill="#a9adb6">GEAR</text>
+          <text ref={gear} x={100} y={145} textAnchor="middle" fontSize={66} fontWeight={800} fill="#f4f2ec" className="wide">1</text>
+          <text ref={rpm} x={100} y={169} textAnchor="middle" fontSize={14} fontWeight={700} fill="#f4f2ec" className="tnum">0</text>
+          <text x={100} y={184} textAnchor="middle" fontSize={9} fontWeight={600} fill="#a9adb6">RPM</text>
         </svg>
-        <div className="mb-[0.5em] flex h-[8em] gap-[0.3em]" aria-hidden="true">
-          <div className="h-full w-[0.45em] bg-ink/75"><div ref={brk} className="h-full origin-bottom bg-hot" style={{ transform: "scaleY(0)" }} /></div>
-          <div className="h-full w-[0.45em] bg-ink/75"><div ref={gas} className="h-full origin-bottom bg-[#35c776]" style={{ transform: "scaleY(0)" }} /></div>
-        </div>
       </div>
     </div>
   );
