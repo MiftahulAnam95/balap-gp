@@ -240,6 +240,8 @@ export class Game {
     this.rig.startTv(this.track);
     this.rig.setLook(null);
     this.rig.setSwipeLook(0);
+    this.last = 0;
+    this.post.valid = false;
     this.setPhase('replay');
     return true;
   }
@@ -248,6 +250,7 @@ export class Game {
     if (this.phase !== 'replay') return;
     this.replayPlayer.playing = false;
     this.restorePausedState();
+    this.post.valid = false;
     this.setPhase('paused');
   }
 
@@ -461,13 +464,16 @@ export class Game {
     const running = this.phase === 'running';
     const replaying = this.phase === 'replay';
     const photo = this.phase === 'photo';
+    // Saat ada hitch, replay dibatasi maksimal sekitar 1–2 sampel per frame.
+    // Sedikit melambat lebih baik daripada melompati bagian lap yang terlihat glitch.
+    const replayDt = replaying ? clamp(raw, 0, 0.05) : dt;
     if (running) this.simulate(dt);
     if (running) this.adaptQuality(raw);
 
     // Interpolasi state fisika hanya untuk balapan/menu. Replay memakai
     // sampel tersimpan; pause/foto mempertahankan state yang sedang dijeda.
     if (running || this.phase === 'menu') this.updatePhysicsView();
-    if (replaying) this.updateReplayView(dt);
+    if (replaying) this.updateReplayView(replayDt);
     const p = this.physics;
     const v = this.view;
 
@@ -475,8 +481,9 @@ export class Game {
       const { root } = this.bike;
       root.position.set(v.x, 0, v.z);
       root.rotation.y = v.course - v.slip;
-      // Foto memakai pose jeda apa adanya; replay tetap dianimasi halus.
-      this.bike.update(photo ? 0 : dt, v, photo);
+      // Foto memakai pose jeda apa adanya. Replay menggunakan state yang
+      // direkam langsung agar tidak terseret pegas yang bergantung pada FPS.
+      this.bike.update(photo ? 0 : replaying ? replayDt : dt, v, photo, replaying);
       const first = this.rig.mode === 'first' && running;
       // Tegakkan visibilitas setiap frame; jangan biarkan rider tetap hidden
       // setelah pergantian model atau perubahan state kamera.
@@ -486,7 +493,7 @@ export class Game {
         this.rig.setLook(this.input.look);
         this.rig.update(dt, v, this.bike);
       } else if (replaying) {
-        this.rig.updateTv(dt, v);
+        this.rig.updateTv(replayDt, v);
       } else if (photo) {
         this.rig.updatePhoto(dt, v);
       } else this.rig.showcase(dt, v);

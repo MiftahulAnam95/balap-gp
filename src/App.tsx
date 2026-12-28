@@ -53,7 +53,7 @@ function Panel({ children }: { children: ReactNode }) {
   );
 }
 
-function ReplayPanel({ game, onExit }: { game: Game; onExit: () => void }) {
+function ReplayPanel({ game, onExit, onHideHud }: { game: Game; onExit: () => void; onHideHud: () => void }) {
   const [time, setTime] = useState(game.replayPlayer.time);
   const [playing, setPlaying] = useState(game.replayPlayer.playing);
   const [camera, setCamera] = useState(game.tvCameraLabel);
@@ -112,6 +112,7 @@ function ReplayPanel({ game, onExit }: { game: Game; onExit: () => void }) {
           setTime(0);
           setPlaying(true);
         }}>Ulangi replay</Button>
+        <Button onClick={onHideHud}>Hide HUD</Button>
         <Button onClick={onExit}>Kembali ke jeda</Button>
       </div>
       <p className="mt-4 text-[13px] text-mute">Tekan Esc untuk kembali ke jeda.</p>
@@ -334,6 +335,7 @@ export default function App() {
   const [game, setGame] = useState<Game | null>(null);
   const [phase, setPhase] = useState<Phase>("menu");
   const [replayAvailable, setReplayAvailable] = useState(false);
+  const [replayHudHidden, setReplayHudHidden] = useState(false);
   const [auto, setAuto] = useState(true);
   const [muted, setMuted] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -346,6 +348,9 @@ export default function App() {
     document.addEventListener("fullscreenchange", onFullscreenChange);
     return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
   }, []);
+
+  // Mode bersih hanya berlaku selama replay; keluar replay selalu mengembalikan panel.
+  useEffect(() => setReplayHudHidden(false), [phase]);
 
   const isMobileTouch = () =>
     window.matchMedia("(pointer: coarse) and (hover: none)").matches ||
@@ -554,7 +559,7 @@ export default function App() {
         </div>
       )}
 
-      {game && fullscreenSupported && (
+      {game && fullscreenSupported && !(phase === "replay" && replayHudHidden) && (
         <button
           type="button"
           className="mobile-fullscreen pointer-events-auto absolute left-1/2 top-4 z-30 -translate-x-1/2 items-center gap-2 rounded-full border border-paper/40 bg-ink/85 px-3 py-2 text-xs font-bold text-paper shadow-lg transition-colors hover:bg-hot hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
@@ -625,7 +630,18 @@ export default function App() {
         </Panel>
       )}
 
-      {game && phase === "replay" && <ReplayPanel game={game} onExit={() => game.stopReplay()} />}
+      {game && phase === "replay" && !replayHudHidden && (
+        <ReplayPanel game={game} onExit={() => game.stopReplay()} onHideHud={() => setReplayHudHidden(true)} />
+      )}
+      {game && phase === "replay" && replayHudHidden && (
+        <button
+          type="button"
+          className="absolute right-4 top-4 z-30 rounded border border-paper/30 bg-ink/85 px-3 py-2 text-sm font-bold text-paper shadow-lg transition-colors hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+          onClick={() => setReplayHudHidden(false)}
+        >
+          Show HUD
+        </button>
+      )}
       {game && phase === "photo" && <PhotoPanel game={game} />}
     </main>
   );

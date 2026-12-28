@@ -787,10 +787,12 @@ export class BikeModel {
   /**
    * @param s keadaan motor hasil interpolasi fisika
    * @param {boolean} [preservePose=false] pertahankan pegas pose saat memulihkan jeda
+   * @param {boolean} [snapPose=false] gunakan state pose langsung, tanpa pegas render-frame
    */
-  update(dt, s, preservePose = false) {
+  update(dt, s, preservePose = false, snapPose = false) {
     this.lastState = s;
     const { chassis, pose } = this;
+    const animate = dt > 0 && !snapPose;
     // ---- roda & suspensi
     this.wheelF.rotation.x = s.wheelF % (Math.PI * 2);
     this.wheelR.rotation.x = s.wheelR % (Math.PI * 2);
@@ -805,7 +807,7 @@ export class BikeModel {
     // Visual lean/steer dihaluskan bersama agar motor, rider, dan stang tidak
     // meloncat saat input berubah arah. Pegas dibuat responsif, tetapi limiter
     // kecepatan mencegah lonjakan saat reversal dan target tidak dilampaui.
-    if (dt > 0) {
+    if (animate) {
       const previousLean = pose.lean;
       const previousSteer = pose.steer;
       [pose.lean, pose.leanRate] = spring(pose.lean, pose.leanRate, s.lean, 12, dt);
@@ -897,7 +899,7 @@ export class BikeModel {
     // Gas tetap memprioritaskan genggaman; rem tidak lagi membuka tangan
     // selebar idle/start, terutama saat berpindah dari gas ke rem.
     const handSpreadTarget = clamp(idle + brakeOpen * BRAKE_SPREAD_SCALE, 0, 1);
-    if (dt > 0) {
+    if (animate) {
       pose.hang = damp(pose.hang, leanN, 7, dt);
       pose.tuck = damp(pose.tuck, tuckT, 10, dt);
       pose.brake = damp(pose.brake, brakeOpen, 8, dt);
@@ -905,6 +907,12 @@ export class BikeModel {
       pose.footDown = damp(pose.footDown, idle, 9, dt);
       pose.handSpread = damp(pose.handSpread ?? 0, handSpreadTarget, 10, dt);
     } else if (!preservePose) {
+      // Replay memakai state yang sudah direkam; jangan menambahkan lag pegas
+      // yang bergantung pada FPS. Foto/jeda tetap memakai preservePose.
+      pose.hang = leanN;
+      pose.tuck = tuckT;
+      pose.brake = brakeOpen;
+      pose.look = leanN * 0.8 + visualSteer * 0.25;
       pose.footDown = idle;
       pose.handSpread = handSpreadTarget;
     }
@@ -920,7 +928,7 @@ export class BikeModel {
     riderAnchor.y -= 0.06 * footDown;
     // Hang-off: pinggul dan torso bergeser ke sisi dalam, sedangkan grip dan
     // footpeg tetap menjadi target IK sehingga tangan dan kaki tidak terlepas.
-    if (!preservePose) pose.lateral = dt > 0 ? damp(pose.lateral, -hang * 0.34, 1.5, dt) : -hang * 0.34;
+    if (!preservePose) pose.lateral = animate ? damp(pose.lateral, -hang * 0.34, 1.5, dt) : -hang * 0.34;
     riderAnchor.x += pose.lateral;
     const anchorWorld = riderAnchor.clone().applyMatrix4(this.chassis.matrixWorld);
     const minAnchorY = 0.1 + turnAmount * 0.12;
@@ -941,7 +949,7 @@ export class BikeModel {
       return q * q * (2 - q);
     });
     for (let i = 0; i < 2; i++) {
-      if (!preservePose) pose.inner[i] = dt > 0 ? damp(pose.inner[i], innerTargets[i], 2, dt) : innerTargets[i];
+      if (!preservePose) pose.inner[i] = animate ? damp(pose.inner[i], innerTargets[i], 2, dt) : innerTargets[i];
     }
 
     const torso = this.torso;
