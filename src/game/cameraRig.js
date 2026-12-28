@@ -18,6 +18,12 @@ export class CameraRig {
     this.look = 0;
     this.lookWant = 0;
     this.swipeLook = 0;
+    // Kamera foto berputar bebas di sekitar motor. Nilai ini terpisah dari
+    // orbit chase agar keluar mode foto tidak mengubah kamera balapan.
+    this.photoYaw = 0;
+    this.photoPitch = 0.32;
+    this.photoDistance = 4.4;
+    this.photoTarget = new THREE.Vector3();
   }
 
   toggle() {
@@ -87,6 +93,48 @@ export class CameraRig {
     const ahead = 6.5 * (1 - orbit);
     this.target.set(s.x + fx * ahead, 0.72, s.z + fz * ahead);
     this.fov = damp(this.fov, lerp(58, 78, speedN * speedN * 0.55 + speedN * 0.45), 3, dt);
+    this.aim(0);
+  }
+
+  /** Siapkan orbit foto dari posisi motor saat ini. */
+  startPhoto(s) {
+    this.photoYaw = s.course;
+    this.photoPitch = 0.32;
+    this.photoDistance = this.camera.aspect > 1.2 ? 4.4 : 5.2;
+    this.photoTarget = new THREE.Vector3(s.x, 0.66, s.z);
+  }
+
+  /** Seret pointer: horizontal untuk orbit, vertikal untuk elevasi. */
+  orbitPhoto(dx, dy) {
+    this.photoYaw -= dx * 0.008;
+    this.photoPitch = clamp(this.photoPitch + dy * 0.006, 0.04, 1.25);
+  }
+
+  /** Roda/zoom button: delta positif memperjauh, negatif memperdekat. */
+  zoomPhoto(delta) {
+    this.photoDistance = clamp(this.photoDistance * Math.exp(delta * 0.001), 1.25, 14);
+  }
+
+  resetPhoto(s) {
+    this.startPhoto(s);
+  }
+
+  /** Kamera foto tetap mengarah ke motor tanpa HUD atau motion blur. */
+  updatePhoto(dt, s) {
+    const cam = this.camera;
+    if (!this.photoTarget) this.startPhoto(s);
+    // Target mengikuti motor hanya saat replay/photo dipakai untuk state yang
+    // berubah; pada pause state motor memang diam.
+    this.photoTarget.set(s.x, 0.66, s.z);
+    const cp = Math.cos(this.photoPitch);
+    const d = this.photoDistance;
+    cam.position.set(
+      s.x - Math.sin(this.photoYaw) * d * cp,
+      this.photoTarget.y + Math.sin(this.photoPitch) * d,
+      s.z - Math.cos(this.photoYaw) * d * cp,
+    );
+    this.target.copy(this.photoTarget);
+    this.fov = 42;
     this.aim(0);
   }
 

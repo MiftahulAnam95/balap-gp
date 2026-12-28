@@ -24,10 +24,11 @@ const CONTROLS: [string[], string][] = [
 
 type Toast = { id: number; title: string; time?: string; tone: "hot" | "plain" };
 
-function Button({ children, onClick, primary }: { children: ReactNode; onClick: () => void; primary?: boolean }) {
+function Button({ children, onClick, primary, disabled = false }: { children: ReactNode; onClick: () => void; primary?: boolean; disabled?: boolean }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={(e) => {
         // lepas fokus supaya Spasi (rem belakang) tidak menekan tombol ini lagi
         e.currentTarget.blur();
@@ -35,7 +36,8 @@ function Button({ children, onClick, primary }: { children: ReactNode; onClick: 
       }}
       className={
         "w-full px-5 py-3 text-left text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper " +
-        (primary ? "wide bg-hot text-ink hover:bg-paper" : "bg-paper/10 text-paper hover:bg-paper/20")
+        (primary ? "wide bg-hot text-ink hover:bg-paper" : "bg-paper/10 text-paper hover:bg-paper/20") +
+        (disabled ? " cursor-not-allowed opacity-40" : "")
       }
     >
       {children}
@@ -45,8 +47,112 @@ function Button({ children, onClick, primary }: { children: ReactNode; onClick: 
 
 function Panel({ children }: { children: ReactNode }) {
   return (
-    <div className="absolute inset-y-0 left-0 flex w-full max-w-[29rem] flex-col justify-center overflow-y-auto bg-ink/92 px-6 py-8 sm:px-10">
+    <div className="absolute inset-y-0 left-0 flex w-full max-w-[29rem] flex-col justify-start overflow-y-auto bg-ink/92 px-6 py-8 sm:px-10">
       <div className="my-auto">{children}</div>
+    </div>
+  );
+}
+
+function ReplayPanel({ game, onExit }: { game: Game; onExit: () => void }) {
+  const [time, setTime] = useState(game.replayPlayer.time);
+  const [playing, setPlaying] = useState(game.replayPlayer.playing);
+  const duration = game.replayPlayer.duration;
+
+  useEffect(() => {
+    const update = () => {
+      setTime(game.replayPlayer.time);
+      setPlaying(game.replayPlayer.playing);
+    };
+    update();
+    const id = window.setInterval(update, 100);
+    return () => window.clearInterval(id);
+  }, [game]);
+
+  return (
+    <Panel>
+      <h2 className="wide text-4xl font-extrabold tracking-tight">Replay lap</h2>
+      <p className="mt-3 text-sm leading-relaxed text-paper/80">
+        Memutar lap terakhir yang sah. Physics dan waktu sesi balapan tetap dijeda.
+      </p>
+      <div className="wide tnum mt-6 flex items-baseline gap-2 text-2xl font-extrabold">
+        <span>{formatTime(time)}</span>
+        <span className="text-sm text-mute">/ {formatTime(duration)}</span>
+      </div>
+      <input
+        aria-label="Posisi replay"
+        type="range"
+        min="0"
+        max={Math.max(duration, 0.01)}
+        step="0.01"
+        value={Math.min(time, duration)}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          game.seekReplay(next);
+          setTime(next);
+          setPlaying(false);
+        }}
+        className="photo-range mt-4 w-full accent-[#ff3d14]"
+      />
+      <div className="mt-6 space-y-2">
+        <Button primary onClick={() => {
+          game.toggleReplay();
+          setPlaying(game.replayPlayer.playing);
+        }}>
+          {playing ? "Jeda replay" : "Lanjutkan replay"}
+        </Button>
+        <Button onClick={() => {
+          game.restartReplay();
+          setTime(0);
+          setPlaying(true);
+        }}>Ulangi replay</Button>
+        <Button onClick={onExit}>Kembali ke jeda</Button>
+      </div>
+      <p className="mt-4 text-[13px] text-mute">Tekan Esc untuk kembali ke jeda.</p>
+    </Panel>
+  );
+}
+
+function PhotoButton({ children, onClick, primary = false, label }: { children: ReactNode; onClick: () => void; primary?: boolean; label?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={(e) => {
+        e.currentTarget.blur();
+        onClick();
+      }}
+      className={`min-h-11 rounded border px-3 py-2 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper ${primary ? "border-hot bg-hot text-ink hover:bg-paper" : "border-paper/30 bg-paper/10 text-paper hover:bg-paper/20"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function PhotoPanel({ game }: { game: Game }) {
+  const [notice, setNotice] = useState("");
+  const save = () => setNotice(game.downloadPhoto() ? "PNG siap diunduh." : "Foto tidak dapat disimpan.");
+  return (
+    <div className="photo-ui pointer-events-none absolute inset-0">
+      <div className="absolute left-4 top-4 max-w-[24rem] rounded bg-ink/85 px-4 py-3 text-paper shadow-lg">
+        <h2 className="wide text-2xl font-extrabold">Mode foto</h2>
+        <p className="mt-1 text-xs leading-relaxed text-paper/80">Seret layar untuk orbit, gulir atau gunakan tombol zoom. Race HUD disembunyikan.</p>
+      </div>
+      <div className="photo-toolbar pointer-events-auto absolute inset-x-3 bottom-3 mx-auto max-w-3xl overflow-y-auto rounded border border-paper/20 bg-ink/92 p-3 text-paper shadow-xl sm:inset-x-6 sm:bottom-5">
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <PhotoButton label="Orbit kiri" onClick={() => game.orbitPhoto(-45, 0)}>↶ Orbit</PhotoButton>
+          <PhotoButton label="Orbit kanan" onClick={() => game.orbitPhoto(45, 0)}>Orbit ↷</PhotoButton>
+          <PhotoButton label="Naikkan kamera" onClick={() => game.orbitPhoto(0, -35)}>Naik</PhotoButton>
+          <PhotoButton label="Turunkan kamera" onClick={() => game.orbitPhoto(0, 35)}>Turun</PhotoButton>
+          <PhotoButton label="Perdekat zoom" onClick={() => game.zoomPhoto(-180)}>Zoom +</PhotoButton>
+          <PhotoButton label="Perjauh zoom" onClick={() => game.zoomPhoto(180)}>Zoom −</PhotoButton>
+          <PhotoButton label="Reset kamera foto" onClick={() => game.resetPhotoCamera()}>Reset kamera</PhotoButton>
+        </div>
+        <div className="mt-2 flex flex-wrap justify-center gap-2 border-t border-paper/15 pt-2">
+          <PhotoButton primary label="Unduh foto PNG" onClick={save}>Unduh PNG</PhotoButton>
+          <PhotoButton label="Keluar mode foto" onClick={() => game.stopPhotoMode()}>Keluar mode foto</PhotoButton>
+        </div>
+        {notice && <p role="status" className="mt-2 text-center text-xs text-mute">{notice}</p>}
+      </div>
     </div>
   );
 }
@@ -217,8 +323,10 @@ export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const hud = useRef<HudHandle>(null);
   const swipe = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const photoDrag = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [game, setGame] = useState<Game | null>(null);
   const [phase, setPhase] = useState<Phase>("menu");
+  const [replayAvailable, setReplayAvailable] = useState(false);
   const [auto, setAuto] = useState(true);
   const [muted, setMuted] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -241,6 +349,15 @@ export default function App() {
     game?.setCameraSwipe(0);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
+  const finishPhoto = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!photoDrag.current || photoDrag.current.pointerId !== e.pointerId) return;
+    photoDrag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+  const finishPointer = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    finishSwipe(e);
+    finishPhoto(e);
+  };
 
   useEffect(() => {
     let g: Game | null = null;
@@ -256,7 +373,9 @@ export default function App() {
           onPhase: setPhase,
           onMute: setMuted,
           onHud: (x) => hud.current?.update(x),
+          onReplayAvailability: setReplayAvailable,
           onLap: (e: LapEvent) => {
+            setReplayAvailable(Boolean(g?.replay.canReplay));
             const time = e.time === undefined ? undefined : formatTime(e.time);
             const title = e.type === "start" ? "Waktu berjalan" : e.record ? "Rekor baru" : e.best ? "Best lap" : `Lap ${(g?.timer.lap ?? 2) - 1} selesai`;
             setToast({ id: performance.now(), title, time, tone: e.best ? "hot" : "plain" });
@@ -284,21 +403,24 @@ export default function App() {
   useEffect(() => {
     if (phase === "running") return;
     swipe.current = null;
+    photoDrag.current = null;
     game?.setCameraSwipe(0);
     (["throttle", "brake", "left", "right"] as const).forEach((control) => game?.setTouchControl(control, false));
   }, [game, phase]);
 
   const begin = () => {
     setToast(null);
+    setReplayAvailable(false);
     game?.start();
   };
   const reset = () => {
     setToast(null);
+    setReplayAvailable(false);
     game?.restart();
   };
   // Enter = mulai / lanjutkan, kecuali fokus sedang di tombol lain.
   useEffect(() => {
-    if (!game || phase === "running") return;
+    if (!game || (phase !== "menu" && phase !== "paused")) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Enter" || e.repeat || document.activeElement instanceof HTMLButtonElement) return;
       if (phase === "menu") game.start();
@@ -307,6 +429,27 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [game, phase]);
+
+  // Shortcut foto opsional; pointer/touch tetap menjadi cara utama.
+  useEffect(() => {
+    if (!game || phase !== "photo") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "Escape") return; // Input menangani keluar ke jeda.
+      let handled = true;
+      if (e.code === "ArrowLeft") game.orbitPhoto(-35, 0);
+      else if (e.code === "ArrowRight") game.orbitPhoto(35, 0);
+      else if (e.code === "ArrowUp") game.orbitPhoto(0, -25);
+      else if (e.code === "ArrowDown") game.orbitPhoto(0, 25);
+      else if (e.code === "Equal" || e.code === "NumpadAdd") game.zoomPhoto(-120);
+      else if (e.code === "Minus" || e.code === "NumpadSubtract") game.zoomPhoto(120);
+      else if (e.code === "KeyR") game.resetPhotoCamera();
+      else handled = false;
+      if (handled) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [game, phase]);
+
   const fullscreen = () => {
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
@@ -344,12 +487,27 @@ export default function App() {
         className="block h-full w-full touch-none"
         aria-label="Game balap motor Time Attack"
         onPointerDown={(e) => {
+          if (phase === "photo") {
+            e.preventDefault();
+            photoDrag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+            e.currentTarget.setPointerCapture(e.pointerId);
+            return;
+          }
           if (phase !== "running" || e.pointerType === "mouse" || !isMobileTouch()) return;
           e.preventDefault();
           swipe.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
+          if (phase === "photo") {
+            const current = photoDrag.current;
+            if (!current || current.pointerId !== e.pointerId) return;
+            const dx = e.clientX - current.x;
+            const dy = e.clientY - current.y;
+            photoDrag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+            game?.orbitPhoto(dx, dy);
+            return;
+          }
           const current = swipe.current;
           if (!current || current.pointerId !== e.pointerId) return;
           const dx = e.clientX - current.x;
@@ -358,9 +516,9 @@ export default function App() {
           const angle = Math.max(-Math.PI, Math.min(Math.PI, (-dx / 120) * (Math.PI / 2)));
           game?.setCameraSwipe(angle);
         }}
-        onPointerUp={finishSwipe}
-        onPointerCancel={finishSwipe}
-        onLostPointerCapture={finishSwipe}
+        onPointerUp={finishPointer}
+        onPointerCancel={finishPointer}
+        onLostPointerCapture={finishPointer}
       />
 
       {!game && !error && <div className="absolute inset-0 grid place-items-center bg-ink text-sm text-mute">Menyiapkan sirkuit…</div>}
@@ -370,7 +528,7 @@ export default function App() {
         </div>
       )}
 
-      {game && phase !== "menu" && (
+      {game && (phase === "running" || phase === "paused") && (
         <div className="game-ui">
           <Hud
             game={game}
@@ -446,6 +604,9 @@ export default function App() {
           <h2 className="wide text-4xl font-extrabold tracking-tight">Jeda</h2>
           <div className="mt-6 space-y-2">
             <Button primary onClick={() => game.resume()}>Lanjutkan</Button>
+            <Button onClick={() => game.startReplay()} disabled={!replayAvailable}>Replay lap terakhir</Button>
+            {!replayAvailable && <p className="text-[13px] leading-relaxed text-mute">Selesaikan minimal 1 lap sah untuk membuka replay.</p>}
+            <Button onClick={() => game.startPhotoMode()}>Mode foto</Button>
             <Button onClick={reset}>Reset sesi</Button>
             <Button onClick={() => game.toMenu()}>Kembali ke menu</Button>
           </div>
@@ -456,6 +617,9 @@ export default function App() {
           </div>
         </Panel>
       )}
+
+      {game && phase === "replay" && <ReplayPanel game={game} onExit={() => game.stopReplay()} />}
+      {game && phase === "photo" && <PhotoPanel game={game} />}
     </main>
   );
 }

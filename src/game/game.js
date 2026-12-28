@@ -8,18 +8,25 @@ import { CameraRig } from './cameraRig.js';
 import { PostFX } from './postfx.js';
 import { GameAudio } from './audio.js';
 import { Input } from './input.js';
+import { ReplayRecorder, ReplayPlayer } from './replay.js';
 
 const STEP = 1 / 120;
 const START_OFFSET = 26; // meter sebelum garis start
 const FIELDS = ['x', 'z', 'course', 'slip', 'v', 'lean', 'suspF', 'suspR', 'wheelie', 'wheelF', 'wheelR', 'accel', 'yawRate'];
 const { lerp, clamp } = THREE.MathUtils;
 
-/** @typedef {'menu'|'running'|'paused'} Phase */
+/** @typedef {'menu'|'running'|'paused'|'replay'|'photo'} Phase */
+
+function copyPose(pose) {
+  const copy = {};
+  for (const [key, value] of Object.entries(pose)) copy[key] = Array.isArray(value) ? [...value] : value;
+  return copy;
+}
 
 export class Game {
   /**
    * @param {HTMLCanvasElement} canvas
-   * @param {{onPhase:(p:Phase)=>void, onLap:(e:object)=>void, onMute:(m:boolean)=>void, onHud:(d:object)=>void}} cb
+   * @param {{onPhase:(p:Phase)=>void, onLap:(e:object)=>void, onMute:(m:boolean)=>void, onHud:(d:object)=>void, onReplayAvailability?:(available:boolean)=>void}} cb
    */
   constructor(canvas, cb) {
     this.canvas = canvas;
@@ -53,6 +60,10 @@ export class Game {
     this.scene.add(this.bike.root);
     this.physics = new BikePhysics(this.track);
     this.timer = new LapTimer(this.track.length);
+    this.replay = new ReplayRecorder(this.track.length);
+    this.replayPlayer = new ReplayPlayer();
+    this.replayAvailable = false;
+    this.pausedState = null;
     this.rig = new CameraRig(this.camera);
     this.post = new PostFX(renderer);
     this.audio = new GameAudio();
@@ -60,6 +71,12 @@ export class Game {
       (a) => this.action(a),
       () => this.phase === 'running',
     );
+    this.onPhotoWheel = (event) => {
+      if (this.phase !== 'photo') return;
+      event.preventDefault();
+      this.zoomPhoto(event.deltaY);
+    };
+    this.canvas.addEventListener('wheel', this.onPhotoWheel, { passive: false });
 
     this.prev = {};
     this.view = {};
@@ -68,6 +85,7 @@ export class Game {
     this.frames = 0;
     this.slowTime = 0;
     this.placeOnGrid();
+    this.replay.reset(this.physics.loc.s);
 
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
@@ -116,6 +134,74 @@ export class Game {
     this.cb.onPhase(p);
   }
 
+  notifyReplay() {
+    const available = this.replay.canReplay;
+    if (available === this.replayAvailable) return;
+    this.replayAvailable = available;
+    this.cb.onReplayAvailability?.(available);
+  }
+
+  get canReplay() {
+    return this.replay.canReplay;
+  }
+
+  /** Simpan state jeda sebelum kamera/pose dipakai oleh replay atau foto. */
+  capturePausedState() {
+    this.pausedState = {
+      view: { ...this.view },
+      pose: copyPose(this.bike.pose),
+      firstPerson: this.bike.firstPerson,
+      rootPosition: this.bike.root.position.clone(),
+      rootRotation: this.bike.root.rotation.clone(),
+      cameraPosition: this.camera.position.clone(),
+      cameraQuaternion: this.camera.quaternion.clone(),
+      cameraUp: this.camera.up.clone(),
+      cameraFov: this.camera.fov,
+      rig: {
+        mode: this.rig.mode,
+        yaw: this.rig.yaw,
+        dist: this.rig.dist,
+        fov: this.rig.fov,
+        look: this.rig.look,
+        lookWant: this.rig.lookWant,
+        swipeLook: this.rig.swipeLook,
+        orbit: this.rig.orbit,
+        snap: this.rig.snap,
+        target: this.rig.target.clone(),
+      },
+    };
+  }
+
+  restorePausedState() {
+    const state = this.pausedState;
+    if (!state) return;
+    Object.assign(this.view, state.view);
+    this.bike.pose = copyPose(state.pose);
+    this.bike.root.position.copy(state.rootPosition);
+    this.bike.root.rotation.copy(state.rootRotation);
+    this.bike.root.updateMatrixWorld(true);
+    // preservePose mencegah update(0) menimpa pegas pose yang sedang dijeda.
+    this.bike.update(0, this.view, true);
+    this.bike.setFirstPerson(state.firstPerson);
+    this.camera.position.copy(state.cameraPosition);
+    this.camera.quaternion.copy(state.cameraQuaternion);
+    this.camera.up.copy(state.cameraUp);
+    this.camera.fov = state.cameraFov;
+    this.camera.updateProjectionMatrix();
+    const rig = state.rig;
+    this.rig.mode = rig.mode;
+    this.rig.yaw = rig.yaw;
+    this.rig.dist = rig.dist;
+    this.rig.fov = rig.fov;
+    this.rig.look = rig.look;
+    this.rig.lookWant = rig.lookWant;
+    this.rig.swipeLook = rig.swipeLook;
+    this.rig.orbit = rig.orbit;
+    this.rig.snap = rig.snap;
+    this.rig.target.copy(rig.target);
+    this.pausedState = null;
+  }
+
   start() {
     this.audio.start();
     this.newSession();
@@ -127,16 +213,117 @@ export class Game {
     this.input.clear();
     this.rig.setSwipeLook(0);
     this.audio.suspend();
+    this.capturePausedState();
     this.setPhase('paused');
   }
 
   resume() {
     if (this.phase !== 'paused') return;
+    this.pausedState = null;
     this.audio.resume();
     this.setPhase('running');
   }
 
+  /** Replay hanya dapat dibuka dari jeda setelah lap sah tersimpan. */
+  startReplay() {
+    if (this.phase !== 'paused' || !this.replay.canReplay) return false;
+    this.capturePausedState();
+    if (!this.replayPlayer.load(this.replay.lastLap)) return false;
+    this.input.clear();
+    this.audio.suspend();
+    this.rig.mode = 'chase';
+    this.rig.snap = true;
+    this.rig.setLook(null);
+    this.rig.setSwipeLook(0);
+    this.setPhase('replay');
+    return true;
+  }
+
+  stopReplay() {
+    if (this.phase !== 'replay') return;
+    this.replayPlayer.playing = false;
+    this.restorePausedState();
+    this.setPhase('paused');
+  }
+
+  toggleReplay() {
+    if (this.phase !== 'replay') return;
+    this.replayPlayer.toggle();
+  }
+
+  restartReplay() {
+    if (this.phase !== 'replay') return;
+    this.replayPlayer.restart();
+    this.rig.snap = true;
+  }
+
+  seekReplay(time) {
+    if (this.phase !== 'replay') return;
+    this.replayPlayer.seek(time);
+  }
+
+  /** Mode foto juga dibuka dari jeda dan tidak mengubah physics/timer. */
+  startPhotoMode() {
+    if (this.phase !== 'paused') return false;
+    this.capturePausedState();
+    this.input.clear();
+    this.audio.suspend();
+    this.rig.startPhoto(this.view);
+    this.setPhase('photo');
+    return true;
+  }
+
+  stopPhotoMode() {
+    if (this.phase !== 'photo') return;
+    this.restorePausedState();
+    this.setPhase('paused');
+  }
+
+  orbitPhoto(dx, dy) {
+    if (this.phase === 'photo') this.rig.orbitPhoto(dx, dy);
+  }
+
+  zoomPhoto(delta) {
+    if (this.phase === 'photo') this.rig.zoomPhoto(delta);
+  }
+
+  resetPhotoCamera() {
+    if (this.phase === 'photo') this.rig.resetPhoto(this.view);
+  }
+
+  /** Canvas saja yang diambil, sehingga HUD/DOM tidak ikut dalam PNG. */
+  capturePhoto() {
+    if (this.phase !== 'photo') return null;
+    try {
+      this.rig.updatePhoto(0, this.view);
+      this.bike.root.position.set(this.view.x, 0, this.view.z);
+      this.bike.root.rotation.y = this.view.course - this.view.slip;
+      this.bike.update(0, this.view, true);
+      this.bike.setFirstPerson(false);
+      // Render ulang dalam task yang sama agar drawing buffer masih tersedia
+      // ketika toDataURL membaca canvas.
+      this.post.render(this.scene, this.camera, 0, 0);
+      return this.canvas.toDataURL('image/png');
+    } catch (error) {
+      console.error('Gagal mengambil foto PNG.', error);
+      return null;
+    }
+  }
+
+  downloadPhoto() {
+    const data = this.capturePhoto();
+    if (!data) return false;
+    const link = document.createElement('a');
+    link.href = data;
+    link.download = `tanjung-angin-foto-${Date.now()}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return true;
+  }
+
   toMenu() {
+    if (this.phase === 'replay' || this.phase === 'photo') this.restorePausedState();
     this.input.clear();
     this.audio.suspend();
     this.newSession();
@@ -147,6 +334,10 @@ export class Game {
   newSession() {
     this.placeOnGrid();
     this.timer.reset(this.physics.loc.s);
+    this.replay.reset(this.physics.loc.s);
+    this.replayPlayer.stop();
+    this.pausedState = null;
+    this.notifyReplay();
     this.input.clear();
     this.rig.snap = true;
     this.rig.setLook(null);
@@ -154,8 +345,11 @@ export class Game {
   }
 
   restart() {
+    const resumeAfterReset = this.phase === 'running' || this.phase === 'paused' || this.phase === 'replay' || this.phase === 'photo';
+    if (this.phase === 'replay' || this.phase === 'photo') this.restorePausedState();
     this.newSession();
-    if (this.phase === 'paused') this.resume();
+    if (this.phase === 'replay' || this.phase === 'photo') this.setPhase('paused');
+    if (resumeAfterReset && this.phase === 'paused') this.resume();
   }
 
   placeOnGrid() {
@@ -168,6 +362,7 @@ export class Game {
     const { s } = this.physics.loc;
     this.physics.placeAt(s, 0);
     this.timer.sync(this.physics.loc.s);
+    this.replay.resetCurrentLap(this.physics.loc.s);
     this.snapshot();
     this.rig.snap = true;
   }
@@ -190,7 +385,13 @@ export class Game {
   }
 
   action(a) {
-    if (a === 'pause') return this.phase === 'paused' ? this.resume() : this.pause();
+    if (a === 'pause') {
+      if (this.phase === 'running') this.pause();
+      else if (this.phase === 'paused') this.resume();
+      else if (this.phase === 'replay') this.stopReplay();
+      else if (this.phase === 'photo') this.stopPhotoMode();
+      return;
+    }
     if (this.phase !== 'running') return;
     if (a === 'up') this.physics.shift(1, true);
     else if (a === 'down') this.physics.shift(-1, true);
@@ -212,22 +413,16 @@ export class Game {
       for (const k of FIELDS) this.prev[k] = p[k];
       p.step(STEP, this.input.read());
       const ev = this.timer.update(STEP, p.loc.s);
+      this.replay.update(p, STEP, ev);
       if (ev) this.cb.onLap(ev);
+      this.notifyReplay();
       this.acc -= STEP;
     }
     for (const e of p.events) this.audio.event(e);
     p.events.length = 0;
   }
 
-  frame(now) {
-    const raw = this.last ? (now - this.last) / 1000 : STEP;
-    this.last = now;
-    const dt = clamp(raw, 0, 0.1);
-    const running = this.phase === 'running';
-    if (running) this.simulate(dt);
-    if (running) this.adaptQuality(raw);
-
-    // interpolasi antar langkah fisika: gerak mulus di refresh rate berapa pun
+  updatePhysicsView() {
     const p = this.physics;
     const a = this.acc / STEP;
     const v = this.view;
@@ -238,12 +433,44 @@ export class Game {
     v.brake = p.brakeF;
     v.rearBrake = p.brakeR;
     v.disc = p.discHeat;
+  }
+
+  updateReplayView(dt) {
+    const frame = this.replayPlayer.update(dt);
+    if (!frame) return;
+    Object.assign(this.view, frame);
+    const v = this.view;
+    v.speed = v.v;
+    v.steer = frame.steer;
+    v.throttle = frame.throttle;
+    v.brake = frame.brakeF;
+    v.rearBrake = frame.brakeR;
+    v.disc = frame.discHeat;
+  }
+
+  frame(now) {
+    const raw = this.last ? (now - this.last) / 1000 : STEP;
+    this.last = now;
+    const dt = clamp(raw, 0, 0.1);
+    const running = this.phase === 'running';
+    const replaying = this.phase === 'replay';
+    const photo = this.phase === 'photo';
+    if (running) this.simulate(dt);
+    if (running) this.adaptQuality(raw);
+
+    // Interpolasi state fisika hanya untuk balapan/menu. Replay memakai
+    // sampel tersimpan; pause/foto mempertahankan state yang sedang dijeda.
+    if (running || this.phase === 'menu') this.updatePhysicsView();
+    if (replaying) this.updateReplayView(dt);
+    const p = this.physics;
+    const v = this.view;
 
     if (this.phase !== 'paused') {
       const { root } = this.bike;
       root.position.set(v.x, 0, v.z);
       root.rotation.y = v.course - v.slip;
-      this.bike.update(dt, v);
+      // Foto memakai pose jeda apa adanya; replay tetap dianimasi halus.
+      this.bike.update(photo ? 0 : dt, v, photo);
       const first = this.rig.mode === 'first' && running;
       // Tegakkan visibilitas setiap frame; jangan biarkan rider tetap hidden
       // setelah pergantian model atau perubahan state kamera.
@@ -252,9 +479,13 @@ export class Game {
       if (running) {
         this.rig.setLook(this.input.look);
         this.rig.update(dt, v, this.bike);
+      } else if (replaying) {
+        this.rig.update(dt, v, this.bike);
+      } else if (photo) {
+        this.rig.updatePhoto(dt, v);
       } else this.rig.showcase(dt, v);
       if (first) this.bike.updateDash(p.rpm, p.gear, v.speed * 3.6);
-      this.updateSun(v, running ? 16 : 0);
+      this.updateSun(v, running || replaying ? 16 : 0);
     }
     if (running) this.audio.update(p);
     const blur = running ? clamp((v.v - 12) / 45, 0, 1) : 0;
@@ -298,8 +529,10 @@ export class Game {
     window.removeEventListener('beforeunload', this.onUnload);
     document.removeEventListener('visibilitychange', this.onHide);
     document.removeEventListener('fullscreenchange', this.onFs);
+    this.canvas.removeEventListener('wheel', this.onPhotoWheel);
     this.input.dispose();
     this.audio.dispose();
+    this.replayPlayer.stop();
     this.post.dispose();
     this.env.dispose();
     this.scene.traverse((o) => {
