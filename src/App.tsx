@@ -223,6 +223,14 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
+  const [fullscreenActive, setFullscreenActive] = useState(false);
+
+  useEffect(() => {
+    const onFullscreenChange = () => setFullscreenActive(Boolean(document.fullscreenElement));
+    onFullscreenChange();
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, []);
 
   const isMobileTouch = () =>
     window.matchMedia("(pointer: coarse) and (hover: none)").matches ||
@@ -300,9 +308,13 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [game, phase]);
   const fullscreen = () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    } else {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    }
   };
+  const fullscreenSupported = document.fullscreenEnabled && Boolean(document.documentElement.requestFullscreen);
 
   const settings = (
     <div className="space-y-3">
@@ -359,22 +371,42 @@ export default function App() {
       )}
 
       {game && phase !== "menu" && (
-        <Hud
-          game={game}
-          ref={hud}
-          paused={phase === "paused"}
-          onReset={() => {
-            (document.activeElement as HTMLElement | null)?.blur();
-            reset();
-          }}
-          onPause={() => {
-            (document.activeElement as HTMLElement | null)?.blur();
-            game.pause();
-          }}
-        />
+        <div className="game-ui">
+          <Hud
+            game={game}
+            ref={hud}
+            paused={phase === "paused"}
+            onReset={() => {
+              (document.activeElement as HTMLElement | null)?.blur();
+              reset();
+            }}
+            onPause={() => {
+              (document.activeElement as HTMLElement | null)?.blur();
+              game.pause();
+            }}
+          />
+          {phase === "running" && <MobileControls game={game} />}
+        </div>
       )}
 
-      {game && phase === "running" && <MobileControls game={game} />}
+      {game && fullscreenSupported && (
+        <button
+          type="button"
+          className="mobile-fullscreen pointer-events-auto absolute left-1/2 top-4 z-30 -translate-x-1/2 items-center gap-2 rounded-full border border-paper/40 bg-ink/85 px-3 py-2 text-xs font-bold text-paper shadow-lg transition-colors hover:bg-hot hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+          aria-label={fullscreenActive ? "Keluar layar penuh" : "Masuk layar penuh"}
+          aria-pressed={fullscreenActive}
+          onClick={fullscreen}
+        >
+          <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {fullscreenActive ? (
+              <path d="M8 3v5H3M16 3v5h5M8 21v-5H3M16 21v-5h5" />
+            ) : (
+              <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" />
+            )}
+          </svg>
+          <span>{fullscreenActive ? "Keluar layar penuh" : "Layar penuh"}</span>
+        </button>
+      )}
 
       {toast && phase === "running" && (
         <div className="hud pointer-events-none absolute inset-x-0 top-[12%] flex justify-center">

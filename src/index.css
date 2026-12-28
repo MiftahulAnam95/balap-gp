@@ -54,6 +54,17 @@ body,
   text-shadow: 0 0.04em 0.25em rgb(0 0 0 / 0.55);
 }
 
+/* Wrapper ini menyatukan HUD dan kontrol hanya pada layout landscape. */
+.game-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mobile-fullscreen {
+  display: none;
+}
+
 /* Kontrol touch muncul pada mobile portrait dan landscape. */
 .mobile-controls {
   display: none;
@@ -73,6 +84,20 @@ body,
 }
 
 @media (pointer: coarse) and (hover: none) and (orientation: landscape) {
+  /* Satu baris bawah: Belok – Mini map – Speedometer – Rem/Gas. */
+  .game-ui {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding: 0 0.5rem 1rem;
+  }
+
+  .game-ui > .hud,
+  .game-ui > .mobile-controls {
+    display: contents;
+  }
+
   .mobile-controls {
     bottom: 1rem;
   }
@@ -112,26 +137,64 @@ body,
     flex-direction: row-reverse;
   }
 
-  /* Ruang bawah untuk tombol 84 px tanpa menutupi informasi balapan. */
-  .hud-minimap {
-    left: 50%;
-    transform: translateX(-50%);
+  .game-ui .mobile-controls > div:first-child {
+    order: 1;
+    flex: 0 0 auto;
   }
 
-  .hud-telemetry {
-    bottom: 10.25em;
+  .game-ui .mobile-controls > div:last-child {
+    order: 4;
+    flex: 0 0 auto;
   }
-}
 
-/* Landscape sangat pendek: telemetry masuk di atas tengah, bukan menumpuk timer. */
-@media (pointer: coarse) and (hover: none) and (orientation: landscape) and (max-height: 340px) {
-  .hud-telemetry {
-    top: 1em;
+  .game-ui .hud-minimap {
+    position: static;
+    order: 2;
+    left: auto;
+    bottom: auto;
+    width: 14em;
+    min-width: 0;
+    flex: 0 1 14em;
+    transform: none;
+    font-size: clamp(6px, 1.1vw, 10px);
+  }
+
+  .game-ui .hud-minimap svg {
+    width: 100%;
+    height: auto;
+  }
+
+  .game-ui .hud-telemetry {
+    position: static;
+    order: 3;
+    top: auto;
     right: auto;
     bottom: auto;
-    left: 50%;
-    transform: translateX(-50%) scale(0.75);
-    transform-origin: top center;
+    left: auto;
+    min-width: 0;
+    flex: 0 1 auto;
+    gap: 0.35em;
+    transform: none;
+    font-size: clamp(6px, 1.1vw, 10px);
+  }
+
+  /* Indikator pedal sudah terlihat pada tombol Rem/Gas. */
+  .game-ui .hud-telemetry > div:last-child {
+    display: none;
+  }
+
+  .game-ui .hud-telemetry > .slab,
+  .game-ui .hud-telemetry > svg {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .game-ui .hud-telemetry > svg {
+    height: auto;
+  }
+
+  .mobile-fullscreen {
+    display: inline-flex;
   }
 }
 
