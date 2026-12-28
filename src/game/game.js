@@ -145,6 +145,10 @@ export class Game {
     return this.replay.canReplay;
   }
 
+  get tvCameraLabel() {
+    return this.rig.tvCameraLabel;
+  }
+
   /** Simpan state jeda sebelum kamera/pose dipakai oleh replay atau foto. */
   capturePausedState() {
     this.pausedState = {
@@ -231,8 +235,9 @@ export class Game {
     if (!this.replayPlayer.load(this.replay.lastLap)) return false;
     this.input.clear();
     this.audio.suspend();
-    this.rig.mode = 'chase';
-    this.rig.snap = true;
+    // Timeline lap tetap terpisah dari physics; presentasinya siaran TV,
+    // bukan chase cam gameplay.
+    this.rig.startTv(this.track);
     this.rig.setLook(null);
     this.rig.setSwipeLook(0);
     this.setPhase('replay');
@@ -254,12 +259,13 @@ export class Game {
   restartReplay() {
     if (this.phase !== 'replay') return;
     this.replayPlayer.restart();
-    this.rig.snap = true;
+    this.rig.resetTv();
   }
 
   seekReplay(time) {
     if (this.phase !== 'replay') return;
     this.replayPlayer.seek(time);
+    this.rig.resetTv();
   }
 
   /** Mode foto juga dibuka dari jeda dan tidak mengubah physics/timer. */
@@ -480,7 +486,7 @@ export class Game {
         this.rig.setLook(this.input.look);
         this.rig.update(dt, v, this.bike);
       } else if (replaying) {
-        this.rig.update(dt, v, this.bike);
+        this.rig.updateTv(dt, v);
       } else if (photo) {
         this.rig.updatePhoto(dt, v);
       } else this.rig.showcase(dt, v);
