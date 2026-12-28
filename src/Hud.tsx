@@ -158,7 +158,7 @@ export function Hud({ game, ref, paused, onReset, onPause }: { game: Game; ref: 
       {/* Kanan bawah: satu speedometer untuk kecepatan dan gigi */}
       <div className="hud-telemetry absolute bottom-[1.4em] right-[1.8em]">
         <svg viewBox="0 0 200 200" className="size-[12.5em]" role="img" aria-label="Speedometer kecepatan dan gigi">
-          <circle cx={100} cy={100} r={98} fill="#0c0e13" fillOpacity={0.6} />
+          <circle cx={100} cy={100} r={98} fill="#0c0e13" fillOpacity={0.35} />
           <circle cx={100} cy={100} r={R} fill="none" stroke="#f4f2ec" strokeOpacity={0.17} strokeWidth={9} strokeDasharray={`${CIRC * SWEEP} ${CIRC}`} transform="rotate(135 100 100)" />
           <circle
             cx={100} cy={100} r={R} fill="none" stroke="#ff3d14" strokeOpacity={0.55} strokeWidth={9}
