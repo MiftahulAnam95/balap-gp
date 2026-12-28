@@ -274,7 +274,7 @@ export class BikeModel {
         o.frustumCulled = false;
       }
     });
-    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0 };
+    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0 };
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0 });
     this.loadDucati();
@@ -767,11 +767,11 @@ export class BikeModel {
     // Gunakan attachment point motor aset, bukan koordinat motor procedural.
     // Ini menjaga pinggul, footpeg, dan grip tetap pada Ducati saat suspensi
     // atau wheelie bergerak.
+    this.chassis.updateWorldMatrix(true, false);
+    const chassisInverse = this.chassis.matrixWorld.clone().invert();
     let sockets = null;
     if (this.ducatiSockets) {
-      this.chassis.updateWorldMatrix(true, false);
       this.ducati.root.updateWorldMatrix(true, true);
-      const chassisInverse = this.chassis.matrixWorld.clone().invert();
       const readSocket = (key) => {
         const object = this.ducatiSockets[key];
         return object ? object.getWorldPosition(V(0, 0, 0)).applyMatrix4(chassisInverse) : null;
@@ -799,13 +799,24 @@ export class BikeModel {
     const leanN = clamp(s.lean / 0.95, -1, 1);
     const straight = 1 - Math.abs(leanN);
     const tuckT = s.throttle * clamp((s.speed - 14) / 26, 0, 1) * straight ** 1.5;
+    // Foot down hanya saat motor hampir berhenti dan throttle benar-benar nol;
+    // saat coasting atau gas diberikan, kedua kaki kembali ke footpeg.
+    const idle = (1 - clamp((s.speed || 0) / 4, 0, 1))
+      * (1 - clamp(s.throttle || 0, 0, 1)) * straight
+      * (1 - clamp(Math.abs(s.wheelie || 0) / 0.2, 0, 1));
     if (dt > 0) {
       pose.hang = damp(pose.hang, leanN, 7, dt);
       pose.tuck = damp(pose.tuck, tuckT, 4.5, dt);
       pose.brake = damp(pose.brake, s.brake * clamp(s.speed / 20, 0, 1), 6, dt);
       pose.look = damp(pose.look, leanN * 0.8 + s.steer * 0.25, 6, dt);
+      pose.footDown = damp(pose.footDown, idle, 5, dt);
+    } else {
+      pose.footDown = idle;
     }
-    const { hang, tuck, brake, look } = pose;
+    const { hang, tuck, brake, look, footDown } = pose;
+    // Sedikit menunduk saat foot-down memberi jangkauan untuk kaki kanan;
+    // stang tetap menjadi target tangan sehingga genggaman tidak berubah.
+    riderAnchor.y -= 0.06 * footDown;
     const targets = this.riderTargets;
     targets.arms.length = 0;
     targets.legs.length = 0;
@@ -863,6 +874,14 @@ export class BikeModel {
       const ankle = footSocket
         ? footSocket.clone()
         : V(side * (0.222 + inner * 0.02), 0.475, -0.435);
+      if (i === 1 && footDown > 0) {
+        // Ankle kanan diturunkan ke tanah di luar motor; boot tetap mengikuti
+        // target ini melalui retargeting IK yang sama dengan pose lainnya.
+        const groundAnkle = V(-0.36, 0.12, -0.34)
+          .applyMatrix4(this.root.matrixWorld)
+          .applyMatrix4(chassisInverse);
+        ankle.lerp(groundAnkle, footDown);
+      }
       const legPole = V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1);
       const kn = this.solve(hp, ankle, this.T, this.S, legPole, V(0, 0, 0));
       this.aim(this.thigh[i], hp, kn);
@@ -870,7 +889,17 @@ export class BikeModel {
       this.knee[i].position.copy(kn);
       this.boots[i].position.set(ankle.x, ankle.y - 0.03, ankle.z + 0.035);
       this.boots[i].rotation.set(0.22, side * (0.12 + inner * 0.35), 0);
-      targets.legs[i] = { hip: hp.clone(), ankle: ankle.clone(), pole: legPole, bootQuaternion: this.boots[i].quaternion.clone() };
+      const bootQuaternion = this.boots[i].quaternion.clone();
+      if (i === 1 && footDown > 0) {
+        // Saat napak, sol tetap datar terhadap tanah meski suspensi mengubah
+        // pitch chassis. Koreksi ini berakhir saat kaki kembali ke footpeg.
+        const frameQ = this.chassis.getWorldQuaternion(new THREE.Quaternion());
+        const rootQ = this.root.getWorldQuaternion(new THREE.Quaternion());
+        const groundQ = frameQ.invert().multiply(rootQ).multiply(bootQuaternion);
+        bootQuaternion.slerp(groundQ, footDown);
+        this.boots[i].quaternion.copy(bootQuaternion);
+      }
+      targets.legs[i] = { hip: hp.clone(), ankle: ankle.clone(), pole: legPole, bootQuaternion };
     }
     const assetPose = this.assetRider?.pose({
       torsoPosition: targets.torsoPosition,
