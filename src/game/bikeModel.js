@@ -867,6 +867,8 @@ export class BikeModel {
     // ---- pose pembalap
     const leanN = clamp(visualLean / 0.95, -1, 1);
     const straight = 1 - Math.abs(leanN);
+    // Koreksi pose rapat hanya untuk lurusan; pada tikungan penuh nilainya nol.
+    const straightPose = straight ** 4;
     const tuckT = s.throttle * clamp((s.speed - 14) / 26, 0, 1) * straight ** 1.5;
     // Foot down hanya saat motor hampir berhenti dan throttle benar-benar nol;
     // saat coasting atau gas diberikan, kedua kaki kembali ke footpeg.
@@ -885,6 +887,8 @@ export class BikeModel {
       pose.footDown = idle;
     }
     const { hang, tuck, brake, look, footDown } = pose;
+    // Foot-down adalah pose khusus; koreksi lutut lurusan tidak boleh mengubahnya.
+    const legStraightPose = straightPose * (1 - footDown);
     // Sedikit menunduk saat foot-down memberi jangkauan untuk kaki kanan;
     // stang tetap menjadi target tangan sehingga genggaman tidak berubah.
     riderAnchor.y -= 0.06 * footDown;
@@ -931,7 +935,7 @@ export class BikeModel {
     const n = V(0, 0, 0).copy(this.neck).applyMatrix4(torso.matrix);
     this.head.position.copy(n).add(TMP2.set(0, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
     this.head.rotation.order = 'YXZ';
-    this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.42, 0);
+    this.head.rotation.set(0.2 + tuck * 0.06 + straightPose * tuck * 0.4, -look * 0.42, 0);
 
     const cb = Math.cos(st);
     const sb = Math.sin(st);
@@ -951,7 +955,7 @@ export class BikeModel {
       const reach = TMP.subVectors(wrist, sh).length();
       const max = (this.U + this.F) * 0.985;
       if (reach > max) sh.lerp(wrist, 1 - max / reach);
-      const armPole = V(side * 1, -0.55 - inner * 0.4, -0.25);
+      const armPole = V(side * (1 - straightPose), -0.55 - inner * 0.4, -0.25);
       const armSolution = this.solveChainWithClearance(sh, wrist, this.U, this.F, armPole, 0.2);
       const el = armSolution.knee;
       targets.arms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armSolution.pole };
@@ -986,7 +990,7 @@ export class BikeModel {
           ankle.copy(ankleWorld.applyMatrix4(chassisInverse));
         }
       }
-      const legPole = V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1);
+      const legPole = V(side * (0.36 - legStraightPose * 0.26 + inner * 1.75), 0.12 - inner * 0.2, 1);
       const legSolution = this.solveChainWithClearance(hp, ankle, this.T, this.S, legPole, 0.18);
       const kn = legSolution.knee;
       this.aim(this.thigh[i], hp, kn);
