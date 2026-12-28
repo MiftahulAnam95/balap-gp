@@ -12,6 +12,17 @@ import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const { lerp, clamp, damp } = THREE.MathUtils;
 
+/** Pegas teredam kritis untuk animasi visual yang tidak menyentak. */
+const spring = (value, velocity, target, omega, dt) => {
+  const decay = Math.exp(-omega * dt);
+  const offset = value - target;
+  const b = velocity + omega * offset;
+  return [
+    target + (offset + b * dt) * decay,
+    (b - omega * (offset + b * dt)) * decay,
+  ];
+};
+
 const REAR = { z: -0.7, y: 0.335, r: 0.335, w: 0.1 };
 const FRONT = { z: 0.74, y: 0.3, r: 0.3, w: 0.062 };
 const WHEELBASE = FRONT.z - REAR.z;
@@ -274,7 +285,7 @@ export class BikeModel {
         o.frustumCulled = false;
       }
     });
-    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0, lean: 0, steer: 0, inner: [0, 0], lateral: 0 };
+    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0, lean: 0, leanRate: 0, steer: 0, steerRate: 0, inner: [0, 0], lateral: 0 };
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0 });
     this.loadDucati();
@@ -690,6 +701,42 @@ export class BikeModel {
     mesh.quaternion.setFromUnitVectors(UP, TMP.subVectors(to, from).normalize());
   }
 
+  /** IK dua tulang dengan clearance tanah dalam ruang dunia. */
+  solveChainWithClearance(a, b, l1, l2, pole, clearance) {
+    const frame = this.chassis.matrixWorld;
+    const frameQ = this.chassis.getWorldQuaternion(new THREE.Quaternion());
+    const aWorld = a.clone().applyMatrix4(frame);
+    const bWorld = b.clone().applyMatrix4(frame);
+    const basePole = pole.clone().transformDirection(frame);
+    const solveWorld = (direction) => this.solve(aWorld, bWorld, l1, l2, direction, V(0, 0, 0));
+    const baseKnee = solveWorld(basePole);
+    if (baseKnee.y >= clearance) {
+      return { pole, knee: this.solve(a, b, l1, l2, pole, V(0, 0, 0)) };
+    }
+
+    // Proyeksikan arah atas ke bidang perpendicular hip->ankle. Campuran
+    // kontinu antara pole asli dan arah ini menjaga clearance tanpa loncat.
+    const axis = bWorld.clone().sub(aWorld).normalize();
+    const upPole = V(0, 1, 0).addScaledVector(axis, -axis.y);
+    if (upPole.lengthSq() < 1e-8) upPole.copy(basePole);
+    else upPole.normalize();
+    const highestKnee = solveWorld(upPole);
+    let bestPole = upPole;
+    if (highestKnee.y > clearance) {
+      let low = 0;
+      let high = 1;
+      for (let iteration = 0; iteration < 14; iteration++) {
+        const middle = (low + high) * 0.5;
+        const candidate = basePole.clone().lerp(upPole, middle);
+        if (solveWorld(candidate).y >= clearance) high = middle;
+        else low = middle;
+      }
+      bestPole = basePole.clone().lerp(upPole, high);
+    }
+    const localPole = bestPole.clone().applyQuaternion(frameQ.invert()).normalize();
+    return { pole: localPole, knee: this.solve(a, b, l1, l2, localPole, V(0, 0, 0)) };
+  }
+
   setFirstPerson(on) {
     this.firstPerson = on;
     // Grup rider harus aktif; hanya mesh yang memang disembunyikan untuk first-person.
@@ -751,11 +798,13 @@ export class BikeModel {
     // Visual lean/steer dihaluskan bersama agar motor, rider, dan stang tidak
     // meloncat saat input berubah arah.
     if (dt > 0) {
-      pose.lean = damp(pose.lean, s.lean, 8, dt);
-      pose.steer = damp(pose.steer, s.steer, 10, dt);
+      [pose.lean, pose.leanRate] = spring(pose.lean, pose.leanRate, s.lean, 3, dt);
+      [pose.steer, pose.steerRate] = spring(pose.steer, pose.steerRate, s.steer, 4, dt);
     } else {
       pose.lean = s.lean;
       pose.steer = s.steer;
+      pose.leanRate = 0;
+      pose.steerRate = 0;
     }
     const visualLean = pose.lean;
     const visualSteer = pose.steer;
@@ -812,7 +861,8 @@ export class BikeModel {
     const tuckT = s.throttle * clamp((s.speed - 14) / 26, 0, 1) * straight ** 1.5;
     // Foot down hanya saat motor hampir berhenti dan throttle benar-benar nol;
     // saat coasting atau gas diberikan, kedua kaki kembali ke footpeg.
-    const turnClear = 1 - clamp(Math.max(Math.abs(leanN), Math.abs(visualSteer)) / 0.12, 0, 1);
+    const turnAmount = clamp(Math.max(Math.abs(leanN), Math.abs(visualSteer)) / 0.12, 0, 1);
+    const turnClear = 1 - turnAmount;
     const idle = (1 - clamp((s.speed || 0) / 4, 0, 1))
       * (1 - clamp(s.throttle || 0, 0, 1)) * straight * turnClear
       * (1 - clamp(Math.abs(s.wheelie || 0) / 0.2, 0, 1));
@@ -831,8 +881,14 @@ export class BikeModel {
     riderAnchor.y -= 0.06 * footDown;
     // Hang-off: pinggul dan torso bergeser ke sisi dalam, sedangkan grip dan
     // footpeg tetap menjadi target IK sehingga tangan dan kaki tidak terlepas.
-    pose.lateral = dt > 0 ? damp(pose.lateral, -hang * 0.28, 1.5, dt) : -hang * 0.28;
+    pose.lateral = dt > 0 ? damp(pose.lateral, -hang * 0.34, 1.5, dt) : -hang * 0.34;
     riderAnchor.x += pose.lateral;
+    const anchorWorld = riderAnchor.clone().applyMatrix4(this.chassis.matrixWorld);
+    const minAnchorY = 0.1 + turnAmount * 0.12;
+    if (anchorWorld.y < minAnchorY) {
+      anchorWorld.y = minAnchorY;
+      riderAnchor.copy(anchorWorld.applyMatrix4(chassisInverse));
+    }
     const targets = this.riderTargets;
     targets.arms.length = 0;
     targets.legs.length = 0;
@@ -858,7 +914,7 @@ export class BikeModel {
     torso.rotation.order = 'YXZ';
     // Neutral lebih tegak dan throttle menambah tuck secara proporsional.
     // Induk lean sudah memutar motor+rider, jadi torso hanya menambah pitch.
-    torso.rotation.set(0.85 + tuck * 0.44 - brake * 0.3 + ah * 0.06 - w * 0.28, 0, 0);
+    torso.rotation.set(0.85 + tuck * 0.44 - brake * 0.3 + ah * 0.28 - w * 0.28, 0, 0);
     torso.updateMatrix();
     targets.torsoPosition.copy(torso.position);
     targets.torsoQuaternion.copy(torso.quaternion);
@@ -887,8 +943,9 @@ export class BikeModel {
       const max = (this.U + this.F) * 0.985;
       if (reach > max) sh.lerp(wrist, 1 - max / reach);
       const armPole = V(side * 1, -0.55 - inner * 0.4, -0.25);
-      const el = this.solve(sh, wrist, this.U, this.F, armPole, V(0, 0, 0));
-      targets.arms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armPole };
+      const armSolution = this.solveChainWithClearance(sh, wrist, this.U, this.F, armPole, 0.2);
+      const el = armSolution.knee;
+      targets.arms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armSolution.pole };
       this.aim(this.upper[i], sh, el);
       this.aim(this.fore[i], el, wrist);
       this.hands[i].position.copy(hand);
@@ -910,24 +967,36 @@ export class BikeModel {
           .applyMatrix4(chassisInverse);
         ankle.lerp(groundAnkle, footDown);
       }
+      if (turnAmount > 0) {
+        // Kompensasi clearance hanya saat footpeg sisi dalam terlalu rendah.
+        // Target normal tetap tepat pada socket Ducati.
+        const ankleWorld = ankle.clone().applyMatrix4(this.chassis.matrixWorld);
+        const minAnkleY = 0.06 + turnAmount * 0.08;
+        if (ankleWorld.y < minAnkleY) {
+          ankleWorld.y = minAnkleY;
+          ankle.copy(ankleWorld.applyMatrix4(chassisInverse));
+        }
+      }
       const legPole = V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1);
-      const kn = this.solve(hp, ankle, this.T, this.S, legPole, V(0, 0, 0));
+      const legSolution = this.solveChainWithClearance(hp, ankle, this.T, this.S, legPole, 0.18);
+      const kn = legSolution.knee;
       this.aim(this.thigh[i], hp, kn);
       this.aim(this.shin[i], kn, ankle);
       this.knee[i].position.copy(kn);
       this.boots[i].position.set(ankle.x, ankle.y - 0.03, ankle.z + 0.035);
       this.boots[i].rotation.set(0.22, side * (0.12 + inner * 0.35), 0);
       const bootQuaternion = this.boots[i].quaternion.clone();
-      if (i === 1 && footDown > 0) {
-        // Saat napak, sol tetap datar terhadap tanah meski suspensi mengubah
-        // pitch chassis. Koreksi ini berakhir saat kaki kembali ke footpeg.
+      // Sol tetap rata dengan tanah saat napak atau saat boot sisi dalam
+      // mendekati trek. Ankle tetap mengikuti target footpeg/IK yang sama.
+      const groundBlend = Math.max(i === 1 ? footDown : 0, inner * turnAmount);
+      if (groundBlend > 0) {
         const frameQ = this.chassis.getWorldQuaternion(new THREE.Quaternion());
         const rootQ = this.root.getWorldQuaternion(new THREE.Quaternion());
         const groundQ = frameQ.invert().multiply(rootQ).multiply(bootQuaternion);
-        bootQuaternion.slerp(groundQ, footDown);
+        bootQuaternion.slerp(groundQ, groundBlend);
         this.boots[i].quaternion.copy(bootQuaternion);
       }
-      targets.legs[i] = { hip: hp.clone(), ankle: ankle.clone(), pole: legPole, bootQuaternion };
+      targets.legs[i] = { hip: hp.clone(), ankle: ankle.clone(), pole: legSolution.pole, bootQuaternion };
     }
     const assetPose = this.assetRider?.pose({
       torsoPosition: targets.torsoPosition,
