@@ -785,7 +785,11 @@ export class BikeModel {
       };
     }
     const hasRiderSocket = Boolean(sockets?.rider);
-    const riderAnchor = hasRiderSocket ? sockets.rider : V(0, 0.965, -0.44);
+    // Mundurkan anchor sedikit agar bahu tidak terlalu ke depan; grip tetap
+    // menjadi target tangan sehingga tangan tidak ikut tertarik ke depan.
+    const riderAnchor = hasRiderSocket
+      ? sockets.rider.clone().add(V(0, 0, -0.04))
+      : V(0, 0.965, -0.44);
 
     const discGlow = s.disc * s.disc * 2.6;
     this.M.disc.emissiveIntensity = discGlow;
@@ -853,7 +857,7 @@ export class BikeModel {
       // kaki
       // Pinggul mengikuti socket rider; kaki mengikuti footpeg Ducati.
       const hp = hasRiderSocket
-        ? V(side * 0.1, 0, 0).add(sockets.rider)
+        ? V(side * 0.1, 0, 0).add(riderAnchor)
         : V(0, 0, 0).copy(this.hip[i]).applyMatrix4(torso.matrix);
       const footSocket = i === 0 ? sockets?.leftFoot : sockets?.rightFoot;
       const ankle = footSocket
@@ -871,7 +875,7 @@ export class BikeModel {
     const assetPose = this.assetRider?.pose({
       torsoPosition: targets.torsoPosition,
       torsoQuaternion: targets.torsoQuaternion,
-      hipPosition: sockets?.rider ?? null,
+      hipPosition: hasRiderSocket ? riderAnchor : null,
       arms: targets.arms,
       legs: targets.legs,
       lengths: targets.lengths,
