@@ -236,6 +236,7 @@ export class Game {
     v.steer = p.steer;
     v.throttle = p.throttle;
     v.brake = p.brakeF;
+    v.rearBrake = p.brakeR;
     v.disc = p.discHeat;
 
     if (this.phase !== 'paused') {
