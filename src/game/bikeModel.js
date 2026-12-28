@@ -274,7 +274,7 @@ export class BikeModel {
         o.frustumCulled = false;
       }
     });
-    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0 };
+    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0, lean: 0, steer: 0, inner: [0, 0] };
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0 });
     this.loadDucati();
@@ -748,9 +748,20 @@ export class BikeModel {
     this.swing.rotation.x = -Math.asin(clamp(drop / 0.58, -0.3, 0.3));
 
     // ---- rebah di atas profil bulat ban
+    // Visual lean/steer dihaluskan bersama agar motor, rider, dan stang tidak
+    // meloncat saat input berubah arah.
+    if (dt > 0) {
+      pose.lean = damp(pose.lean, s.lean, 8, dt);
+      pose.steer = damp(pose.steer, s.steer, 10, dt);
+    } else {
+      pose.lean = s.lean;
+      pose.steer = s.steer;
+    }
+    const visualLean = pose.lean;
+    const visualSteer = pose.steer;
     const crown = 0.085;
-    this.lean.rotation.z = s.lean;
-    this.lean.position.set(-s.lean * crown * 0.5, crown, 0);
+    this.lean.rotation.z = visualLean;
+    this.lean.position.set(-visualLean * crown * 0.5, crown, 0);
     this.body.position.y = -crown;
     const w = s.wheelie;
     this.body.rotation.x = -w;
@@ -759,7 +770,7 @@ export class BikeModel {
     this.body.position.z = pz - pz * Math.cos(w);
 
     const slow = 1 - clamp(s.speed / 14, 0, 1);
-    const st = -s.steer * (0.05 + 0.24 * slow);
+    const st = -visualSteer * (0.05 + 0.24 * slow);
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
     this.ducati?.pose(s.wheelF, s.wheelR, st);
@@ -796,19 +807,20 @@ export class BikeModel {
     if (this.ducati?.brakeMaterial) this.ducati.brakeMaterial.emissiveIntensity = discGlow;
 
     // ---- pose pembalap
-    const leanN = clamp(s.lean / 0.95, -1, 1);
+    const leanN = clamp(visualLean / 0.95, -1, 1);
     const straight = 1 - Math.abs(leanN);
     const tuckT = s.throttle * clamp((s.speed - 14) / 26, 0, 1) * straight ** 1.5;
     // Foot down hanya saat motor hampir berhenti dan throttle benar-benar nol;
     // saat coasting atau gas diberikan, kedua kaki kembali ke footpeg.
+    const turnClear = 1 - clamp(Math.max(Math.abs(leanN), Math.abs(visualSteer)) / 0.12, 0, 1);
     const idle = (1 - clamp((s.speed || 0) / 4, 0, 1))
-      * (1 - clamp(s.throttle || 0, 0, 1)) * straight
+      * (1 - clamp(s.throttle || 0, 0, 1)) * straight * turnClear
       * (1 - clamp(Math.abs(s.wheelie || 0) / 0.2, 0, 1));
     if (dt > 0) {
       pose.hang = damp(pose.hang, leanN, 7, dt);
       pose.tuck = damp(pose.tuck, tuckT, 4.5, dt);
       pose.brake = damp(pose.brake, s.brake * clamp(s.speed / 20, 0, 1), 6, dt);
-      pose.look = damp(pose.look, leanN * 0.8 + s.steer * 0.25, 6, dt);
+      pose.look = damp(pose.look, leanN * 0.8 + visualSteer * 0.25, 6, dt);
       pose.footDown = damp(pose.footDown, idle, 5, dt);
     } else {
       pose.footDown = idle;
@@ -820,8 +832,18 @@ export class BikeModel {
     const targets = this.riderTargets;
     targets.arms.length = 0;
     targets.legs.length = 0;
-    const ah = Math.abs(hang);
-    const sgn = Math.sign(hang) || 1;
+    // Ease-in pada magnitude lean menghilangkan cusp saat hang melewati nol.
+    // Pada lean penuh nilai tetap 1 sehingga pose tikungan tidak berubah.
+    const ahq = clamp(Math.abs(hang), 0, 1);
+    const ah = ahq * ahq * (2 - ahq);
+    const innerTargets = [0, 1].map((i) => {
+      const side = i === 0 ? 1 : -1;
+      const q = clamp(Math.max(0, -side * hang), 0, 1);
+      return q * q * (2 - q);
+    });
+    for (let i = 0; i < 2; i++) {
+      pose.inner[i] = dt > 0 ? damp(pose.inner[i], innerTargets[i], 2, dt) : innerTargets[i];
+    }
 
     const torso = this.torso;
     torso.position.set(
@@ -846,7 +868,9 @@ export class BikeModel {
     const sb = Math.sin(st);
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? 1 : -1; // +x kiri, -x kanan
-      const inner = -side * sgn > 0 ? ah : 0; // sisi dalam tikungan
+      // Target ease-in dan damping membuat pole sisi dalam bergerak tanpa
+      // sign/abs yang meloncat saat arah tikungan berbalik.
+      const inner = pose.inner[i];
       // tangan
       const g = this.grip[i];
       const handSocket = i === 0 ? sockets?.leftGrip : sockets?.rightGrip;
