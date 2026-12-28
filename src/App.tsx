@@ -56,12 +56,14 @@ function Panel({ children }: { children: ReactNode }) {
 function ReplayPanel({ game, onExit }: { game: Game; onExit: () => void }) {
   const [time, setTime] = useState(game.replayPlayer.time);
   const [playing, setPlaying] = useState(game.replayPlayer.playing);
+  const [camera, setCamera] = useState(game.tvCameraLabel);
   const duration = game.replayPlayer.duration;
 
   useEffect(() => {
     const update = () => {
       setTime(game.replayPlayer.time);
       setPlaying(game.replayPlayer.playing);
+      setCamera(game.tvCameraLabel);
     };
     update();
     const id = window.setInterval(update, 100);
@@ -70,10 +72,15 @@ function ReplayPanel({ game, onExit }: { game: Game; onExit: () => void }) {
 
   return (
     <Panel>
-      <h2 className="wide text-4xl font-extrabold tracking-tight">Replay lap</h2>
+      <h2 className="wide text-4xl font-extrabold tracking-tight">TV Replay</h2>
       <p className="mt-3 text-sm leading-relaxed text-paper/80">
-        Memutar lap terakhir yang sah. Physics dan waktu sesi balapan tetap dijeda.
+        Siaran lap terakhir yang sah dari kamera di sisi lintasan. Physics dan waktu sesi balapan tetap dijeda.
       </p>
+      <div className="mt-4 flex items-center gap-2 text-[11px] font-bold tracking-[0.18em] text-[#ff6a48]">
+        <span className="rounded bg-hot px-2 py-1 text-ink">TV</span>
+        <span>{camera}</span>
+        <span className="text-mute">· MULTI-CAM</span>
+      </div>
       <div className="wide tnum mt-6 flex items-baseline gap-2 text-2xl font-extrabold">
         <span>{formatTime(time)}</span>
         <span className="text-sm text-mute">/ {formatTime(duration)}</span>
@@ -604,7 +611,7 @@ export default function App() {
           <h2 className="wide text-4xl font-extrabold tracking-tight">Jeda</h2>
           <div className="mt-6 space-y-2">
             <Button primary onClick={() => game.resume()}>Lanjutkan</Button>
-            <Button onClick={() => game.startReplay()} disabled={!replayAvailable}>Replay lap terakhir</Button>
+            <Button onClick={() => game.startReplay()} disabled={!replayAvailable}>Replay lap terakhir (TV cam)</Button>
             {!replayAvailable && <p className="text-[13px] leading-relaxed text-mute">Selesaikan minimal 1 lap sah untuk membuka replay.</p>}
             <Button onClick={() => game.startPhotoMode()}>Mode foto</Button>
             <Button onClick={reset}>Reset sesi</Button>

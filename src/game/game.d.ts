@@ -32,6 +32,7 @@ export class Game {
   replayPlayer: ReplayPlayer;
   replayAvailable: boolean;
   readonly canReplay: boolean;
+  readonly tvCameraLabel: string;
   start(): void;
   pause(): void;
   resume(): void;
