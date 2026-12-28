@@ -894,6 +894,8 @@ export class BikeModel {
       pose.handSpread = handSpreadTarget;
     }
     const { hang, tuck, brake, look, footDown, handSpread } = pose;
+    // Idle dan rem memakai pose torso yang sama agar siku tidak terlalu bengkok.
+    const armPose = Math.max(brake, footDown);
     // Foot-down adalah pose khusus; koreksi lutut lurusan tidak boleh mengubahnya.
     const legStraightPose = straightPose * (1 - footDown);
     // Pergeseran tangan hanya mengubah target genggaman, bukan target kaki.
@@ -929,13 +931,13 @@ export class BikeModel {
     const torso = this.torso;
     torso.position.set(
       riderAnchor.x,
-      riderAnchor.y + brake * 0.03 - ah * 0.035 - (hasRiderSocket ? 0 : tuck * 0.012),
-      riderAnchor.z + brake * 0.07 - (hasRiderSocket ? 0 : tuck * 0.05),
+      riderAnchor.y + armPose * 0.03 - ah * 0.035 - (hasRiderSocket ? 0 : tuck * 0.012),
+      riderAnchor.z + armPose * 0.07 - (hasRiderSocket ? 0 : tuck * 0.05),
     );
     torso.rotation.order = 'YXZ';
     // Neutral lebih tegak dan throttle menambah tuck secara proporsional.
     // Induk lean sudah memutar motor+rider, jadi torso hanya menambah pitch.
-    torso.rotation.set(0.85 + tuck * 0.44 - brake * 0.3 + ah * 0.28 - w * 0.28, 0, 0);
+    torso.rotation.set(0.85 + tuck * 0.44 - armPose * 0.3 + ah * 0.28 - w * 0.28, 0, 0);
     torso.updateMatrix();
     targets.torsoPosition.copy(torso.position);
     targets.torsoQuaternion.copy(torso.quaternion);
@@ -960,7 +962,7 @@ export class BikeModel {
         : V(g.x * cb + g.z * sb, g.y + 0.012, 0.47 - g.x * sb + g.z * cb);
       // Ikuti arah bagian luar gagang (sedikit keluar, turun, dan mundur)
       // agar tangan mendekati ujung stang tanpa mengubah orientasi pergelangan.
-      hand.add(V(side * 0.055 * handSpread, -0.022 * handSpread, -0.022 * handSpread));
+      hand.add(V(side * 0.09 * handSpread, -0.022 * handSpread, -0.022 * handSpread));
       const sh = V(0, 0, 0).copy(this.shoulder[i]).applyMatrix4(torso.matrix);
       const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05);
       const reach = TMP.subVectors(wrist, sh).length();
