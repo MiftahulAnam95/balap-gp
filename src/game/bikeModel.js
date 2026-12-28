@@ -285,7 +285,7 @@ export class BikeModel {
         o.frustumCulled = false;
       }
     });
-    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0, lean: 0, leanRate: 0, steer: 0, steerRate: 0, inner: [0, 0], lateral: 0 };
+    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0, handSpread: 0, lean: 0, leanRate: 0, steer: 0, steerRate: 0, inner: [0, 0], lateral: 0 };
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0 });
     this.loadDucati();
@@ -877,21 +877,26 @@ export class BikeModel {
     const idle = (1 - clamp((s.speed || 0) / 4, 0, 1))
       * (1 - clamp(s.throttle || 0, 0, 1)) * straight * turnClear
       * (1 - clamp(Math.abs(s.wheelie || 0) / 0.2, 0, 1));
+    const throttleInput = clamp(s.throttle || 0, 0, 1);
+    const brakeInput = clamp(Math.max(s.brake || 0, s.rearBrake || 0), 0, 1);
+    // Idle/start dan rem membuka tangan; gas dan tikungan menutupnya.
+    // Gas diprioritaskan bila gas dan rem ditekan bersamaan.
+    const handSpreadTarget = clamp((idle + brakeInput * (1 - throttleInput)) * turnClear, 0, 1);
     if (dt > 0) {
       pose.hang = damp(pose.hang, leanN, 7, dt);
       pose.tuck = damp(pose.tuck, tuckT, 4.5, dt);
       pose.brake = damp(pose.brake, s.brake * clamp(s.speed / 20, 0, 1), 6, dt);
       pose.look = damp(pose.look, leanN * 0.8 + visualSteer * 0.25, 6, dt);
       pose.footDown = damp(pose.footDown, idle, 5, dt);
+      pose.handSpread = damp(pose.handSpread ?? 0, handSpreadTarget, 7, dt);
     } else {
       pose.footDown = idle;
+      pose.handSpread = handSpreadTarget;
     }
-    const { hang, tuck, brake, look, footDown } = pose;
+    const { hang, tuck, brake, look, footDown, handSpread } = pose;
     // Foot-down adalah pose khusus; koreksi lutut lurusan tidak boleh mengubahnya.
     const legStraightPose = straightPose * (1 - footDown);
-    // Lebar tangan mengikuti ujung gagang saat lurusan/idle, tetapi kembali ke
-    // socket asli pada tikungan. Pergeseran ini tidak menyentuh target kaki.
-    const handSpread = straightPose * turnClear;
+    // Pergeseran tangan hanya mengubah target genggaman, bukan target kaki.
     // Sedikit menunduk saat foot-down memberi jangkauan untuk kaki kanan;
     // target kaki tetap mengikuti socket/ground pose yang sudah divalidasi.
     riderAnchor.y -= 0.06 * footDown;
@@ -961,7 +966,8 @@ export class BikeModel {
       const reach = TMP.subVectors(wrist, sh).length();
       const max = (this.U + this.F) * 0.985;
       if (reach > max) sh.lerp(wrist, 1 - max / reach);
-      const armPole = V(side * (1 - straightPose), -0.55 - inner * 0.4, -0.25);
+      // Pole keluar hanya pada transisi lurusan; saat tikungan siku tetap rapat.
+      const armPole = V(side * (1 - straightPose) * turnClear, -0.55 - inner * 0.4, -0.25);
       const armSolution = this.solveChainWithClearance(sh, wrist, this.U, this.F, armPole, 0.2);
       const el = armSolution.knee;
       targets.arms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armSolution.pole };
