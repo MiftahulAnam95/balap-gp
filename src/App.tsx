@@ -70,6 +70,46 @@ function Controls() {
 
 type TouchControl = "throttle" | "brake" | "left" | "right";
 
+function ThrottleIcon() {
+  return (
+    <svg
+      className="touch-control-icon size-5 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 17a8 8 0 1 1 16 0" />
+      <path d="m12 15 4-5" />
+      <circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none" />
+      <path d="M5 20h14" />
+    </svg>
+  );
+}
+
+function BrakeIcon() {
+  return (
+    <svg
+      className="touch-control-icon size-5 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="10" cy="12" r="6" />
+      <circle cx="10" cy="12" r="2" />
+      <path d="M10 6v2M10 16v2M4 12h2M14 12h2" />
+      <path d="M15 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3" />
+    </svg>
+  );
+}
+
 function TouchButton({ children, label, onHold, wide = false }: { children: ReactNode; label: string; onHold: (active: boolean) => void; wide?: boolean }) {
   const [pressed, setPressed] = useState(false);
   const press = () => {
@@ -114,7 +154,7 @@ function TouchButton({ children, label, onHold, wide = false }: { children: Reac
       }}
       onBlur={release}
       onContextMenu={(e) => e.preventDefault()}
-      className={`flex touch-none select-none items-center justify-center rounded-full border border-paper/40 bg-ink/80 font-bold shadow-lg transition-colors focus-visible:outline-2 focus-visible:outline-paper ${wide ? "h-11 min-w-14 px-3 text-[11px]" : "size-11 text-lg"} ${pressed ? "bg-hot text-ink" : "text-paper"}`}
+      className={`touch-button flex touch-none select-none items-center justify-center rounded-full border border-paper/40 bg-ink/80 font-bold shadow-lg transition-colors focus-visible:outline-2 focus-visible:outline-paper ${wide ? "touch-button-wide h-11 min-w-14 px-3 text-[11px]" : "size-11 text-lg"} ${pressed ? "bg-hot text-ink" : "text-paper"}`}
     >
       {children}
     </button>
@@ -132,9 +172,15 @@ function MobileControls({ game }: { game: Game }) {
           <TouchButton label="Belok kanan" onHold={(active) => hold("right", active)}>▶</TouchButton>
         </div>
       </div>
-      <div role="group" aria-label="Gas dan rem" className="pointer-events-auto flex gap-2">
-        <TouchButton wide label="Gas" onHold={(active) => hold("throttle", active)}>Gas</TouchButton>
-        <TouchButton wide label="Rem" onHold={(active) => hold("brake", active)}>Rem</TouchButton>
+      <div role="group" aria-label="Gas dan rem" className="touch-pedals pointer-events-auto flex gap-2">
+        <TouchButton wide label="Gas" onHold={(active) => hold("throttle", active)}>
+          <ThrottleIcon />
+          <span className="touch-control-label">Gas</span>
+        </TouchButton>
+        <TouchButton wide label="Rem" onHold={(active) => hold("brake", active)}>
+          <BrakeIcon />
+          <span className="touch-control-label">Rem</span>
+        </TouchButton>
       </div>
     </div>
   );
