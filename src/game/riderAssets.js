@@ -234,7 +234,7 @@ export async function loadRiderAssets() {
   const frameQuaternion = new THREE.Quaternion();
   const rootScale = new THREE.Vector3();
 
-  const pose = ({ torsoPosition, torsoQuaternion, arms, legs, lengths, headPosition, headQuaternion }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headPosition, headQuaternion }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -264,9 +264,10 @@ export async function loadRiderAssets() {
       setLength(`calf_${suffix}`, `foot_${suffix}`, lengths?.calf);
     }
 
-    // Titik tengah pinggul procedural menjadi anchor; skeleton aset tidak
-    // hanya dipindahkan, tetapi seluruh badan mengikuti rotasi torso.
-    const hipCenter = torsoPosition.clone().add(new THREE.Vector3(0, -0.01, 0.02).applyQuaternion(torsoQuaternion));
+    // Socket rider menjadi anchor pinggul; seluruh badan mengikuti rotasi torso.
+    const hipCenter = hipPosition
+      ? hipPosition.clone()
+      : torsoPosition.clone().add(new THREE.Vector3(0, -0.01, 0.02).applyQuaternion(torsoQuaternion));
     root.quaternion.copy(torsoQuaternion);
     root.position.copy(hipCenter).sub(restHipCenter.clone().multiplyScalar(ASSET_SCALE).applyQuaternion(torsoQuaternion));
     root.updateWorldMatrix(true, true);
@@ -302,10 +303,10 @@ export async function loadRiderAssets() {
       if (arm.shoulder) {
         const desiredShoulder = toWorld(arm.shoulder);
         const clavicle = suit.scene.getObjectByName(`clavicle_${suffix}`);
+        // Rotasi clavicle memindahkan bahu tanpa memisahkan upperarm dari
+        // rantai skeleton. Memindahkan upperarm secara paksa akan meregangkan
+        // mesh suit di sekitar bahu.
         aimBone(clavicle, upper, desiredShoulder, temporary);
-        const localShoulder = desiredShoulder.applyMatrix4(upper.parent.matrixWorld.clone().invert());
-        upper.position.copy(localShoulder);
-        upper.updateMatrixWorld(true);
         shoulder = upper.getWorldPosition(new THREE.Vector3());
       }
       const elbow = solve(shoulder, wrist, upperLength, lowerLength, directionToWorld(arm.pole), new THREE.Vector3());
@@ -324,12 +325,8 @@ export async function loadRiderAssets() {
         }
       }
 
-      if (leg.hip) {
-        thigh.parent.updateWorldMatrix(true, false);
-        const desiredHip = toWorld(leg.hip);
-        thigh.position.copy(desiredHip.applyMatrix4(thigh.parent.matrixWorld.clone().invert()));
-        thigh.updateMatrixWorld(true);
-      }
+      // Pinggul mengikuti pelvis apa adanya. Memindahkan thigh secara paksa
+      // akan memisahkan paha dari panggul dan membuat lipatan kaki tidak wajar.
       const hip = thigh.getWorldPosition(new THREE.Vector3());
       const ankle = toWorld(leg.ankle);
       const thighLength = lengths?.thigh ? lengths.thigh * targetLengthScale : suitRest.rest.get(thigh).length * lengthScale;
