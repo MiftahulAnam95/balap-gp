@@ -74,42 +74,64 @@ body,
 
 @media (pointer: coarse) and (hover: none) and (orientation: landscape) {
   .mobile-controls {
-    bottom: 9rem;
+    bottom: 1rem;
   }
 
-  /* Target sentuh 56 px nyaman untuk jari pada layar landscape. */
+  /* 84 px = 1,5 × target sentuh 56 px sebelumnya. */
   .mobile-controls .touch-button {
-    width: 3.5rem;
-    height: 3.5rem;
-    min-width: 3.5rem;
+    width: 5.25rem;
+    height: 5.25rem;
+    min-width: 5.25rem;
     padding: 0;
     flex-shrink: 0;
   }
 
   .mobile-controls .touch-button:not(.touch-button-wide) {
-    font-size: 1.5rem;
+    font-size: 2.25rem;
   }
 
   .mobile-controls .touch-button-wide {
     flex-direction: column;
-    gap: 0.125rem;
-    font-size: 0.625rem;
+    gap: 0.1875rem;
+    font-size: 0.9375rem;
   }
 
   .mobile-controls .touch-control-icon {
     display: block;
-    width: 1.5rem;
-    height: 1.5rem;
+    width: 2.25rem;
+    height: 2.25rem;
   }
 
   .mobile-controls .touch-control-label {
-    font-size: 0.625rem;
+    font-size: 0.9375rem;
     line-height: 1;
   }
 
   /* Gas–Rem pada DOM menjadi Rem–Gas secara visual di landscape. */
   .mobile-controls .touch-pedals {
     flex-direction: row-reverse;
+  }
+
+  /* Ruang bawah untuk tombol 84 px tanpa menutupi informasi balapan. */
+  .hud-minimap {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .hud-telemetry {
+    bottom: 10.25em;
+  }
+}
+
+/* Landscape sangat pendek: telemetry masuk di atas tengah, bukan menumpuk timer. */
+@media (pointer: coarse) and (hover: none) and (orientation: landscape) and (max-height: 340px) {
+  .hud-telemetry {
+    top: 1em;
+    right: auto;
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%) scale(0.75);
+    transform-origin: top center;
   }
 }
 
