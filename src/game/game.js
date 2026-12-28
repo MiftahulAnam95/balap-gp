@@ -58,6 +58,16 @@ export class Game {
 
     this.bike = new BikeModel();
     this.scene.add(this.bike.root);
+    // Shadow dinamik motor cukup mahal pada replay. Blob shadow menjaga
+    // motor tetap menyatu dengan lintasan tanpa menambah beban shadow map.
+    const replayShadow = (this.replayShadow = new THREE.Mesh(
+      new THREE.CircleGeometry(1.15, 24),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.24, depthWrite: false }),
+    ));
+    replayShadow.rotation.x = -Math.PI / 2;
+    replayShadow.position.y = 0.035;
+    replayShadow.visible = false;
+    this.scene.add(replayShadow);
     this.physics = new BikePhysics(this.track);
     this.timer = new LapTimer(this.track.length);
     this.replay = new ReplayRecorder(this.track.length);
@@ -130,8 +140,43 @@ export class Game {
   // ---------------------------------------------------------------- Alur permainan
   setPhase(p) {
     if (this.phase === p) return;
+    const previous = this.phase;
+    if (previous === 'replay' && p !== 'replay') this.restoreReplayQuality();
     this.phase = p;
+    if (previous !== 'replay' && p === 'replay') this.applyReplayQuality();
     this.cb.onPhase(p);
+  }
+
+  /** Profil render khusus replay; gameplay tetap memakai kualitas semula. */
+  applyReplayQuality() {
+    if (this.replayQuality) return;
+    const quality = {
+      shadowAutoUpdate: this.renderer.shadowMap.autoUpdate,
+      postScale: this.post.scale,
+      bikeShadow: [],
+    };
+    this.replayQuality = quality;
+    // Shadow lingkungan tetap diperbarui agar tidak stale saat TV camera
+    // bergerak; hanya shadow motor diganti blob shadow agar tidak ghost.
+    this.bike.root.traverse((object) => {
+      if (!object.isMesh) return;
+      quality.bikeShadow.push([object, object.castShadow]);
+      object.castShadow = false;
+    });
+    this.replayShadow.visible = true;
+    this.replayShadow.position.set(this.view.x, 0.035, this.view.z);
+    this.post.setScale(Math.min(quality.postScale, 0.65));
+  }
+
+  restoreReplayQuality() {
+    const quality = this.replayQuality;
+    if (!quality) return;
+    for (const [object, castShadow] of quality.bikeShadow) object.castShadow = castShadow;
+    this.renderer.shadowMap.autoUpdate = quality.shadowAutoUpdate;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.post.setScale(quality.postScale);
+    this.replayShadow.visible = false;
+    this.replayQuality = null;
   }
 
   notifyReplay() {
@@ -234,7 +279,9 @@ export class Game {
     this.capturePausedState();
     if (!this.replayPlayer.load(this.replay.lastLap)) return false;
     this.input.clear();
-    this.audio.suspend();
+    // Replay dibuka dari klik pengguna, sehingga konteks WebAudio boleh
+    // dilanjutkan dan mesin serta angin mengikuti state rekaman.
+    this.audio.resume();
     // Timeline lap tetap terpisah dari physics; presentasinya siaran TV,
     // bukan chase cam gameplay.
     this.rig.startTv(this.track);
@@ -250,6 +297,7 @@ export class Game {
     if (this.phase !== 'replay') return;
     this.replayPlayer.playing = false;
     this.restorePausedState();
+    this.audio.suspend();
     this.post.valid = false;
     this.setPhase('paused');
   }
@@ -257,17 +305,22 @@ export class Game {
   toggleReplay() {
     if (this.phase !== 'replay') return;
     this.replayPlayer.toggle();
+    if (this.replayPlayer.playing) this.audio.resume();
+    else this.audio.suspend();
   }
 
   restartReplay() {
     if (this.phase !== 'replay') return;
     this.replayPlayer.restart();
+    this.audio.resume();
     this.rig.resetTv();
   }
 
   seekReplay(time) {
     if (this.phase !== 'replay') return;
     this.replayPlayer.seek(time);
+    if (this.replayPlayer.playing) this.audio.resume();
+    else this.audio.suspend();
     this.rig.resetTv();
   }
 
@@ -449,6 +502,7 @@ export class Game {
     if (!frame) return;
     Object.assign(this.view, frame);
     const v = this.view;
+    this.replayShadow.position.set(v.x, 0.035, v.z);
     v.speed = v.v;
     v.steer = frame.steer;
     v.throttle = frame.throttle;
@@ -501,6 +555,10 @@ export class Game {
       this.updateSun(v, running || replaying ? 16 : 0);
     }
     if (running) this.audio.update(p);
+    else if (replaying) {
+      this.audio.update(v, true);
+      if (!this.replayPlayer.playing) this.audio.suspend();
+    }
     const blur = running ? clamp((v.v - 12) / 45, 0, 1) : 0;
     if (this.wasRunning !== running) this.post.valid = false;
     this.wasRunning = running;
@@ -537,6 +595,7 @@ export class Game {
 
   dispose() {
     cancelAnimationFrame(this.raf);
+    this.restoreReplayQuality();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('beforeunload', this.onUnload);

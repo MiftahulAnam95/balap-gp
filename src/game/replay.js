@@ -12,10 +12,11 @@ const MAX_FRAMES_PER_LAP = 12000; // ±400 detik pada 30 Hz
 // detail interpolasi game.
 const FIELDS = [
   'x', 'z', 'course', 'slip', 'v', 'lean', 'suspF', 'suspR', 'wheelie',
-  'wheelF', 'wheelR', 'accel', 'yawRate', 'steer', 'throttle', 'brakeF',
-  'brakeR', 'discHeat', 'rpm', 'gear', 'speed', 'brake', 'rearBrake', 'disc',
+  'wheelF', 'wheelR', 'accel', 'yawRate', 'wheelspin', 'latAccel', 'surface', 's',
+  'steer', 'throttle', 'brakeF', 'brakeR', 'discHeat', 'rpm', 'gear', 'speed', 'brake', 'rearBrake', 'disc',
 ];
 const ANGLE_FIELDS = new Set(['course', 'slip']);
+const DISCRETE_FIELDS = new Set(['surface']);
 
 function capture(p, t) {
   const frame = { t };
@@ -24,7 +25,8 @@ function capture(p, t) {
       : key === 'brake' ? p.brakeF
         : key === 'rearBrake' ? p.brakeR
           : key === 'disc' ? p.discHeat
-            : p[key];
+            : key === 's' ? p.loc?.s
+              : p[key];
     frame[key] = Number.isFinite(value) ? value : 0;
   }
   return frame;
@@ -58,9 +60,11 @@ export function sampleReplay(frames, time) {
   for (const key of FIELDS) {
     const av = Number.isFinite(a[key]) ? a[key] : 0;
     const bv = Number.isFinite(b[key]) ? b[key] : av;
-    out[key] = ANGLE_FIELDS.has(key)
-      ? lerpAngle(av, bv, f)
-      : av + (bv - av) * f;
+    out[key] = DISCRETE_FIELDS.has(key)
+      ? f < 0.5 ? av : bv
+      : ANGLE_FIELDS.has(key)
+        ? lerpAngle(av, bv, f)
+        : av + (bv - av) * f;
   }
   out.t = time;
   return out;
