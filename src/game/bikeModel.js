@@ -214,6 +214,9 @@ function discGeometry(rOut, rIn, x) {
 export class BikeModel {
   constructor() {
     this.root = new THREE.Group(); // posisi dunia + yaw
+    // Semua mesh di bawah root ini memakai alpha sebagai mask motion blur.
+    // PostFX memakai penanda ini untuk melindungi juga material transparan.
+    this.root.userData.motionMaskRoot = true;
     this.lean = new THREE.Group(); // rebah
     this.body = new THREE.Group(); // wheelie/stoppie
     this.chassis = new THREE.Group(); // massa berpegas
