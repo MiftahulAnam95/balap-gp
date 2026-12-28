@@ -889,8 +889,11 @@ export class BikeModel {
     const { hang, tuck, brake, look, footDown } = pose;
     // Foot-down adalah pose khusus; koreksi lutut lurusan tidak boleh mengubahnya.
     const legStraightPose = straightPose * (1 - footDown);
+    // Lebar tangan mengikuti ujung gagang saat lurusan/idle, tetapi kembali ke
+    // socket asli pada tikungan. Pergeseran ini tidak menyentuh target kaki.
+    const handSpread = straightPose * turnClear;
     // Sedikit menunduk saat foot-down memberi jangkauan untuk kaki kanan;
-    // stang tetap menjadi target tangan sehingga genggaman tidak berubah.
+    // target kaki tetap mengikuti socket/ground pose yang sudah divalidasi.
     riderAnchor.y -= 0.06 * footDown;
     // Hang-off: pinggul dan torso bergeser ke sisi dalam, sedangkan grip dan
     // footpeg tetap menjadi target IK sehingga tangan dan kaki tidak terlepas.
@@ -950,6 +953,9 @@ export class BikeModel {
       const hand = handSocket
         ? handSocket.clone()
         : V(g.x * cb + g.z * sb, g.y + 0.012, 0.47 - g.x * sb + g.z * cb);
+      // Ikuti arah bagian luar gagang (sedikit keluar, turun, dan mundur)
+      // agar tangan mendekati ujung stang tanpa mengubah orientasi pergelangan.
+      hand.add(V(side * 0.055 * handSpread, -0.022 * handSpread, -0.022 * handSpread));
       const sh = V(0, 0, 0).copy(this.shoulder[i]).applyMatrix4(torso.matrix);
       const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05);
       const reach = TMP.subVectors(wrist, sh).length();
