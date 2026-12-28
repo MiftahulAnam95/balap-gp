@@ -239,9 +239,11 @@ export class ReplayPlayer {
 
   update(dt) {
     if (!this.lap) return null;
-    if (this.playing) {
-      this.time = Math.min(this.lap.duration, this.time + Math.max(0, dt) * this.speed);
-      if (this.time >= this.lap.duration) this.playing = false;
+    if (this.playing && this.lap.duration > 0) {
+      const next = this.time + Math.max(0, dt) * this.speed;
+      // Replay siaran terus berulang sampai user menjeda atau keluar.
+      // Modulo juga menjaga timeline tetap benar setelah frame yang lama.
+      this.time = next % this.lap.duration;
     }
     return sampleReplay(this.lap.frames, this.time);
   }

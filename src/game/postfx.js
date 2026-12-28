@@ -72,12 +72,12 @@ export class PostFX {
     this.setSize(this.w, this.h);
   }
 
-  render(scene, camera, dt, blur) {
+  render(scene, camera, dt, blur, motionBlur = true) {
     const r = this.renderer;
     camera.updateMatrixWorld();
     this.cur.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const u = this.material.uniforms;
-    if (this.valid && blur > 0) {
+    if (motionBlur && this.valid && blur > 0) {
       u.reproject.value.multiplyMatrices(this.prev, this.inv.copy(this.cur).invert());
       // panjang blur mengikuti waktu rana tetap, bukan frame rate
       u.amount.value = (blur * 0.0105) / Math.max(dt, 0.004);
