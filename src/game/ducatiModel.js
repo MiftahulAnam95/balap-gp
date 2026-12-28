@@ -144,9 +144,17 @@ export async function loadDucatiAsset() {
     boneWithRest(gltf.scene, 'BONE_F_SUSP'),
   ].filter(Boolean);
   const rotation = new THREE.Quaternion();
+  const sockets = {
+    rider: gltf.scene.getObjectByName('SOCKET_RIDER'),
+    leftFoot: gltf.scene.getObjectByName('SOCKET_LEFT_FOOT'),
+    rightFoot: gltf.scene.getObjectByName('SOCKET_RIGHT_FOOT'),
+    leftGrip: gltf.scene.getObjectByName('BONE_L_GRIP'),
+    rightGrip: gltf.scene.getObjectByName('BONE_R_GRIP'),
+  };
 
   return {
     root,
+    sockets,
     brakeMaterial,
     /** Roda berputar sekitar sumbu lokal z; setir mengikuti sumbu fork lokal y. */
     pose(wheelF, wheelR, steer) {

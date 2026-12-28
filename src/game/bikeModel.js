@@ -249,6 +249,7 @@ export class BikeModel {
     this.buildChassis();
     this.buildRider();
     this.ducati = null;
+    this.ducatiSockets = null;
     this.assetRider = null;
     this.firstPerson = false;
     this.lastState = null;
@@ -294,6 +295,7 @@ export class BikeModel {
       this.screen.visible = false;
       this.body.add(asset.root);
       this.ducati = asset;
+      this.ducatiSockets = asset.sockets;
       this.ducati.pose(0, 0, 0);
     } catch (error) {
       // Tetap pakai motor procedural jika aset tidak bisa dimuat.
@@ -762,6 +764,29 @@ export class BikeModel {
     this.bars.rotation.y = st;
     this.ducati?.pose(s.wheelF, s.wheelR, st);
 
+    // Gunakan attachment point motor aset, bukan koordinat motor procedural.
+    // Ini menjaga pinggul, footpeg, dan grip tetap pada Ducati saat suspensi
+    // atau wheelie bergerak.
+    let sockets = null;
+    if (this.ducatiSockets) {
+      this.chassis.updateWorldMatrix(true, false);
+      this.ducati.root.updateWorldMatrix(true, true);
+      const chassisInverse = this.chassis.matrixWorld.clone().invert();
+      const readSocket = (key) => {
+        const object = this.ducatiSockets[key];
+        return object ? object.getWorldPosition(V(0, 0, 0)).applyMatrix4(chassisInverse) : null;
+      };
+      sockets = {
+        rider: readSocket('rider'),
+        leftFoot: readSocket('leftFoot'),
+        rightFoot: readSocket('rightFoot'),
+        leftGrip: readSocket('leftGrip'),
+        rightGrip: readSocket('rightGrip'),
+      };
+    }
+    const hasRiderSocket = Boolean(sockets?.rider);
+    const riderAnchor = hasRiderSocket ? sockets.rider : V(0, 0.965, -0.44);
+
     const discGlow = s.disc * s.disc * 2.6;
     this.M.disc.emissiveIntensity = discGlow;
     if (this.ducati?.brakeMaterial) this.ducati.brakeMaterial.emissiveIntensity = discGlow;
@@ -784,19 +809,23 @@ export class BikeModel {
     const sgn = Math.sign(hang) || 1;
 
     const torso = this.torso;
-    torso.position.set(-hang * 0.17, 0.965 + brake * 0.03 - ah * 0.035 - tuck * 0.012, -0.44 + brake * 0.07 - tuck * 0.05);
+    torso.position.set(
+      riderAnchor.x,
+      riderAnchor.y + brake * 0.03 - ah * 0.035 - (hasRiderSocket ? 0 : tuck * 0.012),
+      riderAnchor.z + brake * 0.07 - (hasRiderSocket ? 0 : tuck * 0.05),
+    );
     torso.rotation.order = 'YXZ';
-    // Lean rider mengikuti pitch: depan untuk stoppie, belakang untuk wheelie.
-    torso.rotation.set(1.12 + tuck * 0.17 - brake * 0.3 + ah * 0.06 - w * 0.28, -hang * 0.2, 0);
-    torso.rotateZ(hang * 0.16);
+    // Neutral lebih tegak dan throttle menambah tuck secara proporsional.
+    // Induk lean sudah memutar motor+rider, jadi torso hanya menambah pitch.
+    torso.rotation.set(0.85 + tuck * 0.44 - brake * 0.3 + ah * 0.06 - w * 0.28, 0, 0);
     torso.updateMatrix();
     targets.torsoPosition.copy(torso.position);
     targets.torsoQuaternion.copy(torso.quaternion);
 
     const n = V(0, 0, 0).copy(this.neck).applyMatrix4(torso.matrix);
-    this.head.position.copy(n).add(TMP2.set(-hang * 0.02, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
+    this.head.position.copy(n).add(TMP2.set(0, 0.055 + brake * 0.02 - tuck * 0.02, 0.055));
     this.head.rotation.order = 'YXZ';
-    this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.42, -hang * 0.32);
+    this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.42, 0);
 
     const cb = Math.cos(st);
     const sb = Math.sin(st);
@@ -805,7 +834,10 @@ export class BikeModel {
       const inner = -side * sgn > 0 ? ah : 0; // sisi dalam tikungan
       // tangan
       const g = this.grip[i];
-      const hand = V(g.x * cb + g.z * sb, g.y + 0.012, 0.47 - g.x * sb + g.z * cb);
+      const handSocket = i === 0 ? sockets?.leftGrip : sockets?.rightGrip;
+      const hand = handSocket
+        ? handSocket.clone()
+        : V(g.x * cb + g.z * sb, g.y + 0.012, 0.47 - g.x * sb + g.z * cb);
       const sh = V(0, 0, 0).copy(this.shoulder[i]).applyMatrix4(torso.matrix);
       const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05);
       const reach = TMP.subVectors(wrist, sh).length();
@@ -819,8 +851,14 @@ export class BikeModel {
       this.hands[i].position.copy(hand);
       this.hands[i].rotation.set(0.25, -side * 0.32 + st, side * 0.05);
       // kaki
-      const hp = V(0, 0, 0).copy(this.hip[i]).applyMatrix4(torso.matrix);
-      const ankle = V(side * (0.222 + inner * 0.02), 0.475, -0.435);
+      // Pinggul mengikuti socket rider; kaki mengikuti footpeg Ducati.
+      const hp = hasRiderSocket
+        ? V(side * 0.1, 0, 0).add(sockets.rider)
+        : V(0, 0, 0).copy(this.hip[i]).applyMatrix4(torso.matrix);
+      const footSocket = i === 0 ? sockets?.leftFoot : sockets?.rightFoot;
+      const ankle = footSocket
+        ? footSocket.clone()
+        : V(side * (0.222 + inner * 0.02), 0.475, -0.435);
       const legPole = V(side * (0.36 + inner * 1.75), 0.12 - inner * 0.2, 1);
       const kn = this.solve(hp, ankle, this.T, this.S, legPole, V(0, 0, 0));
       this.aim(this.thigh[i], hp, kn);
@@ -833,6 +871,7 @@ export class BikeModel {
     const assetPose = this.assetRider?.pose({
       torsoPosition: targets.torsoPosition,
       torsoQuaternion: targets.torsoQuaternion,
+      hipPosition: sockets?.rider ?? null,
       arms: targets.arms,
       legs: targets.legs,
       lengths: targets.lengths,
