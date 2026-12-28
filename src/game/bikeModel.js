@@ -796,10 +796,19 @@ export class BikeModel {
 
     // ---- rebah di atas profil bulat ban
     // Visual lean/steer dihaluskan bersama agar motor, rider, dan stang tidak
-    // meloncat saat input berubah arah.
+    // meloncat saat input berubah arah. Pegas dibuat responsif, tetapi limiter
+    // kecepatan mencegah lonjakan saat reversal dan target tidak dilampaui.
     if (dt > 0) {
-      [pose.lean, pose.leanRate] = spring(pose.lean, pose.leanRate, s.lean, 3, dt);
-      [pose.steer, pose.steerRate] = spring(pose.steer, pose.steerRate, s.steer, 4, dt);
+      const previousLean = pose.lean;
+      const previousSteer = pose.steer;
+      [pose.lean, pose.leanRate] = spring(pose.lean, pose.leanRate, s.lean, 12, dt);
+      [pose.steer, pose.steerRate] = spring(pose.steer, pose.steerRate, s.steer, 14, dt);
+      const leanStep = clamp(pose.lean - previousLean, -1.6 * dt, 1.6 * dt);
+      const steerStep = clamp(pose.steer - previousSteer, -2.0 * dt, 2.0 * dt);
+      pose.lean = clamp(previousLean + leanStep, Math.min(previousLean, s.lean), Math.max(previousLean, s.lean));
+      pose.steer = clamp(previousSteer + steerStep, Math.min(previousSteer, s.steer), Math.max(previousSteer, s.steer));
+      pose.leanRate = (pose.lean - previousLean) / dt;
+      pose.steerRate = (pose.steer - previousSteer) / dt;
     } else {
       pose.lean = s.lean;
       pose.steer = s.steer;

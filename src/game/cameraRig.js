@@ -11,12 +11,9 @@ export class CameraRig {
     this.probe = new THREE.Vector3();
     this.snap = true;
     this.yaw = 0;
-    this.side = 0;
-    this.roll = 0;
     this.dist = 3.5;
     this.fov = 60;
     this.orbit = 0.62;
-    this.lookYaw = 0;
     // orbit kamera di sekitar motor: 0 = depan, +π/2 = kiri, -π/2 = kanan, π = belakang
     this.look = 0;
     this.lookWant = 0;
@@ -47,7 +44,6 @@ export class CameraRig {
     const speedN = clamp(s.speed / 92, 0, 1);
     if (this.snap) {
       this.yaw = s.course;
-      this.side = this.roll = this.lookYaw = 0;
       this.snap = false;
       this.fov = 60;
     }
@@ -55,26 +51,25 @@ export class CameraRig {
     e = Math.atan2(Math.sin(e), Math.cos(e));
     // tertinggal sedikit dari arah laju: motor terlihat "masuk" ke tikungan lebih dulu
     this.yaw += e * (1 - Math.exp(-dt * (5.2 + 2.2 * speedN)));
-    this.side = damp(this.side, s.lean, 4.2, dt);
-    this.roll = damp(this.roll, s.lean, 5, dt);
+    // Kamera mengikuti arah lintasan, tetapi tidak ikut rebah dengan motor.
     // orbit berputar halus lalu kembali ke depan saat tombol/gesture dilepas
     const targetLook = clamp(this.lookWant + this.swipeLook, -Math.PI, Math.PI);
     this.look = damp(this.look, targetLook, 7.5, dt);
 
     if (this.mode === 'first') {
-      bike.chassis.updateWorldMatrix(true, false);
-      this.probe.set(-s.lean * 0.1, 1.245 - s.brake * 0.01, 0.13).applyMatrix4(bike.chassis.matrixWorld);
+      // Stabilkan first-person terhadap yaw motor, bukan roll chassis.
+      bike.root.updateWorldMatrix(true, false);
+      this.probe.set(0, 1.245 - s.brake * 0.01, 0.13).applyMatrix4(bike.root.matrixWorld);
       cam.position.copy(this.probe);
-      this.lookYaw = damp(this.lookYaw, clamp(s.yawRate * 0.34, -0.3, 0.3), 5, dt);
       // first-person tetap dari kokpit; orbit I/J/L hanya untuk chase cam
-      const yaw = s.course - this.lookYaw;
+      const yaw = s.course;
       this.target.set(
         cam.position.x + Math.sin(yaw) * 10,
         cam.position.y - 0.95 - s.accel * 0.012,
         cam.position.z + Math.cos(yaw) * 10,
       );
       this.fov = damp(this.fov, lerp(70, 88, speedN), 3, dt);
-      this.aim(this.roll * 0.62);
+      this.aim(0);
       return;
     }
 
@@ -83,19 +78,16 @@ export class CameraRig {
     // Saat I/J/L aktif, kamera mengorbit motor dan titik pandang menuju motor.
     // orbit=0 mempertahankan chase cam asli; orbit=1 membuat motor tepat di pusat.
     const orbit = clamp(Math.abs(this.look) / (Math.PI / 2), 0, 1);
-    const h = 1.55 + speedN * 0.05 - Math.abs(this.side) * 0.12 + orbit * 0.35;
+    const h = 1.55 + speedN * 0.05 + orbit * 0.35;
     const a = this.yaw + this.look;
     const fx = Math.sin(a);
     const fz = Math.cos(a);
-    // vektor kanan relatif terhadap arah orbit = (-fz, fx)
-    const lat = this.side * 0.42 * (1 - orbit);
-    cam.position.set(s.x - fx * this.dist - fz * lat, h, s.z - fz * this.dist + fx * lat);
+    cam.position.set(s.x - fx * this.dist, h, s.z - fz * this.dist);
     // Kurangi target di depan motor saat orbit aktif; pada orbit penuh targetnya motor.
     const ahead = 6.5 * (1 - orbit);
-    const tl = this.side * 0.95 * (1 - orbit);
-    this.target.set(s.x + fx * ahead - fz * tl, 0.72, s.z + fz * ahead + fx * tl);
+    this.target.set(s.x + fx * ahead, 0.72, s.z + fz * ahead);
     this.fov = damp(this.fov, lerp(58, 78, speedN * speedN * 0.55 + speedN * 0.45), 3, dt);
-    this.aim(this.roll * 0.13);
+    this.aim(0);
   }
 
   /** Kamera menu: mengitari motor pelan-pelan, motor digeser ke kanan layar. */
