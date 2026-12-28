@@ -274,7 +274,7 @@ export class BikeModel {
         o.frustumCulled = false;
       }
     });
-    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0, lean: 0, steer: 0, inner: [0, 0] };
+    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, footDown: 0, lean: 0, steer: 0, inner: [0, 0], lateral: 0 };
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0 });
     this.loadDucati();
@@ -829,6 +829,10 @@ export class BikeModel {
     // Sedikit menunduk saat foot-down memberi jangkauan untuk kaki kanan;
     // stang tetap menjadi target tangan sehingga genggaman tidak berubah.
     riderAnchor.y -= 0.06 * footDown;
+    // Hang-off: pinggul dan torso bergeser ke sisi dalam, sedangkan grip dan
+    // footpeg tetap menjadi target IK sehingga tangan dan kaki tidak terlepas.
+    pose.lateral = dt > 0 ? damp(pose.lateral, -hang * 0.28, 1.5, dt) : -hang * 0.28;
+    riderAnchor.x += pose.lateral;
     const targets = this.riderTargets;
     targets.arms.length = 0;
     targets.legs.length = 0;
