@@ -157,6 +157,66 @@ function setWorldQuaternion(bone, world, temporary) {
   bone.updateMatrixWorld(true);
 }
 
+// Jarak minimum (m) pusat sendi ke aspal: tebal siku & pelindung lutut pada mesh suit.
+const ELBOW_CLEARANCE = 0.085;
+const KNEE_CLEARANCE = 0.105;
+const SOLE_CLEARANCE = 0.012;
+
+/**
+ * Bila sendi tengah (siku/lutut) berada di bawah minY, putar mengelilingi sumbu a-b
+ * dengan sudut sekecil mungkin. Panjang kedua ruas dan posisi ujungnya tidak berubah.
+ */
+function liftAboveGround(a, b, joint, minY) {
+  if (joint.y >= minY) return joint;
+  const axis = b.clone().sub(a).normalize();
+  const center = a.clone().addScaledVector(axis, joint.clone().sub(a).dot(axis));
+  const e1 = joint.clone().sub(center);
+  const h = e1.length();
+  if (h < 1e-5) return joint;
+  e1.divideScalar(h);
+  const e2 = new THREE.Vector3().crossVectors(axis, e1);
+  const r = Math.hypot(e1.y, e2.y);
+  if (r < 1e-5) return joint;
+  const top = Math.atan2(e2.y, e1.y); // sudut putar menuju titik tertinggi
+  const q = (minY - center.y) / h;
+  const phi = q >= r ? top : top - Math.sign(top) * Math.acos(THREE.MathUtils.clamp(q / r, -1, 1));
+  return center.addScaledVector(e1, Math.cos(phi) * h).addScaledVector(e2, Math.sin(phi) * h);
+}
+
+// Sumbu dunia ke bawah, dipakai untuk memutar ujung boot saat menginjak tuas gigi.
+const DOWN_AXIS = new THREE.Vector3(0, -1, 0);
+
+/** Titik terluar sepatu (ruang lokal bone foot) untuk mengecek jarak ke aspal dengan murah. */
+function soleProbes(scene, suffix) {
+  scene.updateMatrixWorld(true);
+  const foot = scene.getObjectByName(`foot_${suffix}`);
+  if (!foot) return [];
+  const toFoot = foot.matrixWorld.clone().invert();
+  const directions = [];
+  for (const x of [-1, 0, 1])
+    for (const y of [-1, 0, 1])
+      for (const z of [-1, 0, 1]) if (x || y || z) directions.push(new THREE.Vector3(x, y, z).normalize());
+  const best = directions.map(() => ({ value: -Infinity, point: null }));
+  const v = new THREE.Vector3();
+  scene.traverse((mesh) => {
+    if (!mesh.isSkinnedMesh) return;
+    mesh.skeleton.update();
+    const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      let main = 0;
+      for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, main)) main = k;
+      const bone = mesh.skeleton.bones[skinIndex.getComponent(i, main)].name;
+      if (bone !== `foot_${suffix}` && bone !== `ball_${suffix}`) continue;
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(toFoot);
+      directions.forEach((direction, n) => {
+        const value = v.dot(direction);
+        if (value > best[n].value) best[n] = { value, point: v.clone() };
+      });
+    }
+  });
+  return best.map((entry) => entry.point).filter(Boolean);
+}
+
 /**
  * Muat suit, boots, helm, dan visor asli serta retarget skeleton ke pose game.
  * Semua target yang diterima pose() berada di ruang lokal induk AssetRider.
@@ -206,11 +266,78 @@ export async function loadRiderAssets() {
 
   const helmetAnchor = suit.scene.getObjectByName('helmet');
   const headBone = suit.scene.getObjectByName('head');
+  const neckRootBone = suit.scene.getObjectByName('neckRoot');
+  const neck01Bone = suit.scene.getObjectByName('neck_01');
+  const spine01Bone = suit.scene.getObjectByName('spine_01');
+  const spine02Bone = suit.scene.getObjectByName('spine_02');
+  const spine03Bone = suit.scene.getObjectByName('spine_03');
   if (helmetAnchor) helmetAnchor.add(helmet.scene, visor.scene);
   else root.add(helmet.scene, visor.scene);
 
-  // Pusat geometri helm dipakai sebagai anchor yang terlihat, bukan origin
-  // bone (yang berada di pangkal leher).
+  // ---- Leher anatomis & penutup kerah (menutup rongga hitam antara suit dan helm) ----
+  const createNeckTexture = () => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    // Bagian atas (dekat rahang/helm) kulit hangat alami; bagian bawah manset balaclava gelap
+    g.addColorStop(0.0, '#c29273');
+    g.addColorStop(0.62, '#c89778');
+    g.addColorStop(0.74, '#b88668');
+    g.addColorStop(0.78, '#1a1c21');
+    g.addColorStop(1.0, '#121317');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    // Garis jahitan halus kerah balaclava
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(0, 99, 128, 2);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const neckTex = createNeckTexture();
+  const neckMat = new THREE.MeshStandardMaterial({
+    map: neckTex,
+    color: 0xffffff,
+    roughness: 0.72,
+    metalness: 0.02,
+    blending: THREE.NoBlending,
+    opacity: 0,
+  });
+  const collarMat = new THREE.MeshStandardMaterial({
+    color: 0x16181c,
+    roughness: 0.88,
+    metalness: 0.04,
+    blending: THREE.NoBlending,
+    opacity: 0,
+  });
+  materials.push(neckMat, collarMat);
+
+  // Penutup rongga kerah suit (duduk pas di dalam bukaan kerah suit001_male)
+  const collarGeo = new THREE.CylinderGeometry(0.072, 0.088, 0.095, 20);
+  collarGeo.scale(1.04, 1, 0.96);
+  const collarPlug = new THREE.Mesh(collarGeo, collarMat);
+  collarPlug.name = 'RiderCollarPlug';
+  collarPlug.userData.riderAsset = true;
+  collarPlug.castShadow = true;
+  collarPlug.receiveShadow = true;
+  collarPlug.frustumCulled = false;
+
+  // Batang leher manusia dari kerah suit masuk hingga dasar dalam helm (skala Y dinamis)
+  const neckGeo = new THREE.CylinderGeometry(0.056, 0.068, 1, 20);
+  neckGeo.scale(0.98, 1, 1.06);
+  neckGeo.translate(0, 0.5, 0);
+  const neckMesh = new THREE.Mesh(neckGeo, neckMat);
+  neckMesh.name = 'RiderNeck';
+  neckMesh.userData.riderAsset = true;
+  neckMesh.castShadow = true;
+  neckMesh.receiveShadow = true;
+  neckMesh.frustumCulled = false;
+  root.add(collarPlug, neckMesh);
+
+  // Pusat geometri helm dipakai sebagai anchor untuk arah leher dan posisi logis helm.
   let helmetCenter = null;
   helmet.scene.traverse((object) => {
     if (helmetCenter || !object.isMesh) return;
@@ -233,8 +360,17 @@ export async function loadRiderAssets() {
   };
   const frameQuaternion = new THREE.Quaternion();
   const rootScale = new THREE.Vector3();
+  const soles = [soleProbes(boots.scene, 'l'), soleProbes(boots.scene, 'r')];
+  // Arah ujung boot dalam ruang lokal bone foot (dari geometri asli, bukan asumsi sumbu).
+  const toeDir = ['l', 'r'].map((suffix) => {
+    const ball = boots.scene.getObjectByName(`ball_${suffix}`) ?? suit.scene.getObjectByName(`ball_${suffix}`);
+    return ball ? ball.position.clone().normalize() : null;
+  });
+  const probe = new THREE.Vector3();
+  const ID_Q = new THREE.Quaternion();
+  const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
-  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headPosition, headQuaternion }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, hang = 0, gearKick = null }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -264,7 +400,7 @@ export async function loadRiderAssets() {
       setLength(`calf_${suffix}`, `foot_${suffix}`, lengths?.calf);
     }
 
-    // Socket rider menjadi anchor pinggul; seluruh badan mengikuti rotasi torso.
+    // Pinggul mengikuti hipPosition (geser keluar jok saat hang-off menikung).
     const hipCenter = hipPosition
       ? hipPosition.clone()
       : torsoPosition.clone().add(new THREE.Vector3(0, -0.01, 0.02).applyQuaternion(torsoQuaternion));
@@ -280,6 +416,22 @@ export async function loadRiderAssets() {
     const targetLengthScale = lengthScale / ASSET_SCALE;
     const toWorld = (point) => point.clone().applyMatrix4(frame.matrixWorld);
     const directionToWorld = (direction) => direction.clone().applyQuaternion(frameQuaternion).normalize();
+
+    // Lengkung & putaran tulang belakang progresif (match pose Quartararo:
+    // punggung melengkung aerodinamis & bahu atas ikut masuk ke sisi dalam tikungan).
+    const applySpineDelta = (bone, pitch, roll, yaw) => {
+      if (!bone) return;
+      const dq = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
+      const world = bone.getWorldQuaternion(new THREE.Quaternion());
+      const frameDelta = frameQuaternion.clone().multiply(dq).multiply(frameQuaternion.clone().invert());
+      setWorldQuaternion(bone, frameDelta.multiply(world), temporary);
+    };
+    // spineFlex > 0 membulatkan punggung (membungkuk dari pinggang sampai bahu).
+    if (spineFlex !== 0 || Math.abs(hang) > 0.001) {
+      applySpineDelta(spine01Bone, spineFlex * 0.06, hang * 0.035, hang * 0.008);
+      applySpineDelta(spine02Bone, spineFlex * 0.09, hang * 0.04, hang * 0.01);
+      applySpineDelta(spine03Bone, spineFlex * 0.08, hang * 0.045, hang * 0.012);
+    }
 
     for (let i = 0; i < 2; i++) {
       const suffix = i === 0 ? 'l' : 'r';
@@ -297,19 +449,24 @@ export async function loadRiderAssets() {
       const wrist = toWorld(arm.wrist);
       const upperLength = lengths?.upper ? lengths.upper * targetLengthScale : suitRest.rest.get(upper).length * lengthScale;
       const lowerLength = lengths?.lower ? lengths.lower * targetLengthScale : suitRest.rest.get(lower).length * lengthScale;
-      // Samakan bahu aset dengan target procedural di kedua sisi. Ini juga
-      // menerapkan koreksi saat target di luar jangkauan tanpa membuat satu
-      // lengan lebih terpotong daripada lengan lainnya.
-      if (arm.shoulder) {
-        const desiredShoulder = toWorld(arm.shoulder);
-        const clavicle = suit.scene.getObjectByName(`clavicle_${suffix}`);
-        // Rotasi clavicle memindahkan bahu tanpa memisahkan upperarm dari
-        // rantai skeleton. Memindahkan upperarm secara paksa akan meregangkan
-        // mesh suit di sekitar bahu.
+      // Protraksi bahu (clavicle) secara halus ke arah stang hanya bila tangan
+      // hampir melewati jangkauan lengan; menjaga bahu tetap menempel alami pada dada.
+      const clavicle = suit.scene.getObjectByName(`clavicle_${suffix}`);
+      const reachNow = shoulder.distanceTo(wrist);
+      const maxReach = (upperLength + lowerLength) * 0.96;
+      if (clavicle && reachNow > maxReach * 0.82) {
+        const pull = THREE.MathUtils.clamp((reachNow - maxReach * 0.82) / (maxReach * 0.25), 0, 1);
+        const desiredShoulder = shoulder.clone().lerp(wrist, 0.22 * pull);
         aimBone(clavicle, upper, desiredShoulder, temporary);
         shoulder = upper.getWorldPosition(new THREE.Vector3());
       }
-      const elbow = solve(shoulder, wrist, upperLength, lowerLength, directionToWorld(arm.pole), new THREE.Vector3());
+      // Aspal berada di y = 0 dunia: siku berhenti di permukaan, tidak menembusnya.
+      const elbow = liftAboveGround(
+        shoulder,
+        wrist,
+        solve(shoulder, wrist, upperLength, lowerLength, directionToWorld(arm.pole), new THREE.Vector3()),
+        ELBOW_CLEARANCE,
+      );
       aimBone(upper, lower, elbow, temporary);
       aimBone(lower, hand, wrist, temporary);
       aimBone(hand, hand.children.find((object) => object.name === `index_01_${suffix}`), toWorld(arm.hand), temporary);
@@ -331,14 +488,60 @@ export async function loadRiderAssets() {
       const ankle = toWorld(leg.ankle);
       const thighLength = lengths?.thigh ? lengths.thigh * targetLengthScale : suitRest.rest.get(thigh).length * lengthScale;
       const calfLength = lengths?.calf ? lengths.calf * targetLengthScale : suitRest.rest.get(calf).length * lengthScale;
-      const knee = solve(hip, ankle, thighLength, calfLength, directionToWorld(leg.pole), new THREE.Vector3());
+      // Orientasi boots sumber sudah rata pada bind pose; tambahkan pitch/yaw pose game.
+      const footWorld = frameQuaternion.clone().multiply(leg.bootQuaternion).multiply(suitRest.rest.get(foot).worldQuaternion);
+
+      // ---- Animasi kaki kiri menginjak tuas gigi ----
+      // Pergelangan menekan turun sesaat setiap naik/turun gigi. Sudut ini masuk hitungan
+      // jarak sol, jalu urutan penempatan tetap menjamin boot tidak menembus aspal.
+      let shiftAxis = null;
+      let shiftFlex = 0;
+      if (i === 0 && gearKick && gearKick.amount > 0.001 && toeDir[i]) {
+        shiftAxis = new THREE.Vector3().crossVectors(
+          toeDir[i].clone().applyQuaternion(footWorld).normalize(),
+          DOWN_AXIS,
+        ).normalize();
+        // Naik gigi: ujung boot menekan tuas ke bawah. Turun gigi: ujung boot mendorong
+        // tuas balik ke atas, jadi putarannya berlawanan dan tetap terbaca jelas.
+        shiftFlex = gearKick.amount * (gearKick.dir > 0 ? 0.5 : -0.34);
+        footWorld.premultiply(new THREE.Quaternion().setFromAxisAngle(shiftAxis, shiftFlex * 0.22));
+      }
+
+      // Sol diukur dari mesh boots asli. Bila akan menembus aspal, pergelangan diangkat
+      // searah sumbu tegak motor (bukan didorong menyamping ke dalam bodi).
+      let lowest = Infinity;
+      for (const point of soles[i]) lowest = Math.min(lowest, probe.copy(point).multiplyScalar(lengthScale).applyQuaternion(footWorld).y);
+      const deficit = SOLE_CLEARANCE - (ankle.y + lowest);
+      if (deficit > 0) {
+        const bikeUp = new THREE.Vector3().setFromMatrixColumn(frame.matrixWorld, 1).normalize();
+        ankle.addScaledVector(bikeUp, deficit / Math.max(0.35, bikeUp.y));
+      }
+
+      // Lutut membuka selebar mungkin sampai slider menyentuh aspal, tidak lebih rendah.
+      const knee = liftAboveGround(
+        hip,
+        ankle,
+        solve(hip, ankle, thighLength, calfLength, directionToWorld(leg.pole), new THREE.Vector3()),
+        KNEE_CLEARANCE,
+      );
       aimBone(thigh, calf, knee, temporary);
       aimBone(calf, foot, ankle, temporary);
-
-      // Boots sumber sudah rata pada bind pose. Pertahankan orientasi itu,
-      // lalu tambahkan pitch/yaw yang sama dengan boot procedural.
-      const footWorld = frameQuaternion.clone().multiply(leg.bootQuaternion).multiply(suitRest.rest.get(foot).worldQuaternion);
       setWorldQuaternion(foot, footWorld, temporary);
+
+      // Ujung boot (bone ball) menekan tuas: lipat ke bawah lalu kembali. Diredam saat
+      // sol sudah dekat aspal supaya animasi tidak pernah menembus permukaan lintasan.
+      if (shiftFlex > 0.001 && shiftAxis) {
+        const ball = suit.scene.getObjectByName(`ball_${suffix}`);
+        if (ball) {
+          const safety = THREE.MathUtils.clamp((ankle.y + lowest - SOLE_CLEARANCE) / 0.16, 0, 1);
+          if (safety > 0.001) {
+            const world = ball
+              .getWorldQuaternion(new THREE.Quaternion())
+              .premultiply(new THREE.Quaternion().setFromAxisAngle(shiftAxis, shiftFlex * safety));
+            setWorldQuaternion(ball, world, temporary);
+          }
+        }
+      }
     }
 
     // Skeleton boots memangkas bagian kaki suit dan mempunyai nama/rest pose
@@ -354,36 +557,74 @@ export async function loadRiderAssets() {
     root.updateWorldMatrix(true, true);
 
     if (headBone) {
-      // Root mengikuti torso, tetapi kepala procedural punya rotasi sendiri.
-      // Samakan orientasi bone helm aset dengan orientasi kepala procedural;
-      // jika tidak, helm ikut menunduk ketika torso lean forward.
-      if (helmetAnchor && restHelmetWorld) {
+      // Jaga headBone TETAP terikat secara anatomis pada neck_01 (jangan pernah
+      // memindahkan headBone.position agar helm tidak lepas dari kerah suit).
+      // Distribusikan rotasi kepala secara halus ke neckRoot -> neck_01 -> head
+      // supaya leher melengkung natural saat melihat ke apex dan counter-roll.
+      if (helmetAnchor && restHelmetWorld && headQuaternion) {
         const desiredHelmetWorld = frameQuaternion.clone()
-          .multiply(headQuaternion || new THREE.Quaternion())
+          .multiply(headQuaternion)
           .multiply(restHelmetWorld);
-        const currentHelmetWorld = helmetAnchor.getWorldQuaternion(new THREE.Quaternion());
-        const correction = desiredHelmetWorld.multiply(currentHelmetWorld.invert());
-        const headWorld = headBone.getWorldQuaternion(new THREE.Quaternion());
-        setWorldQuaternion(headBone, correction.multiply(headWorld), temporary);
-      }
-
-      if (headPosition) {
-        // Pindahkan bone kepala (beserta helm aset) sehingga pusat geometri
-        // helm bertemu dengan anchor helm procedural. Offset ini berlaku setiap
-        // frame, bukan hanya menggerakkan mesh procedural yang disembunyikan.
-        const desiredCenterWorld = headPosition.clone().applyMatrix4(frame.matrixWorld);
-        const currentCenterWorld = helmetAnchor && helmetCenter
-          ? helmetAnchor.localToWorld(helmetCenter.clone())
-          : headBone.getWorldPosition(new THREE.Vector3());
-        const deltaWorld = desiredCenterWorld.sub(currentCenterWorld);
-        const desiredHeadWorld = headBone.getWorldPosition(new THREE.Vector3()).add(deltaWorld);
-        headBone.parent.updateWorldMatrix(true, false);
-        headBone.position.copy(desiredHeadWorld.applyMatrix4(headBone.parent.matrixWorld.clone().invert()));
-        headBone.updateMatrixWorld(true);
+        const applyChain = (bone, weight) => {
+          if (!bone) return;
+          const currentHelmetWorld = helmetAnchor.getWorldQuaternion(new THREE.Quaternion());
+          const delta = desiredHelmetWorld.clone().multiply(currentHelmetWorld.invert());
+          const step = weight >= 1 ? delta : ID_Q.clone().slerp(delta, weight);
+          const boneWorld = bone.getWorldQuaternion(new THREE.Quaternion());
+          setWorldQuaternion(bone, step.multiply(boneWorld), temporary);
+        };
+        applyChain(neckRootBone, 0.22);
+        applyChain(neck01Bone, 0.36);
+        applyChain(headBone, 1.0);
       }
       root.updateWorldMatrix(true, true);
+
+      // Posisikan penutup kerah & batang leher di ruang lokal root agar selalu
+      // menutup penuh celah antara kerah suit001_male dan bagian bawah helm078.
+      const invRoot = root.matrixWorld.clone().invert();
+      const spineRef = spine03Bone || neckRootBone;
+      const neckStartWorld = neckRootBone
+        ? neckRootBone.getWorldPosition(new THREE.Vector3())
+        : headBone.getWorldPosition(new THREE.Vector3());
+      const spineRefWorld = spineRef
+        ? spineRef.getWorldPosition(new THREE.Vector3())
+        : neckStartWorld.clone();
+      const helmetBaseWorld = helmetAnchor && helmetCenter
+        ? helmetAnchor.localToWorld(new THREE.Vector3(helmetCenter.x, helmetCenter.y - 0.045, helmetCenter.z - 0.01))
+        : headBone.getWorldPosition(new THREE.Vector3());
+
+      // Tutup rongga kerah suit (sedikit masuk ke bahu/dada atas)
+      const baseLocal = neckStartWorld.clone().applyMatrix4(invRoot);
+      const spineDirLocal = neckStartWorld.clone().sub(spineRefWorld).applyQuaternion(
+        root.getWorldQuaternion(new THREE.Quaternion()).invert(),
+      );
+      if (spineDirLocal.lengthSq() > 1e-6) {
+        spineDirLocal.normalize();
+        collarPlug.position.copy(baseLocal).addScaledVector(spineDirLocal, -0.025);
+        collarPlug.quaternion.setFromUnitVectors(UP_AXIS, spineDirLocal);
+      } else {
+        collarPlug.position.copy(baseLocal);
+        collarPlug.quaternion.identity();
+      }
+
+      // Batang leher manusia menjembatani dari pangkal kerah hingga masuk ke dalam helm
+      const topLocal = helmetBaseWorld.clone().applyMatrix4(invRoot);
+      const neckBaseLocal = collarPlug.position.clone();
+      const neckVec = topLocal.clone().sub(neckBaseLocal);
+      const neckLen = Math.max(0.06, neckVec.length());
+      neckMesh.position.copy(neckBaseLocal);
+      if (neckVec.lengthSq() > 1e-6) {
+        neckMesh.quaternion.setFromUnitVectors(UP_AXIS, neckVec.clone().normalize());
+      }
+      neckMesh.scale.set(1, neckLen + 0.015, 1);
+
+      const finalCenterWorld = helmetAnchor && helmetCenter
+        ? helmetAnchor.localToWorld(helmetCenter.clone())
+        : headBone.getWorldPosition(new THREE.Vector3());
+      const finalLocal = finalCenterWorld.applyMatrix4(frame.matrixWorld.clone().invert());
+      return { headPosition: finalLocal };
     }
-    return { headPosition: headPosition ? headPosition.clone() : undefined };
+    return {};
   };
 
   return {

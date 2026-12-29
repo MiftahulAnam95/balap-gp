@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { HALF_WIDTH, startDistance } from './track.js';
+import { HALF_WIDTH } from './track.js';
 import * as TX from './textures.js';
 
 const { rand } = TX;
@@ -177,7 +177,7 @@ function makeSky(renderer, scene) {
   const pm = new THREE.PMREMGenerator(renderer);
   const env = pm.fromScene(tmp, 0, 0.1, 50);
   scene.environment = env.texture;
-  scene.environmentIntensity = 0.62;
+  scene.environmentIntensity = 0.72;
   pm.dispose();
   sky.geometry.dispose();
   mat.dispose();
@@ -753,10 +753,12 @@ export function buildEnvironment(track, renderer, scene) {
     };
     const l = mesh(line, lit({ map: TX.checkerTexture(), roughness: 0.6 }));
     l.matrix.copy(m(0, 0));
-    const gridS = startDistance(track);
+    // Grid start dibuat di trek lurus utama, di belakang garis start/finish (s negatif =
+    // sebelum garis). Titik start Time Attack pembalap tetap di tikungan terakhir
+    // (lihat startDistance) dan tidak lagi dibawa serta oleh tanda grid ini.
     for (let r = 0; r < 7; r++)
       for (let q = 0; q < 3; q++) {
-        const s = gridS - 9 - r * 11 - q * 3;
+        const s = -9 - r * 11 - q * 3;
         const d = -4 + q * 4;
         far.add(paint, new THREE.PlaneGeometry(1.5, 0.14).rotateX(-Math.PI / 2), m(s, d));
         for (const e of [-1, 1]) far.add(paint, new THREE.PlaneGeometry(0.12, 1.4).rotateX(-Math.PI / 2).translate(e * 0.72, 0, 0.7), m(s, d));

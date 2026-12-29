@@ -133,7 +133,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
   if (!isTouch || !active) return null;
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2"
+      className="touch-controls pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2"
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Kiri: belok kiri / kanan */}
@@ -143,7 +143,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
       </div>
 
       {/* Tengah: gigi manual + kamera */}
-      <div className="pointer-events-auto mb-0.5 flex items-end gap-1.5">
+      <div className="tc-center pointer-events-auto mb-0.5 flex items-end gap-1.5">
         <TapButton game={game} tap="down" label="GIGI -" Icon={Minus} className="h-12 w-12 rounded-xl" />
         <TapButton game={game} tap="up" label="GIGI +" Icon={Plus} className="h-12 w-12 rounded-xl" />
         <TapButton game={game} tap="camera" label="KAMERA" Icon={Camera} className="h-12 w-12 rounded-xl" />

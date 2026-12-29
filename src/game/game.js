@@ -446,7 +446,12 @@ export class Game {
       }
       this.acc -= STEP;
     }
-    for (const e of p.events) this.audio.event(e);
+    let shift = null;
+    for (const e of p.events) {
+      this.audio.event(e);
+      if (e.type === 'up' || e.type === 'down') shift = e;
+    }
+    if (shift) this.bike.gearShift(shift.type === 'up' ? 1 : -1);
     p.events.length = 0;
   }
 
@@ -476,7 +481,10 @@ export class Game {
     if (this.phase === 'replay') {
       if (this.replay.playing) this.adaptQuality(raw);
       const shiftEv = this.replay.stepPlayback(dt);
-      if (shiftEv) this.audio.event(shiftEv);
+      if (shiftEv) {
+        this.audio.event(shiftEv);
+        if (shiftEv.type === 'up' || shiftEv.type === 'down') this.bike.gearShift(shiftEv.type === 'up' ? 1 : -1);
+      }
       const s = this.replay.sample;
       const playbackDt = this.replay.playing ? dt * this.replay.speed : 0;
       if (playbackDt || this.replay.justCut) this.updateReplayBike(playbackDt || 1);
@@ -588,8 +596,9 @@ export class Game {
     const closeUp = this.phase === 'replay' && this.mobileLandscape;
     if (avg > 1 / (closeUp ? 34 : 50) && this.post.scale > this.minScale) {
       this.post.setScale(Math.max(this.minScale, this.post.scale - 0.12));
-    } else if (closeUp && avg < 1 / 52 && this.post.scale < 1) {
-      this.post.setScale(Math.min(1, this.post.scale + 0.06));
+    } else if (avg < 1 / 58 && this.post.scale < 1) {
+      // Pulihkan resolusi perlahan bila frame rate sudah lega (balapan & replay).
+      this.post.setScale(Math.min(1, this.post.scale + 0.05));
     }
   }
 

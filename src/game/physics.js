@@ -177,13 +177,15 @@ export class BikePhysics {
     // Keyboard hanya on/off, jadi saat tombol ditahan motor direbahkan secukupnya untuk
     // mengikuti lengkung lintasan + sedikit ke arah dalam, bukan selalu rebah maksimum.
     // Bantuan ini hanya MENGURANGI rebah: masuk terlalu cepat tetap membuat motor melebar.
-    if (input.steer !== 0 && v > 6) {
+    if (input.steer !== 0 && v > 3) {
       const dir = Math.sign(input.steer);
       const err = this.headingError();
       if (dir * this.steer > 0 && Math.abs(err) < 1) {
         const ahead = track.k[(loc.i + Math.round((v * 0.22) / track.ds)) % track.N];
         const kk = Math.max(0, dir * (loc.k * 0.5 + ahead * 0.5));
-        const aim = 0.32 - 0.23 * clamp(v / 75, 0, 1);
+        // Pada kecepatan rendah aim diperbesar agar hairpin tetap bisa ditekuk
+        // tanpa harus rebah berlebihan; pada kecepatan tinggi aim mengecil.
+        const aim = (0.32 - 0.23 * clamp(v / 75, 0, 1)) * (1 + 0.6 * clamp(1 - v / 18, 0, 1));
         const want = v * kk + (aim + err * dir) / 0.7;
         const lim = Math.atan((Math.max(0, want) * v) / G);
         const mag = Math.abs(target);

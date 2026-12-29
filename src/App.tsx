@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { RotateCw } from "lucide-react";
+import { RotateCw, X } from "lucide-react";
 import { Game, type LapEvent, type Phase } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { Hud, type HudHandle } from "./Hud";
@@ -144,8 +144,9 @@ export default function App() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
   const [portraitWarn, setPortraitWarn] = useState(false);
+  const [portraitDismissed, setPortraitDismissed] = useState(false);
 
-  // Peringatan putar ke landscape khusus layar sentuh saat balapan.
+  // Tips opsional: landscape lebih nyaman, tetapi vertikal tetap bisa dimainkan.
   useEffect(() => {
     const check = () => {
       const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
@@ -311,11 +312,22 @@ export default function App() {
 
       {game && <TouchControls game={game} active={phase === "running"} />}
 
-      {portraitWarn && phase === "running" && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex justify-center p-2">
-          <div className="flex items-center gap-2 bg-ink/85 px-4 py-2 text-sm font-bold text-paper">
-            <RotateCw className="size-4" />
-            Putar HP ke landscape untuk bermain
+      {portraitWarn && !portraitDismissed && phase === "running" && (
+        <div className="pointer-events-none absolute inset-x-0 top-[7.5rem] z-40 flex justify-center p-2">
+          <div className="pointer-events-auto flex items-center gap-2 bg-ink/85 py-2 pl-4 pr-2 text-[13px] font-bold text-paper">
+            <RotateCw className="size-4 shrink-0" />
+            <span>Landscape lebih nyaman — vertikal tetap bisa dimainkan</span>
+            <button
+              type="button"
+              aria-label="Tutup tips"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setPortraitDismissed(true);
+              }}
+              className="ml-1 flex size-6 shrink-0 items-center justify-center text-mute transition-colors hover:text-paper"
+            >
+              <X className="size-4" />
+            </button>
           </div>
         </div>
       )}
@@ -355,7 +367,7 @@ export default function App() {
             </Button>
           </div>
           <p className="mt-3 hidden text-sm text-[#ff6a48] portrait:[@media(pointer:coarse)]:block">
-            Putar HP ke landscape lalu gunakan tombol sentuh di layar.
+            Tips: putar ke landscape untuk tampilan lebih lebar — vertikal tetap bisa dimainkan.
           </p>
           <div className="mt-7">{settings}</div>
           {help}

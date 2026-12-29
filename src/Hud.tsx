@@ -96,6 +96,8 @@ export function Hud({
   const best = useRef<HTMLSpanElement>(null);
   const last = useRef<HTMLSpanElement>(null);
   const total = useRef<HTMLSpanElement>(null);
+  const topSpeed = useRef<HTMLSpanElement>(null);
+  const topSpeedVal = useRef(0);
   const speed = useRef<HTMLSpanElement>(null);
   const speedBar = useRef<HTMLDivElement>(null);
   const gear = useRef<SVGTextElement>(null);
@@ -126,6 +128,10 @@ export function Hud({
       text(best.current, formatTime(t.best));
       text(last.current, formatTime(t.last));
       text(total.current, formatTime(t.clock));
+      // Top speed sesi: reset saat sesi baru dimulai (clock kembali ke 0).
+      if (!isRep && t.clock < 0.05) topSpeedVal.current = 0;
+      if (!isRep) topSpeedVal.current = Math.max(topSpeedVal.current, p.v * 3.6);
+      text(topSpeed.current, `${Math.round(topSpeedVal.current)} km/h`);
       if (delta.current) {
         const show = !isRep && t.delta !== null;
         delta.current.style.visibility = show ? "visible" : "hidden";
@@ -198,6 +204,7 @@ export function Hud({
           <Row label="BEST LAP" valueRef={best} tone="text-[#ff6a48]" />
           <Row label="LAST LAP" valueRef={last} />
           <Row label="TOTAL TIME" valueRef={total} />
+          <Row label="TOP SPEED" valueRef={topSpeed} />
         </div>
       </div>
 

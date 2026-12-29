@@ -229,7 +229,6 @@ export class BikeModel {
       rim: mat({ color: 0xff3d14, roughness: 0.4, metalness: 0.4 }),
       disc: mat({ color: 0x3a3c40, roughness: 0.5, metalness: 0.7, emissive: 0xff3a08, emissiveIntensity: 0 }),
       suit: mat({ map: TX.suitBackTexture(), roughness: 0.55 }),
-      neck: mat({ color: 0x9e1b24, roughness: 0.55, metalness: 0.05 }),
       white: mat({ color: 0xf4f2ec, roughness: 0.5 }),
       hot: mat({ color: 0xff3d14, roughness: 0.5 }),
       helmet: mat({ map: TX.helmetTexture(), roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }, THREE.MeshPhysicalMaterial),
@@ -265,9 +264,6 @@ export class BikeModel {
     this.ducati = null;
     this.ducatiSockets = null;
     this.assetRider = null;
-    this.assetNeckBone = null;
-    this.assetHelmetMesh = null;
-    this._helmetCenter = null;
     this.firstPerson = false;
     this.disposed = false;
     this.lastState = null;
@@ -278,6 +274,9 @@ export class BikeModel {
       ...this.chassis.children.filter((o) => o !== this.rider && o !== this.dashMesh),
     ];
     this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0 };
+    // Animasi kaki kiri menginjak tuas gigi (waktu sejak perpindahan terakhir).
+    this.gearKickT = 0;
+    this.gearKickDir = 1;
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0, legWave: 0, legSide: 0 });
     this.loadDucati();
@@ -316,9 +315,6 @@ export class BikeModel {
       }
       this.chassis.add(asset.root);
       this.assetRider = asset;
-      this.assetNeckBone = asset.root.getObjectByName('neck_01');
-      this.assetHelmetMesh = asset.root.getObjectByName('helmet078');
-      this._helmetCenter = null;
       this.setFirstPerson(this.firstPerson);
       if (this.lastState) this.update(0, this.lastState);
     } catch (error) {
@@ -328,9 +324,6 @@ export class BikeModel {
         asset.dispose();
       }
       this.assetRider = null;
-      this.assetNeckBone = null;
-      this.assetHelmetMesh = null;
-      this._helmetCenter = null;
       this.setFirstPerson(this.firstPerson);
       console.error('Gagal memuat suit/boots rider; menggunakan rider procedural.', error);
     }
@@ -628,12 +621,6 @@ export class BikeModel {
     this.shoulder = [V(0.19, 0.45, 0.0), V(-0.19, 0.45, 0.0)];
     this.hip = [V(0.1, -0.01, 0.02), V(-0.1, -0.01, 0.02)];
     this.neck = V(0, 0.6, 0.0);
-    // Leher dinamis mengisi sambungan suit/helm baik pada aset maupun fallback.
-    // Geometri berporos +Y dengan panjang satu meter; updateNeck() menyesuaikan
-    // posisi, orientasi, dan panjangnya setiap frame.
-    this.neckMesh = this.add(rider, new THREE.CylinderGeometry(0.052, 0.065, 1, 12, 1, false), M.neck);
-    this.neckMesh.name = 'riderNeck';
-    this.neckMesh.frustumCulled = false;
 
     // ---- helm
     this.head = new THREE.Group();
@@ -713,51 +700,7 @@ export class BikeModel {
     this.torso.visible = !assetMode && !on;
     for (const m of [...this.upper, ...this.fore, ...this.hands]) m.visible = !assetMode;
     for (const m of [...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !assetMode && !on;
-    // Leher tetap mengikuti rider aset; pada first-person seluruh rider disembunyikan.
-    this.neckMesh.visible = !on;
     this.screen.visible = !this.ducati;
-  }
-
-  /** Sambungkan pangkal leher suit ke pusat helm tanpa memisahkan mesh aset. */
-  updateNeck() {
-    const mesh = this.neckMesh;
-    if (!mesh?.visible) return;
-    // Cukup perbarui subtree chassis/rider; mesh Ducati yang besar berada di body.
-    this.chassis.updateWorldMatrix(true, true);
-
-    let base = null;
-    let center = null;
-    if (this.assetRider) {
-      const neckBone = this.assetNeckBone;
-      const helmet = this.assetHelmetMesh;
-      if (neckBone && helmet?.geometry) {
-        base = neckBone.getWorldPosition(V(0, 0, 0));
-        if (!this._helmetCenter) {
-          helmet.geometry.computeBoundingBox();
-          this._helmetCenter = helmet.geometry.boundingBox.getCenter(V(0, 0, 0));
-        }
-        // Helm sumber adalah rigid single-bone mesh. Transform mesh (bukan bone
-        // dengan nama sama pada visor) memberi pusat geometri yang sebenarnya.
-        center = helmet.localToWorld(this._helmetCenter.clone());
-      }
-    }
-    if (!base || !center) {
-      // Fallback procedural: torso.matrixWorld dan head berada dalam hierarki
-      // yang sama dengan rider, sehingga keduanya tetap terkunci saat motor rebah.
-      base = V(0, 0, 0).copy(this.neck).applyMatrix4(this.torso.matrixWorld);
-      center = this.head.getWorldPosition(V(0, 0, 0));
-    }
-
-    const riderInverse = this.rider.matrixWorld.clone().invert();
-    base.applyMatrix4(riderInverse);
-    center.applyMatrix4(riderInverse);
-    const direction = center.clone().sub(base);
-    const length = direction.length();
-    if (length < 1e-5) direction.set(0, 1, 0);
-    else direction.normalize();
-    mesh.position.copy(base).addScaledVector(direction, Math.max(length, 0.015) * 0.5);
-    mesh.quaternion.setFromUnitVectors(UP, direction);
-    mesh.scale.set(1, Math.max(length, 0.015), 1);
   }
 
   /**
@@ -822,9 +765,29 @@ export class BikeModel {
   }
 
   /** @param s keadaan motor hasil interpolasi fisika */
+  /** Pemicu animasi menginjak gigi pada boots kiri. dir: +1 naik gigi, -1 turun gigi. */
+  gearShift(dir) {
+    this.gearKickT = 0.0001;
+    this.gearKickDir = dir >= 0 ? 1 : -1;
+  }
+
   update(dt, s) {
     this.lastState = s;
     const { chassis, pose } = this;
+    // Envelope tekanan tuas: cepat menekan (0,09 dtk) lalu melepas (0,21 dtk).
+    const KICK_TOTAL = 0.3;
+    if (this.gearKickT > 0) {
+      this.gearKickT += dt;
+      if (this.gearKickT > KICK_TOTAL) this.gearKickT = 0;
+    }
+    const gearKick = this.gearKickT > 0
+      ? {
+          amount: this.gearKickT < 0.09
+            ? this.gearKickT / 0.09
+            : 1 - (this.gearKickT - 0.09) / (KICK_TOTAL - 0.09),
+          dir: this.gearKickDir,
+        }
+      : null;
     // ---- roda & suspensi
     this.wheelF.rotation.x = s.wheelF % (Math.PI * 2);
     this.wheelR.rotation.x = s.wheelR % (Math.PI * 2);
@@ -853,8 +816,7 @@ export class BikeModel {
     const st = -s.steer * (0.05 + 0.2 * slow) - s.lean * 0.045;
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
-    // Bone roda Ducati memakai sumbu lokal z; rotasi procedural wheelF/wheelR
-    // saja tidak cukup karena roda aset berada di hierarchy glTF yang berbeda.
+    // Putar ban, velg, cakram rem, dan setir pada model Ducati glTF asli setiap frame!
     this.ducati?.pose(s.wheelF, s.wheelR, st);
     this.alignGroundContact(w);
     this.contact.position.x = -Math.sin(s.lean) * 0.06;
@@ -888,10 +850,12 @@ export class BikeModel {
     // siku dalam turun ke arah aspal dan lutut dalam keluar melewati fairing.
     const leanN = clamp(s.lean / 1.05, -1, 1);
     const straight = 1 - Math.abs(leanN);
-    const tuckT = s.throttle * clamp((s.speed - 14) / 26, 0, 1) * straight ** 1.5;
+    // Tuck dimulai begitu motor melaju (sejak ~11 km/jam, penuh di ~47 km/jam) agar tangan
+    // cepat menutup sejak gas dibuka; bangun saat gas dilepas tetap lebih santai.
+    const tuckT = s.throttle * clamp((s.speed - 3) / 10, 0, 1) * straight ** 1.5;
     if (dt > 0) {
       pose.hang = damp(pose.hang, leanN, 9, dt);
-      pose.tuck = damp(pose.tuck, tuckT, 4.5, dt);
+      pose.tuck = damp(pose.tuck, tuckT, tuckT > pose.tuck ? 9 : 5, dt);
       pose.brake = damp(pose.brake, s.brake * clamp(s.speed / 20, 0, 1), 6, dt);
       pose.look = damp(pose.look, leanN * 0.85 + s.steer * 0.25, 6, dt);
     }
@@ -910,24 +874,38 @@ export class BikeModel {
     const sgn = Math.sign(hang) || 1;
 
     const torso = this.torso;
-    torso.position.set(
-      -hang * 0.14,
-      0.965 + brake * 0.03 - ah * 0.015 - tuck * 0.012,
-      -0.44 + brake * 0.07 - tuck * 0.05 + ah * 0.05,
+    // Posisi pinggul: geser jauh keluar jok ke sisi dalam tikungan (hang-off MotoGP),
+    // dengan jarak aman di atas jok/tangki agar perut & dada tidak menembus bodi motor.
+    const seatBase = sockets?.rider ?? V(0, 0.955, -0.3057);
+    const hipTarget = V(
+      seatBase.x - hang * 0.14,
+      seatBase.y + 0.058 + brake * 0.012 - ah * 0.02 + tuck * 0.008,
+      seatBase.z - 0.06 - ah * 0.01 - tuck * 0.008 + brake * 0.05,
     );
+    torso.position.copy(hipTarget);
     torso.rotation.order = 'YXZ';
-    // Saat idle/start badan lebih tegak; pitch balap penuh tercapai menjelang 50 km/jam.
-    const pitchBase = 0.8 + 0.32 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
-    torso.rotation.set(pitchBase + tuck * 0.17 - brake * 0.3 + ah * 0.07, -hang * 0.24, 0);
-    torso.rotateZ(hang * 0.08);
+    // Badan membungkuk dalam sejak start (dada mendekati tangki), lebih rendah lagi saat
+    // melaju & tuck, dan hanya sedikit bangun saat mengerem. Roll positif saat belok kanan
+    // mendorong bahu & kepala lebih jauh ke sisi dalam tikungan.
+    const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
+    torso.rotation.set(
+      pitchBase + tuck * 0.06 - brake * 0.18 + ah * 0.03,
+      hang * 0.02,
+      hang * 0.18,
+    );
     torso.updateMatrix();
 
     const n = V(0, 0, 0).copy(this.neck).applyMatrix4(torso.matrix);
-    // Saat hang-off helm mengikuti bahu ke sisi dalam tetapi tetap terangkat
-    // agar tidak masuk fairing. Kenaikan nol pada pose netral/idle.
-    this.head.position.copy(n).add(TMP2.set(-hang * 0.085, 0.055 + brake * 0.02 - tuck * 0.02 + ah * 0.08, 0.075));
+    // Kepala mengikuti ujung leher (tidak melayang lepas dari kerah suit) dan
+    // melihat ke apex dengan counter-roll mendekati garis cakrawala (sesuai foto referensi 2).
+    this.head.position.copy(n).add(TMP2.set(0, 0.04, 0.02));
     this.head.rotation.order = 'YXZ';
-    this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.45, -hang * 0.42);
+    this.head.rotation.set(
+      // positif = helm menunduk (dagu ke arah tangki), mata tetap ke lintasan
+      0.3 + tuck * 0.02 + ah * 0.04 - brake * 0.06 + straight * 0.11,
+      clamp(-hang * 0.48 - s.steer * 0.1 - look * 0.08, -0.66, 0.66),
+      -hang * 0.46,
+    );
 
     const cb = Math.cos(st);
     const sb = Math.sin(st);
@@ -947,7 +925,14 @@ export class BikeModel {
       const reach = TMP.subVectors(wrist, sh).length();
       const max = (this.U + this.F) * 0.985;
       if (reach > max) sh.lerp(wrist, 1 - max / reach);
-      const armPole = V(side * (0.9 + inner * 1.25), -0.55 - inner * 0.85, -0.25);
+      // Siku luar tetap dekat bahu/tangki (tidak mengembang ke samping), siku dalam
+      // turun rendah ke arah aspal. Saat lurus & tuck, kedua siku sengaja dirapatkan.
+      const outer = -side * sgn <= 0 ? ah : 0;
+      const armPole = V(
+        side * (0.72 - tuck * 0.6 + inner * 1.15 - outer * 0.08),
+        -0.34 - tuck * 0.1 - outer * 0.12 - inner * 0.9,
+        -0.22 + tuck * 0.17 + outer * 0.28,
+      );
       const el = this.solve(sh, wrist, this.U, this.F, armPole, V(0, 0, 0));
       assetArms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armPole.clone() };
       this.aim(this.upper[i], sh, el);
@@ -960,14 +945,21 @@ export class BikeModel {
       const wave = pose.legWave * (side === -pose.legSide ? 1 : 0);
 
       // Saat idle/start, kedua kaki turun dari footpeg. Begitu motor melaju, kaki kembali
-      // ke posisi balap di footpeg. Kaki non-leg-wave tidak boleh ikut bergeser saat menikung.
+      // ke posisi balap di footpeg.
       const idle = 1 - THREE.MathUtils.smoothstep(s.speed, 0.15, 3.2);
       // Basis balap dari socket footpeg Ducati bila tersedia, agar sepatu aset
-      // benar-benar menapak footpeg motor aset. Selain itu target prosedural.
+      // benar-benar menapak footpeg motor aset.
       const footSocket = i === 0 ? sockets?.leftFoot : sockets?.rightFoot;
       const ankleRide = footSocket ? footSocket.clone() : V(side * 0.225, 0.505, -0.4);
+      // Tumit sedikit lebih rendah duduk di footpeg asli, bukan mengambang di atasnya.
+      ankleRide.y -= 0.035;
       const ankle = ankleRide.clone().lerp(V(side * 0.255, 0.08, -0.405), idle);
-      let pole = V(side * 0.3, 0.12 + idle * 0.25, 1);
+      // Lutut lurus tidak mengembang; lutut dalam tetap terbuka ke apex tikungan.
+      let pole = V(
+        side * (0.28 + inner * 1.2 + outer * 0.45),
+        0.14 + idle * 0.24 - inner * 0.26 + outer * 0.18,
+        0.95 - inner * 0.3,
+      );
       if (wave > 0.001 && idle < 0.5) {
         // Hanya kaki dalam yang menjulur saat hard braking / hairpin.
         ankle.lerp(ankleRide.clone().add(V(side * 0.245, -0.345, -0.09)), wave);
@@ -978,7 +970,10 @@ export class BikeModel {
       const thigh = this.thigh[i];
       const shin = this.shin[i];
       const knee = this.knee[i];
-      const qRide = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, side * 0.12, 0));
+      // Pitch positif mengarahkan ujung boot ke bawah (tidak menengadah ke atas).
+      // Tanda pitch sama untuk kedua kaki: sumbu lokal tulang foot kanan terbalik,
+      // sehingga tanda berlawanan justru membuat boot kanan menengadah.
+      const qRide = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, side * 0.08, 0));
       let kn = V(0, 0, 0);
 
       const placeLeg = () => {
@@ -987,6 +982,10 @@ export class BikeModel {
         this.aim(shin, kn, ankle);
         knee.position.copy(kn);
         boot.position.set(ankle.x, ankle.y - 0.03, ankle.z + 0.035);
+        if (i === 0 && gearKick) {
+          // Rider cadangan: ujung boot kiri ikut menekan turun saat perpindahan gigi.
+          boot.quaternion.multiply(KICK_Q.setFromAxisAngle(AXIS_X, gearKick.amount * 0.3));
+        }
         if (wave > 0.001) {
           // Ujung sepatu diarahkan ke bawah dan sedikit keluar seperti menggantung.
           const shinDir = V(0, 0, 0).subVectors(kn, ankle).normalize();
@@ -1044,27 +1043,22 @@ export class BikeModel {
       assetLegs[i] = { ankle: ankle.clone(), pole: pole.clone(), bootQuaternion: boot.quaternion.clone() };
     }
 
-    // Socket duduk menjaga posisi netral tetap di jok Ducati. Saat hang-off,
-    // pinggul berpindah bersama torso agar suit tidak tertinggal/menembus tank.
-    const hipCenter = V(0, 0, 0).copy(this.hip[0]).add(this.hip[1]).multiplyScalar(0.5).applyMatrix4(torso.matrix);
-    const hipPosition = sockets?.rider
-      ? sockets.rider.clone().lerp(hipCenter, THREE.MathUtils.smoothstep(ah, 0, 0.35))
-      : hipCenter;
-
     if (this.assetRider && assetArms[0] && assetArms[1] && assetLegs[0] && assetLegs[1]) {
       const assetPose = this.assetRider.pose({
         torsoPosition: torso.position.clone(),
         torsoQuaternion: torso.quaternion.clone(),
-        hipPosition,
+        hipPosition: hipTarget.clone(),
         arms: assetArms,
         legs: assetLegs,
         lengths: { upper: this.U, lower: this.F, thigh: this.T, calf: this.S },
         headPosition: this.head.position.clone(),
         headQuaternion: this.head.quaternion.clone(),
+        spineFlex: 1 + tuck * 0.15 - brake * 0.35,
+        hang,
+        gearKick,
       });
       if (assetPose?.headPosition) this.head.position.copy(assetPose.headPosition);
     }
-    this.updateNeck();
   }
 
   dispose() {
@@ -1082,5 +1076,7 @@ export class BikeModel {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+const KICK_Q = new THREE.Quaternion();
 const TMP = new THREE.Vector3();
 const TMP2 = new THREE.Vector3();

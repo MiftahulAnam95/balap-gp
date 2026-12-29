@@ -21,6 +21,7 @@ export class CameraRig {
     // -π/2 = kanan, π = belakang.
     this.look = 0;
     this.lookWant = 0;
+    this.t = 0;
   }
 
   toggle() {
@@ -36,7 +37,10 @@ export class CameraRig {
   /** s: keadaan motor hasil interpolasi */
   update(dt, s, bike, replayCloseUp = false) {
     const cam = this.camera;
+    this.t += dt;
     const speedN = clamp(s.speed / 92, 0, 1);
+    // Portrait: FOV vertikal diperlebar & kamera mundur sedikit agar lintasan tetap terbaca.
+    const portrait = cam.aspect < 1 ? clamp(1 - cam.aspect, 0, 0.65) : 0;
     if (this.snap) {
       this.yaw = s.course;
       this.side = this.roll = this.lookYaw = 0;
@@ -64,13 +68,13 @@ export class CameraRig {
         cam.position.y - 0.95 - s.accel * 0.012,
         cam.position.z + Math.cos(yaw) * 10,
       );
-      this.fov = damp(this.fov, lerp(70, 88, speedN), 3, dt);
+      this.fov = damp(this.fov, lerp(70, 88, speedN) + portrait * 14, 3, dt);
       this.aim(this.roll * 0.62);
       return;
     }
 
     // jarak bereaksi terhadap akselerasi/pengereman, dibatasi agar motor selalu jelas
-    this.dist = damp(this.dist, 3.15 + speedN * 0.12 + clamp(s.accel * 0.028, -0.4, 0.3), 3.4, dt);
+    this.dist = damp(this.dist, 3.15 + speedN * 0.12 + clamp(s.accel * 0.028, -0.4, 0.3) + portrait * 1.1, 3.4, dt);
     // Kamera merunduk & sedikit bergeser ke dalam saat motor rebah: siluet rebah terlihat jelas
     // seperti siaran MotoGP, tanpa mengubah arah pandang secara mendadak.
     // Saat J/K/L aktif, kamera mengorbit rider dan target berpindah ke rider.
@@ -81,13 +85,22 @@ export class CameraRig {
     const fz = Math.cos(a);
     // vektor kanan relatif terhadap arah orbit = (-fz, fx)
     const lat = this.side * 0.8 * (1 - orbit);
-    cam.position.set(s.x - fx * this.dist - fz * lat, h, s.z - fz * this.dist + fx * lat);
+    // Micro-vibration halus pada kecepatan tinggi (amplitudo sub-sentimeter,
+    // tidak mengganggu kenyamanan) + pengaman agar kamera tak menembus aspal.
+    const vib = speedN * speedN * 0.006;
+    const vx = Math.sin(this.t * 61.7) * vib;
+    const vy = Math.sin(this.t * 83.3 + 1.3) * vib * 0.7;
+    cam.position.set(
+      s.x - fx * this.dist - fz * lat + vx,
+      Math.max(0.4, h + vy),
+      s.z - fz * this.dist + fx * lat + vx * 0.6,
+    );
     const ahead = (replayCloseUp ? 0.35 : 6.5) * (1 - orbit);
     const tl = this.side * (replayCloseUp ? 0.5 : 1.1) * (1 - orbit);
     // Pada orbit penuh target tepat di rider, bukan daerah di depan motor.
     this.target.set(s.x + fx * ahead - fz * tl, replayCloseUp ? 0.24 : 0.68, s.z + fz * ahead + fx * tl);
     const zoom = replayCloseUp ? 0.9 : 1;
-    this.fov = damp(this.fov, lerp(58, 78, speedN * speedN * 0.55 + speedN * 0.45) * zoom, 3, dt);
+    this.fov = damp(this.fov, lerp(58, 78, speedN * speedN * 0.55 + speedN * 0.45) * zoom + portrait * 22, 3, dt);
     this.aim(this.roll * 0.2);
   }
 

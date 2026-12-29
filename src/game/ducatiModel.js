@@ -10,6 +10,65 @@ import chainUrl from '../../bahan 3d/motor/ducati/texture/chain1_001_d.png?url';
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
+/**
+ * Tekstur halus ban slick gelap agar putaran roda terbaca jelas saat melaju
+ * tanpa mengubah tampilan ban balap hitam asli.
+ * Konvensi UV aset: u melintasi lebar ban (sidewall -> crown -> sidewall), v mengelilingi ban.
+ */
+function createSlickTyreTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Dasar karet hitam gelap sedikit hangat di bahu ban
+  ctx.fillStyle = '#121316';
+  ctx.fillRect(0, 0, size, size);
+
+  // Gradien sangat halus untuk membedakan crown kontak & bahu/sidewall
+  const g = ctx.createLinearGradient(0, 0, size, 0);
+  g.addColorStop(0.0, '#181a1f');
+  g.addColorStop(0.18, '#14161a');
+  g.addColorStop(0.5, '#0f1013');
+  g.addColorStop(0.82, '#14161a');
+  g.addColorStop(1.0, '#181a1f');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Garis alur/tanda compound melingkar sangat tipis + variasi tekstur karet halus
+  for (let i = 0; i < 420; i++) {
+    const x = (i * 73) % size;
+    const y = (i * 197) % size;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.22)';
+    ctx.fillRect(x, y, 3, 18);
+  }
+
+  // Marka kecil khas ban slick balap di sidewall (2 posisi berseberangan 180°)
+  for (const y of [size * 0.25, size * 0.75]) {
+    for (const x of [size * 0.08, size * 0.92]) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(x < size * 0.5 ? -Math.PI / 2 : Math.PI / 2);
+      // Segmen lengkung putih/abu redup di dinding ban agar rotasi ban terlihat nyata
+      ctx.fillStyle = 'rgba(210, 214, 222, 0.55)';
+      ctx.fillRect(-38, -5, 76, 10);
+      ctx.fillStyle = 'rgba(225, 192, 58, 0.45)';
+      ctx.fillRect(-16, 7, 32, 4);
+      ctx.restore();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.flipY = false;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** Material opaque memakai alpha 0 sebagai penanda motor untuk motion blur. */
 function opaqueMaterial(name, options = {}) {
   const material = new THREE.MeshStandardMaterial({
@@ -62,7 +121,7 @@ function materialFor(name, textures) {
 
   const palette = {
     mat_cockpit001: { map: textures.cockpit, color: 0xffffff, roughness: 0.36, metalness: 0.18 },
-    mat_tyre001_001: { color: 0x111214, roughness: 0.82, metalness: 0.05 },
+    mat_tyre001_001: { map: textures.tyre, color: 0xffffff, roughness: 0.82, metalness: 0.04 },
     mat_lights001: { color: 0xfff0c2, emissive: 0xffc766, emissiveIntensity: 1.4, roughness: 0.2 },
     mat_brake001: { map: textures.brake, color: 0xffffff, roughness: 0.28, metalness: 0.85, emissive: 0xff3a08, emissiveIntensity: 0 },
     // Warna yang diminta untuk bagian mechanic pada aset Ducati.
@@ -100,8 +159,10 @@ export async function loadDucatiAsset() {
     loader.loadAsync(modelUrl),
     ...[liveryUrl, brakeUrl, cockpitUrl, chainUrl].map((url) => textureLoader.loadAsync(url)),
   ]);
-  const textures = { livery, brake, cockpit, chain };
-  for (const texture of Object.values(textures)) {
+  const tyre = createSlickTyreTexture();
+  const textures = { livery, brake, cockpit, chain, tyre };
+  for (const [key, texture] of Object.entries(textures)) {
+    if (key === 'tyre') continue;
     texture.colorSpace = THREE.SRGBColorSpace;
     // Tekstur glTF memakai konvensi UV yang berbeda dari TextureLoader default.
     texture.flipY = false;
@@ -139,9 +200,10 @@ export async function loadDucatiAsset() {
     boneWithRest(gltf.scene, 'BONE_B_VIS_WHEEL', { front: false }),
     boneWithRest(gltf.scene, 'BONE_F_VIS_WHEEL', { front: true }),
   ].filter(Boolean);
+  // BONE_F_SUSP adalah child dari BONE_HANDLE, jadi cukup memutar BONE_HANDLE
+  // agar garpu depan, spatbor, dan roda depan tidak berputar ganda.
   const steering = [
     boneWithRest(gltf.scene, 'BONE_HANDLE'),
-    boneWithRest(gltf.scene, 'BONE_F_SUSP'),
   ].filter(Boolean);
   const rotation = new THREE.Quaternion();
   const sockets = {

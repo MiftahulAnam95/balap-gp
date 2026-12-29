@@ -91,6 +91,15 @@ canvas {
   .panel-help button::first-letter { text-transform: uppercase; }
 }
 
+/* Portrait: kontrol sentuh ditumpuk dua baris agar tidak meluap, HUD diangkat ke atasnya. */
+@media (orientation: portrait) and (pointer: coarse) {
+  .hud { font-size: clamp(9px, 2.4vw, 14px); }
+  .hud-map { bottom: 176px !important; }
+  .hud-instruments { bottom: 176px !important; }
+  .touch-controls { flex-wrap: wrap; row-gap: 0.5rem; }
+  .touch-controls .tc-center { order: 3; width: 100%; justify-content: center; }
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
