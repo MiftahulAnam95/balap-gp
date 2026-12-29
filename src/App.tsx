@@ -191,12 +191,12 @@ function FullscreenButton({ active, onClick }: { active: boolean; onClick: () =>
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full items-center gap-3 border-2 border-hot bg-hot/15 px-4 py-2.5 text-left text-paper shadow-[0_0_22px_rgb(255_61_20_/_0.2)] transition-colors hover:bg-hot hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+      className="group flex min-h-11 w-full max-w-[15rem] items-center gap-2 border border-hot bg-hot/15 px-3 py-1.5 text-left text-paper shadow-[0_0_16px_rgb(255_61_20_/_0.18)] transition-colors hover:bg-hot hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
     >
-      <Icon className="size-5 shrink-0 text-hot group-hover:text-ink" strokeWidth={2.5} aria-hidden="true" />
+      <Icon className="size-4 shrink-0 text-hot group-hover:text-ink" strokeWidth={2.5} aria-hidden="true" />
       <span className="flex flex-col">
-        <span className="wide text-sm font-extrabold uppercase tracking-wide">{active ? "Keluar layar penuh" : "Layar penuh"}</span>
-        <span className="text-[11px] font-medium text-paper/75 group-hover:text-ink">{active ? "Kembali ke tampilan browser" : "Ketuk jika belum otomatis"}</span>
+        <span className="wide text-xs font-extrabold uppercase tracking-wide">{active ? "Keluar layar penuh" : "Layar penuh"}</span>
+        <span className="text-[10px] font-medium leading-tight text-paper/75 group-hover:text-ink">{active ? "Kembali ke tampilan browser" : "Ketuk jika belum otomatis"}</span>
       </span>
     </button>
   );
@@ -387,7 +387,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
         <button
           type="button"
           onClick={fullscreen}
-          className="pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 hidden -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-paper/60 bg-hot px-4 py-2 text-xs font-extrabold uppercase tracking-wide text-ink shadow-[0_4px_18px_rgb(0_0_0_/_0.5)] transition-colors hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
+          className="pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 hidden -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-paper/60 bg-hot px-3 py-2 text-[11px] font-extrabold uppercase tracking-wide text-ink shadow-[0_4px_18px_rgb(0_0_0_/_0.5)] transition-colors hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
           aria-label="Aktifkan layar penuh"
         >
           <Maximize2 className="size-4" strokeWidth={2.5} aria-hidden="true" />

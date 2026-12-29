@@ -264,6 +264,7 @@ export class BikeModel {
     this.ducati = null;
     this.ducatiSockets = null;
     this.assetRider = null;
+    this.riderContacts = null;
     this.firstPerson = false;
     this.disposed = false;
     this.lastState = null;
@@ -1043,6 +1044,7 @@ export class BikeModel {
       assetLegs[i] = { ankle: ankle.clone(), pole: pole.clone(), bootQuaternion: boot.quaternion.clone() };
     }
 
+    this.riderContacts = null;
     if (this.assetRider && assetArms[0] && assetArms[1] && assetLegs[0] && assetLegs[1]) {
       const assetPose = this.assetRider.pose({
         torsoPosition: torso.position.clone(),
@@ -1058,6 +1060,7 @@ export class BikeModel {
         gearKick,
       });
       if (assetPose?.headPosition) this.head.position.copy(assetPose.headPosition);
+      this.riderContacts = assetPose?.contacts ?? null;
     }
   }
 

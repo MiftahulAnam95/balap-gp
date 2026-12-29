@@ -73,8 +73,8 @@ export class GameAudio {
     this.squeal = this.noise('bandpass', 1350, 9, this.master);
     this.brake = this.noise('bandpass', 3400, 3, this.master);
     this.rough = this.noise('lowpass', 170, 1, this.master);
-    // Rattle kerb: tekstur pita kerb terdengar jelas di atas deru mesin/angin.
-    this.kerbRattle = this.noise('bandpass', 340, 1.2, this.master);
+    // Rattle kerb berbagi karakter kasar gravel, dengan lapisan renyah tambahan.
+    this.kerbRattle = this.noise('bandpass', 560, 0.9, this.master);
   }
 
   noise(type, freq, q, dest) {
@@ -181,17 +181,19 @@ export class GameAudio {
     set(this.brake.out.gain, b * 0.12 * gain, 0.05);
     set(this.brake.f.frequency, 1700 + clamp(p.v / 80, 0, 1) * 2300, 0.08);
 
-    const rough = p.surface === SURFACE.KERB ? 0.8 : p.surface === SURFACE.GRASS ? 0.75 : p.surface === SURFACE.GRAVEL ? 1.1 : 0;
-    const flutter = p.surface === SURFACE.KERB ? 0.55 + 0.45 * Math.sign(Math.sin(p.loc.s * 3.9)) : 1;
-    set(this.rough.out.gain, rough * flutter * clamp(p.v / 25, 0, 1) * gain, 0.012);
-    set(this.rough.f.frequency, p.surface === SURFACE.GRAVEL ? 700 : 190, 0.05);
+    // Kontak bisa datang dari ban, siku, atau sol; titik tengah motor masih bisa
+    // berada di aspal. Replay lama tanpa probe tetap memakai surface rekaman.
+    const kerb = mod?.kerb ?? (p.surface === SURFACE.KERB);
+    const rough = kerb ? 1.2 : p.surface === SURFACE.GRASS ? 0.75 : p.surface === SURFACE.GRAVEL ? 1.1 : 0;
+    const flutter = kerb ? 0.9 + 0.1 * Math.sin(p.loc.s * 3.9) : 1;
+    set(this.rough.out.gain, rough * flutter * clamp(p.v / (kerb ? 18 : 25), 0, 1) * gain, 0.012);
+    set(this.rough.f.frequency, kerb || p.surface === SURFACE.GRAVEL ? 700 : 190, 0.025);
 
-    // Denyut suara mengikuti garis-garis kerb, bukan frame rate. Pada permukaan
-    // lain (atau motor nyaris diam) gain segera turun ke nol.
-    const kerbSpeed = p.surface === SURFACE.KERB ? clamp((p.v - 4) / 22, 0, 1) : 0;
-    const rib = 0.3 + 0.7 * Math.max(0, Math.sin(p.loc.s * 3.9));
-    set(this.kerbRattle.out.gain, kerbSpeed * (0.22 + 0.4 * rib) * gain, 0.008);
-    set(this.kerbRattle.f.frequency, 260 + clamp(p.v, 0, 85) * 3, 0.03);
+    // Karakter gravel yang terang ditambah rattle berdenyut mengikuti strip kerb.
+    const kerbSpeed = kerb ? clamp((p.v - 2.5) / 16, 0, 1) : 0;
+    const rib = 0.65 + 0.35 * Math.max(0, Math.sin(p.loc.s * 3.9));
+    set(this.kerbRattle.out.gain, kerbSpeed * 0.6 * rib * gain, 0.01);
+    set(this.kerbRattle.f.frequency, 480 + clamp(p.v, 0, 85) * 3, 0.025);
   }
 
   setMuted(m) {
