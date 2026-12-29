@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
+import { loadDucatiAsset } from './ducatiModel.js';
+import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 
 /**
- * Motor dan pembalap procedural dengan tekstur canvas; tidak memerlukan
- * BIN atau texture eksternal. Ruang lokal: +z depan, +y atas.
- * Sisi kanan motor = -x. Satuan meter.
+ * Ducati + rider dari aset glTF di folder "bahan 3d", dengan motor/pembalap
+ * prosedural sebagai fallback selama aset dimuat atau bila gagal dimuat.
+ * Ruang lokal: +z depan, +y atas, sisi kanan motor = -x. Satuan meter.
  */
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -265,9 +267,63 @@ export class BikeModel {
     this.firstPerson = false;
     this.disposed = false;
     this.lastState = null;
+    // Motor procedural disembunyikan setelah Ducati siap; pembalap dan dash tetap dipakai.
+    this.legacyMotorObjects = [
+      // chassis adalah induk pembalap, jadi tidak boleh ikut disembunyikan.
+      ...this.body.children.filter((o) => o !== this.chassis),
+      ...this.chassis.children.filter((o) => o !== this.rider && o !== this.dashMesh),
+    ];
     this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0 };
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0, legWave: 0, legSide: 0 });
+    this.loadDucati();
+    this.loadRiderAssets();
+  }
+
+  async loadDucati() {
+    try {
+      const asset = await loadDucatiAsset();
+      if (this.disposed) {
+        asset.dispose();
+        return;
+      }
+      // Pastikan pembalap tetap aktif meskipun motor procedural diganti.
+      this.chassis.visible = true;
+      this.rider.visible = true;
+      for (const object of this.legacyMotorObjects) object.visible = false;
+      this.screen.visible = false;
+      this.body.add(asset.root);
+      this.ducati = asset;
+      this.ducatiSockets = asset.sockets;
+      this.ducati.pose(0, 0, 0);
+    } catch (error) {
+      // Tetap pakai motor procedural jika aset tidak bisa dimuat.
+      console.error('Gagal memuat model Ducati; menggunakan motor procedural.', error);
+    }
+  }
+
+  async loadRiderAssets() {
+    let asset = null;
+    try {
+      asset = await loadRiderAssetModels();
+      if (this.disposed) {
+        asset.dispose();
+        return;
+      }
+      this.chassis.add(asset.root);
+      this.assetRider = asset;
+      this.setFirstPerson(this.firstPerson);
+      if (this.lastState) this.update(0, this.lastState);
+    } catch (error) {
+      // Jangan tinggalkan aset setengah jadi: fallback harus tetap terlihat.
+      if (asset) {
+        this.chassis.remove(asset.root);
+        asset.dispose();
+      }
+      this.assetRider = null;
+      this.setFirstPerson(this.firstPerson);
+      console.error('Gagal memuat suit/boots rider; menggunakan rider procedural.', error);
+    }
   }
 
   add(parent, geo, material) {
