@@ -10,6 +10,7 @@ const HOLD = {
   ArrowRight: 'right',
   Space: 'rearBrake',
   KeyJ: 'lookLeft',
+  KeyK: 'lookBack',
   KeyL: 'lookRight',
 };
 const TAP = {
@@ -118,7 +119,8 @@ export class Input {
     let look = null;
     for (const key of this.keys) {
       const action = HOLD[key];
-      if (action === 'lookLeft') look = 'left';
+      if (action === 'lookBack') look = 'back';
+      else if (action === 'lookLeft') look = 'left';
       else if (action === 'lookRight') look = 'right';
     }
     this.look = look;
@@ -137,7 +139,7 @@ export class Input {
       const a = HOLD[k];
       if (a === 'left') l = true;
       else if (a === 'right') r = true;
-      else if (a === 'lookLeft' || a === 'lookRight') continue;
+      else if (a === 'lookBack' || a === 'lookLeft' || a === 'lookRight') continue;
       else s[a] = 1;
     }
     // kiri + kanan ditekan bersamaan: tombol terakhir yang menang
