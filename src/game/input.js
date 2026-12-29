@@ -9,6 +9,8 @@ const HOLD = {
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'rearBrake',
+  KeyJ: 'lookLeft',
+  KeyL: 'lookRight',
 };
 const TAP = {
   ShiftLeft: 'up',
@@ -60,6 +62,7 @@ export class Input {
     // Aksi sekali-tekan dari tombol virtual (gigi, kamera).
     this.tap = (a) => onAction(a);
     this.lastSteer = 0;
+    this.look = null;
     this.down = (e) => {
       const phase = getPhase();
       if (phase === 'photo') {
@@ -92,17 +95,34 @@ export class Input {
         this.keys.add(e.code);
         if (hold === 'left') this.lastSteer = -1;
         if (hold === 'right') this.lastSteer = 1;
+        this.updateLook();
       } else onAction(tap);
     };
-    this.up = (e) => this.keys.delete(e.code);
+    this.up = (e) => {
+      this.keys.delete(e.code);
+      this.updateLook();
+    };
     this.clear = () => {
       this.keys.clear();
+      this.updateLook();
       for (const action in this.touch) this.touch[action] = false;
     };
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
     window.addEventListener('blur', this.clear);
-    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0 };
+    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0, look: null };
+  }
+
+  /** Tombol pandang terakhir yang ditahan menentukan arah; melepasnya mengaktifkan tombol lain. */
+  updateLook() {
+    let look = null;
+    for (const key of this.keys) {
+      const action = HOLD[key];
+      if (action === 'lookLeft') look = 'left';
+      else if (action === 'lookRight') look = 'right';
+    }
+    this.look = look;
+    if (this.state) this.state.look = look;
   }
 
   read() {
@@ -117,10 +137,12 @@ export class Input {
       const a = HOLD[k];
       if (a === 'left') l = true;
       else if (a === 'right') r = true;
+      else if (a === 'lookLeft' || a === 'lookRight') continue;
       else s[a] = 1;
     }
     // kiri + kanan ditekan bersamaan: tombol terakhir yang menang
     s.steer = l && r ? this.lastSteer : r ? 1 : l ? -1 : 0;
+    this.updateLook();
     return s;
   }
 
