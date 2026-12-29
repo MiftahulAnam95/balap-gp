@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { RotateCw, X } from "lucide-react";
+import { RotateCw, Smartphone } from "lucide-react";
 import { Game, type LapEvent, type Phase } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { Hud, type HudHandle } from "./Hud";
@@ -32,6 +32,45 @@ const TRACKS: [string, string][] = [
 ];
 
 type Toast = { id: number; title: string; time?: string; tone: "hot" | "plain" };
+
+function isMobilePortrait() {
+  if (typeof window === "undefined") return false;
+  const touch = navigator.maxTouchPoints > 0 || "ontouchstart" in window;
+  const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  // Perangkat touch kecil tetap dikenali jika browser melaporkan pointer: fine.
+  const phoneSize = Math.min(window.innerWidth, window.innerHeight) < 600;
+  return (coarse || (touch && phoneSize)) && window.innerHeight >= window.innerWidth;
+}
+
+function LandscapeGate() {
+  const gate = useRef<HTMLElement>(null);
+  useEffect(() => gate.current?.focus(), []);
+  return (
+    <section
+      ref={gate}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rotate-title"
+      aria-describedby="rotate-description"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink px-[max(1.5rem,env(safe-area-inset-left))] py-[max(2rem,env(safe-area-inset-top))] text-center outline-none"
+    >
+      <div className="mx-auto max-w-sm">
+        <div className="relative mx-auto mb-8 grid size-24 place-items-center rounded-3xl border border-paper/20 bg-paper/5 text-hot">
+          <Smartphone className="size-12 rotate-90" strokeWidth={1.8} aria-hidden="true" />
+          <RotateCw className="absolute -bottom-2 -right-2 size-8 rounded-full bg-hot p-1.5 text-ink" strokeWidth={2.5} aria-hidden="true" />
+        </div>
+        <p className="wide mb-3 text-xs font-extrabold uppercase tracking-[0.24em] text-hot">Time Attack · Mobile</p>
+        <h1 id="rotate-title" className="wide text-[clamp(1.8rem,8vw,2.8rem)] font-extrabold leading-tight">
+          Putar ke landscape
+        </h1>
+        <p id="rotate-description" className="mt-4 text-sm leading-relaxed text-mute">
+          Game hanya bisa dibuka saat layar mendatar. Putar perangkat Anda; permainan akan terbuka otomatis.
+        </p>
+      </div>
+    </section>
+  );
+}
 
 function Button({
   children,
@@ -131,10 +170,12 @@ function Segmented<T extends string | boolean>({
   );
 }
 
-export default function App() {
+function RacingGame({ blocked }: { blocked: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const hud = useRef<HudHandle>(null);
   const replayOverlay = useRef<ReplayOverlayHandle>(null);
+  const gameInstance = useRef<Game | null>(null);
+  const toastTimer = useRef(0);
   const [game, setGame] = useState<Game | null>(null);
   const [phase, setPhase] = useState<Phase>("menu");
   const [auto, setAuto] = useState(true);
@@ -143,39 +184,29 @@ export default function App() {
   const [, setReplayRev] = useState(0);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
-  const [portraitWarn, setPortraitWarn] = useState(false);
-  const [portraitDismissed, setPortraitDismissed] = useState(false);
 
-  // Tips opsional: landscape lebih nyaman, tetapi vertikal tetap bisa dimainkan.
-  useEffect(() => {
-    const check = () => {
-      const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-      const touch = navigator.maxTouchPoints > 0 || "ontouchstart" in window;
-      setPortraitWarn(coarse && touch && window.innerHeight > window.innerWidth);
-    };
-    check();
-    window.addEventListener("resize", check);
-    window.addEventListener("orientationchange", check);
-    return () => {
-      window.removeEventListener("resize", check);
-      window.removeEventListener("orientationchange", check);
-    };
+  // Game tetap hidup setelah pertama kali terbuka, termasuk bila perangkat
+  // kembali portrait. Dispose hanya saat halaman benar-benar ditutup.
+  useEffect(() => () => {
+    window.clearTimeout(toastTimer.current);
+    gameInstance.current?.dispose();
+    gameInstance.current = null;
   }, []);
 
   useEffect(() => {
-    let g: Game | null = null;
+    if (blocked || gameInstance.current) return;
     let cancelled = false;
-    let timer = 0;
+    let g: Game | null = null;
     const showToast = (title: string, time: string | undefined, tone: "hot" | "plain", ms: number) => {
       setToast({ id: performance.now(), title, time, tone });
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setToast(null), ms);
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), ms);
     };
     const boot = async () => {
-      // tulisan di papan sponsor & livery digambar ke canvas, jadi font harus siap dulu
+      // Tulisan di papan sponsor & livery digambar ke canvas, jadi font harus siap dulu.
       await document.fonts.load('900 expanded 40px "Archivo Variable"').catch(() => {});
       await new Promise((r) => setTimeout(r, 30));
-      if (cancelled || !canvas.current) return;
+      if (cancelled || isMobilePortrait() || !canvas.current) return;
       try {
         g = new Game(canvas.current, {
           onPhase: setPhase,
@@ -193,6 +224,7 @@ export default function App() {
             showToast(title, time, e.best ? "hot" : "plain", e.type === "start" ? 1600 : 4200);
           },
         });
+        gameInstance.current = g;
         if (location.hash === "#debug") (window as unknown as { game: Game }).game = g;
         setGame(g);
       } catch (err) {
@@ -200,13 +232,16 @@ export default function App() {
         setError(true);
       }
     };
-    boot();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      g?.dispose();
-    };
-  }, []);
+    void boot();
+    return () => { cancelled = true; };
+  }, [blocked]);
+
+  useEffect(() => {
+    if (!blocked || !game) return;
+    game.input.clear();
+    if (game.phase === "running") game.pause();
+    else if (game.phase === "replay") game.setReplayPlaying(false);
+  }, [blocked, game]);
 
   useEffect(() => game?.setAuto(auto), [game, auto]);
 
@@ -227,7 +262,7 @@ export default function App() {
 
   // Enter = mulai / lanjutkan saat di menu atau jeda, kecuali fokus sedang di tombol lain.
   useEffect(() => {
-    if (!game || (phase !== "menu" && phase !== "paused")) return;
+    if (!game || blocked || (phase !== "menu" && phase !== "paused")) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Enter" || e.repeat || document.activeElement instanceof HTMLButtonElement) return;
       if (phase === "menu") game.start();
@@ -235,7 +270,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [game, phase]);
+  }, [game, phase, blocked]);
 
   const fullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -269,7 +304,7 @@ export default function App() {
   const hasReplay = game?.hasReplay ?? false;
 
   return (
-    <main className="fixed inset-0">
+    <main className="fixed inset-0" inert={blocked} aria-hidden={blocked}>
       <canvas ref={canvas} className="block h-full w-full touch-none" aria-label="Game balap motor Time Attack" />
 
       {!game && !error && <div className="absolute inset-0 grid place-items-center bg-ink text-sm text-mute">Menyiapkan sirkuit…</div>}
@@ -310,27 +345,7 @@ export default function App() {
           <ReplayOverlay game={game} ref={replayOverlay} />
       )}
 
-      {game && <TouchControls game={game} active={phase === "running"} />}
-
-      {portraitWarn && !portraitDismissed && phase === "running" && (
-        <div className="pointer-events-none absolute inset-x-0 top-[7.5rem] z-40 flex justify-center p-2">
-          <div className="pointer-events-auto flex items-center gap-2 bg-ink/85 py-2 pl-4 pr-2 text-[13px] font-bold text-paper">
-            <RotateCw className="size-4 shrink-0" />
-            <span>Landscape lebih nyaman — vertikal tetap bisa dimainkan</span>
-            <button
-              type="button"
-              aria-label="Tutup tips"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setPortraitDismissed(true);
-              }}
-              className="ml-1 flex size-6 shrink-0 items-center justify-center text-mute transition-colors hover:text-paper"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      {game && <TouchControls game={game} active={phase === "running" && !blocked} />}
 
       {toast && phase === "running" && (
         <div className="hud pointer-events-none absolute inset-x-0 top-[12%] flex justify-center">
@@ -366,9 +381,6 @@ export default function App() {
               Mulai balapan
             </Button>
           </div>
-          <p className="mt-3 hidden text-sm text-[#ff6a48] portrait:[@media(pointer:coarse)]:block">
-            Tips: putar ke landscape untuk tampilan lebih lebar — vertikal tetap bisa dimainkan.
-          </p>
           <div className="mt-7">{settings}</div>
           {help}
         </Panel>
@@ -398,5 +410,34 @@ export default function App() {
         </Panel>
       )}
     </main>
+  );
+}
+
+export default function App() {
+  const [blocked, setBlocked] = useState(isMobilePortrait);
+  // Jangan buat WebGL sebelum landscape pertama kali; setelah itu game tetap
+  // terpasang agar sesi tidak ter-reset ketika pengguna memutar layar kembali.
+  const [hasLandscape, setHasLandscape] = useState(() => !isMobilePortrait());
+
+  useEffect(() => {
+    const check = () => {
+      const portrait = isMobilePortrait();
+      setBlocked(portrait);
+      if (!portrait) setHasLandscape(true);
+    };
+    check();
+    window.addEventListener("resize", check);
+    window.addEventListener("orientationchange", check);
+    return () => {
+      window.removeEventListener("resize", check);
+      window.removeEventListener("orientationchange", check);
+    };
+  }, []);
+
+  return (
+    <>
+      {hasLandscape && <RacingGame blocked={blocked} />}
+      {blocked && <LandscapeGate />}
+    </>
   );
 }
