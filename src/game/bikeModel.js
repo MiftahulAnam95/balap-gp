@@ -20,6 +20,129 @@ const WHEELBASE = FRONT.z - REAR.z;
 const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
 
 /**
+ * Pose tuck (menunduk penuh di trek lurus), ditambahkan di atas pose dasar sebanding pose.tuck.
+ * Referensi: pembalap MotoGP di lintasan lurus, bokong mundur ke punuk jok, dada rebah
+ * di atas tangki dan dagu helm menempel di tangki tepat di belakang windscreen.
+ * Kontak dada/dagu dengan tangki dijaga oleh solver di riderAssets.js (tidak menembus).
+ */
+export const TUCK_POSE = {
+  hipBack: 0.055, // m, pinggul mundur di jok (sebelumnya 0,008)
+  hipLift: 0.004, // m, tinggi pinggul tambahan
+  torsoPitch: 0.09, // rad, badan rebah ke depan dari pinggul (sebelumnya 0,06)
+  spineFlex: 0.45, // lengkung tulang belakang tambahan, dada turun ke tangki (sebelumnya 0,15)
+  headPitch: 0.36, // rad, helm menunduk, dagu turun ke tangki (sebelumnya 0,02)
+  // Nilai di atas sengaja sedikit "terlalu dalam" (beberapa mm); solver kontak lalu
+  // mengangkat dada & helm tepat di margin ini sehingga terlihat menempel tanpa menembus.
+  contactMargin: 0.005, // m, celah minimum dada/helm ke permukaan motor
+};
+
+/**
+ * Peta tinggi permukaan atas motor aset (ruang lokal `body`) untuk kontak dada & helm
+ * pembalap: grid 1 cm, nilai = y tertinggi bodi/kaca pada kolom tersebut. Dilatasi 1 sel
+ * membuat peta sedikit konservatif sehingga titik di antara sel tetap tidak menembus.
+ */
+export function buildTopSurface(assetRoot, body, include = () => true) {
+  const CELL = 0.01;
+  const X0 = -0.42;
+  const Z0 = -0.85;
+  const NX = 84;
+  const NZ = 190;
+  const Y_MIN = 0.62; // bagian bawah motor tidak relevan untuk dada/helm
+  const raw = new Float32Array(NX * NZ).fill(-Infinity);
+  // updateMatrixWorld (bukan updateWorldMatrix) juga menyegarkan bindMatrixInverse
+  // SkinnedMesh mode attached, sehingga getVertexPosition() konsisten dengan matrixWorld.
+  body.updateWorldMatrix(true, false);
+  body.updateMatrixWorld(true);
+  const toBody = new THREE.Matrix4().copy(body.matrixWorld).invert();
+  const matrix = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const cellOf = (x, z) => {
+    const i = Math.floor((x - X0) / CELL);
+    const k = Math.floor((z - Z0) / CELL);
+    return i < 0 || k < 0 || i >= NX || k >= NZ ? -1 : k * NX + i;
+  };
+  assetRoot.traverse((mesh) => {
+    if (!mesh.isMesh || !include(mesh)) return;
+    matrix.multiplyMatrices(toBody, mesh.matrixWorld);
+    const count = mesh.geometry.attributes.position.count;
+    const p = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      mesh.getVertexPosition(i, v).applyMatrix4(matrix);
+      p[i * 3] = v.x;
+      p[i * 3 + 1] = v.y;
+      p[i * 3 + 2] = v.z;
+      const c = v.y > Y_MIN ? cellOf(v.x, v.z) : -1;
+      if (c >= 0 && v.y > raw[c]) raw[c] = v.y;
+    }
+    const index = mesh.geometry.index;
+    const n = index ? index.count : count;
+    for (let t = 0; t < n; t += 3) {
+      const a = (index ? index.getX(t) : t) * 3;
+      const b = (index ? index.getX(t + 1) : t + 1) * 3;
+      const c = (index ? index.getX(t + 2) : t + 2) * 3;
+      if (Math.max(p[a + 1], p[b + 1], p[c + 1]) < Y_MIN) continue;
+      const i0 = Math.max(0, Math.floor((Math.min(p[a], p[b], p[c]) - X0) / CELL));
+      const i1 = Math.min(NX - 1, Math.floor((Math.max(p[a], p[b], p[c]) - X0) / CELL));
+      const k0 = Math.max(0, Math.floor((Math.min(p[a + 2], p[b + 2], p[c + 2]) - Z0) / CELL));
+      const k1 = Math.min(NZ - 1, Math.floor((Math.max(p[a + 2], p[b + 2], p[c + 2]) - Z0) / CELL));
+      if (i0 > i1 || k0 > k1) continue;
+      const area = (p[b] - p[a]) * (p[c + 2] - p[a + 2]) - (p[b + 2] - p[a + 2]) * (p[c] - p[a]);
+      if (Math.abs(area) < 1e-12) continue;
+      for (let k = k0; k <= k1; k++) {
+        const z = Z0 + (k + 0.5) * CELL;
+        for (let i = i0; i <= i1; i++) {
+          const x = X0 + (i + 0.5) * CELL;
+          const w0 = ((p[b] - x) * (p[c + 2] - z) - (p[b + 2] - z) * (p[c] - x)) / area;
+          const w1 = ((p[c] - x) * (p[a + 2] - z) - (p[c + 2] - z) * (p[a] - x)) / area;
+          const w2 = 1 - w0 - w1;
+          if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+          const y = w0 * p[a + 1] + w1 * p[b + 1] + w2 * p[c + 1];
+          if (y > raw[k * NX + i]) raw[k * NX + i] = y;
+        }
+      }
+    }
+  });
+  const top = new Float32Array(NX * NZ).fill(-Infinity);
+  for (let k = 0; k < NZ; k++)
+    for (let i = 0; i < NX; i++) {
+      let h = -Infinity;
+      for (let dk = -1; dk <= 1; dk++)
+        for (let di = -1; di <= 1; di++) {
+          const kk = k + dk;
+          const ii = i + di;
+          if (kk >= 0 && ii >= 0 && kk < NZ && ii < NX) h = Math.max(h, raw[kk * NX + ii]);
+        }
+      top[k * NX + i] = h;
+    }
+  /**
+   * Tinggi permukaan atas pada (x, z) ruang body; -Infinity bila tidak ada motor.
+   * Interpolasi bilinear antar pusat sel agar koreksi solver kontinu (tanpa lompatan
+   * per sel yang terlihat sebagai getaran helm). Sel kosong di tepi memakai tetangga
+   * tertinggi sehingga tetap konservatif.
+   */
+  const heightAt = (x, z) => {
+    if (cellOf(x, z) < 0) return -Infinity;
+    const gx = (x - X0) / CELL - 0.5;
+    const gz = (z - Z0) / CELL - 0.5;
+    const i = Math.max(0, Math.min(NX - 2, Math.floor(gx)));
+    const k = Math.max(0, Math.min(NZ - 2, Math.floor(gz)));
+    const fx = Math.max(0, Math.min(1, gx - i));
+    const fz = Math.max(0, Math.min(1, gz - k));
+    const h00 = top[k * NX + i];
+    const h10 = top[k * NX + i + 1];
+    const h01 = top[(k + 1) * NX + i];
+    const h11 = top[(k + 1) * NX + i + 1];
+    const highest = Math.max(h00, h10, h01, h11);
+    if (highest === -Infinity) return -Infinity;
+    const f = (h) => (h === -Infinity ? highest : h);
+    return lerp(lerp(f(h00), f(h10), fx), lerp(f(h01), f(h11), fx), fz);
+  };
+  // Titik tertinggi motor: probe di atasnya pasti tidak bersentuhan (dilewati solver).
+  heightAt.maxHeight = top.reduce((a, b) => Math.max(a, b), -Infinity);
+  return heightAt;
+}
+
+/**
  * Permukaan loft dari penampang super-ellipse sepanjang sumbu z.
  * Stasiun: [z, yTengah, setengahLebar, tinggiAtas, tinggiBawah, eksponen?]
  */
@@ -263,6 +386,30 @@ export class BikeModel {
     this.contact.position.y = 0.013;
     this.ducati = null;
     this.ducatiSockets = null;
+    // Kontak dada/helm pembalap dengan permukaan atas motor aset (lihat buildTopSurface).
+    this.topSurface = null;
+    this.bodyInverse = new THREE.Matrix4();
+    this.surfaceProbe = {
+      margin: TUCK_POSE.contactMargin,
+      toLocal: this.bodyInverse, // dunia -> ruang peta (lokal body), diperbarui tiap update
+      toWorld: this.body.matrixWorld, // ruang peta -> dunia
+      /** Tinggi permukaan atas motor pada (x, z) ruang body; -Infinity = tidak ada motor. */
+      height: (x, z) => (this.topSurface ? this.topSurface(x, z) : -Infinity),
+      maxHeight: -Infinity,
+    };
+    // Peta dari motor procedural sebagai fallback (mis. Ducati gagal dimuat), supaya rider
+    // aset tetap tidak menembus tangki saat tuck. Diganti peta Ducati begitu aset siap.
+    try {
+      const riderRoot = this.rider;
+      this.topSurface = buildTopSurface(this.body, this.body, (mesh) => {
+        for (let o = mesh; o; o = o.parent) if (o === riderRoot) return false;
+        return true;
+      });
+      this.surfaceProbe.maxHeight = this.topSurface.maxHeight;
+    } catch (error) {
+      this.topSurface = null;
+      console.error('Gagal membangun permukaan kontak motor procedural.', error);
+    }
     this.assetRider = null;
     this.riderContacts = null;
     this.firstPerson = false;
@@ -300,6 +447,15 @@ export class BikeModel {
       this.ducati = asset;
       this.ducatiSockets = asset.sockets;
       this.ducati.pose(0, 0, 0);
+      try {
+        this.topSurface = buildTopSurface(asset.root, this.body);
+        this.surfaceProbe.maxHeight = this.topSurface.maxHeight;
+      } catch (error) {
+        // Tanpa peta permukaan, pose tetap jalan hanya tanpa solver kontak tangki.
+        this.topSurface = null;
+        console.error('Gagal membangun permukaan kontak motor.', error);
+      }
+      if (this.lastState) this.update(0, this.lastState);
     } catch (error) {
       // Tetap pakai motor procedural jika aset tidak bisa dimuat.
       console.error('Gagal memuat model Ducati; menggunakan motor procedural.', error);
@@ -878,19 +1034,20 @@ export class BikeModel {
     // Posisi pinggul: geser jauh keluar jok ke sisi dalam tikungan (hang-off MotoGP),
     // dengan jarak aman di atas jok/tangki agar perut & dada tidak menembus bodi motor.
     const seatBase = sockets?.rider ?? V(0, 0.955, -0.3057);
+    // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const hipTarget = V(
       seatBase.x - hang * 0.14,
-      seatBase.y + 0.058 + brake * 0.012 - ah * 0.02 + tuck * 0.008,
-      seatBase.z - 0.06 - ah * 0.01 - tuck * 0.008 + brake * 0.05,
+      seatBase.y + 0.058 + brake * 0.012 - ah * 0.02 + tuck * TUCK_POSE.hipLift,
+      seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * 0.05,
     );
     torso.position.copy(hipTarget);
     torso.rotation.order = 'YXZ';
-    // Badan membungkuk dalam sejak start (dada mendekati tangki), lebih rendah lagi saat
-    // melaju & tuck, dan hanya sedikit bangun saat mengerem. Roll positif saat belok kanan
+    // Badan membungkuk dalam sejak start (dada mendekati tangki), rebah penuh di atas tangki
+    // saat tuck, dan hanya sedikit bangun saat mengerem. Roll positif saat belok kanan
     // mendorong bahu & kepala lebih jauh ke sisi dalam tikungan.
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
     torso.rotation.set(
-      pitchBase + tuck * 0.06 - brake * 0.18 + ah * 0.03,
+      pitchBase + tuck * TUCK_POSE.torsoPitch - brake * 0.18 + ah * 0.03,
       hang * 0.02,
       hang * 0.18,
     );
@@ -902,8 +1059,9 @@ export class BikeModel {
     this.head.position.copy(n).add(TMP2.set(0, 0.04, 0.02));
     this.head.rotation.order = 'YXZ';
     this.head.rotation.set(
-      // positif = helm menunduk (dagu ke arah tangki), mata tetap ke lintasan
-      0.3 + tuck * 0.02 + ah * 0.04 - brake * 0.06 + straight * 0.11,
+      // positif = helm menunduk (dagu ke arah tangki), mata tetap ke lintasan.
+      // Saat tuck dagu helm turun sampai menempel tangki (dibatasi solver kontak).
+      0.3 + tuck * TUCK_POSE.headPitch + ah * 0.04 - brake * 0.06 + straight * 0.11,
       clamp(-hang * 0.48 - s.steer * 0.1 - look * 0.08, -0.66, 0.66),
       -hang * 0.46,
     );
@@ -1046,6 +1204,8 @@ export class BikeModel {
 
     this.riderContacts = null;
     if (this.assetRider && assetArms[0] && assetArms[1] && assetLegs[0] && assetLegs[1]) {
+      // Matriks world body sudah mutakhir (alignGroundContact + pembacaan socket di atas).
+      this.bodyInverse.copy(this.body.matrixWorld).invert();
       const assetPose = this.assetRider.pose({
         torsoPosition: torso.position.clone(),
         torsoQuaternion: torso.quaternion.clone(),
@@ -1055,12 +1215,15 @@ export class BikeModel {
         lengths: { upper: this.U, lower: this.F, thigh: this.T, calf: this.S },
         headPosition: this.head.position.clone(),
         headQuaternion: this.head.quaternion.clone(),
-        spineFlex: 1 + tuck * 0.15 - brake * 0.35,
+        spineFlex: 1 + tuck * TUCK_POSE.spineFlex - brake * 0.35,
         hang,
         gearKick,
+        surface: this.topSurface ? this.surfaceProbe : null,
       });
       if (assetPose?.headPosition) this.head.position.copy(assetPose.headPosition);
       this.riderContacts = assetPose?.contacts ?? null;
+      // Celah dada/helm ke permukaan motor (m) + koreksi solver; berguna untuk debug/tes.
+      this.riderClearance = assetPose?.clearance ?? null;
     }
   }
 

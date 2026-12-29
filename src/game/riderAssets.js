@@ -43,6 +43,8 @@ const CHILD = {
   foot_r: 'ball_r',
 };
 const BOOT_BONES = ['root', 'pelvis', 'thigh_l', 'calf_l', 'foot_l', 'ball_l', 'thigh_r', 'calf_r', 'foot_r', 'ball_r'];
+// Tulang yang vertex suit-nya bisa bersentuhan dengan tangki saat tuck (dada, perut atas, kerah).
+const CHEST_BONES = new Set(['spine_02', 'spine_03', 'clavicle_l', 'clavicle_r', 'neckRoot', 'neck_01']);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const FINGER_CURL = [
   ['index', [0.55, 0.75, 0.5]],
@@ -346,6 +348,140 @@ export async function loadRiderAssets() {
   });
   const restHelmetWorld = helmetAnchor ? suitRest.rest.get(helmetAnchor)?.worldQuaternion.clone() : null;
 
+  // ---- Probe kontak dada & helm terhadap permukaan atas motor (tangki/dash/windscreen) ----
+  // Dada: vertex suit yang dominan pada tulang dada/bahu/kerah. Disimpan dalam ruang bind
+  // (bindMatrix x posisi) beserta bobot skin, supaya posisi dunia per frame cukup
+  // sum(w x (bone.matrixWorld x boneInverse) x p): identik dengan skinning mode attached,
+  // tanpa bergantung pada bindMatrixInverse yang hanya disegarkan saat render.
+  const chestGroups = [];
+  suit.scene.traverse((mesh) => {
+    if (!mesh.isSkinnedMesh) return;
+    const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+    if (!skinIndex || !skinWeight) return;
+    const positions = [];
+    const indices = [];
+    const weights = [];
+    const matrices = [];
+    const point = new THREE.Vector3();
+    let taken = 0;
+    for (let i = 0; i < position.count; i++) {
+      let main = 0;
+      for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, main)) main = k;
+      if (!CHEST_BONES.has(mesh.skeleton.bones[skinIndex.getComponent(i, main)]?.name)) continue;
+      if (taken++ % 2) continue; // separuh vertex sudah cukup rapat untuk deteksi kontak
+      point.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
+      positions.push(point.x, point.y, point.z);
+      for (let k = 0; k < 4; k++) {
+        const bone = skinIndex.getComponent(i, k);
+        const weight = skinWeight.getComponent(i, k);
+        indices.push(bone);
+        weights.push(weight);
+        if (weight > 0 && !matrices[bone]) matrices[bone] = new THREE.Matrix4();
+      }
+    }
+    if (!positions.length) return;
+    chestGroups.push({
+      mesh,
+      positions: new Float32Array(positions),
+      indices: new Uint16Array(indices),
+      weights: new Float32Array(weights),
+      matrices,
+      used: matrices.map((matrix, bone) => (matrix ? bone : -1)).filter((bone) => bone >= 0),
+    });
+  });
+  // Helm & visor kaku terhadap bone helm: simpan vertexnya dalam ruang lokal anchor helm.
+  let helmetProbes = new Float32Array(0);
+  if (helmetAnchor) {
+    root.updateMatrixWorld(true);
+    const toAnchor = helmetAnchor.matrixWorld.clone().invert();
+    const points = [];
+    const v = new THREE.Vector3();
+    for (const scene of [helmet.scene, visor.scene])
+      scene.traverse((mesh) => {
+        if (!mesh.isMesh) return;
+        const count = mesh.geometry.attributes.position.count;
+        // Tiap vertex ke-3 (jarak sampel ~2 cm): galat titik terendah pada helm < 0,5 mm.
+        for (let i = 0; i < count; i += 3) {
+          mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(toAnchor);
+          points.push(v.x, v.y, v.z);
+        }
+      });
+    helmetProbes = new Float32Array(points);
+  }
+  const worstPoint = new THREE.Vector3();
+  const skinMatrix = new THREE.Matrix4();
+  const helmetMatrix = new THREE.Matrix4();
+  /**
+   * Celah terkecil vertex dada ke permukaan motor (surface.toLocal: dunia -> ruang peta,
+   * surface.height: tinggi permukaan). Titik terburuk disimpan di worstPoint (dunia).
+   */
+  const lowestChest = (surface) => {
+    let best = Infinity;
+    let bx = 0;
+    let by = 0;
+    let bz = 0;
+    // Titik lebih tinggi dari puncak motor + margin tidak mungkin perlu dikoreksi.
+    const ceiling = surface.maxHeight + Math.max(0, surface.margin);
+    for (const { mesh, positions, indices, weights, matrices, used } of chestGroups) {
+      const { bones, boneInverses } = mesh.skeleton;
+      for (const bone of used)
+        matrices[bone].multiplyMatrices(surface.toLocal, skinMatrix.multiplyMatrices(bones[bone].matrixWorld, boneInverses[bone]));
+      for (let v = 0, count = positions.length / 3; v < count; v++) {
+        const px = positions[v * 3];
+        const py = positions[v * 3 + 1];
+        const pz = positions[v * 3 + 2];
+        let x = 0;
+        let y = 0;
+        let z = 0;
+        for (let k = v * 4; k < v * 4 + 4; k++) {
+          const w = weights[k];
+          if (w === 0) continue;
+          const e = matrices[indices[k]].elements;
+          x += w * (e[0] * px + e[4] * py + e[8] * pz + e[12]);
+          y += w * (e[1] * px + e[5] * py + e[9] * pz + e[13]);
+          z += w * (e[2] * px + e[6] * py + e[10] * pz + e[14]);
+        }
+        if (y > ceiling) continue;
+        const clear = y - surface.height(x, z);
+        if (clear < best) {
+          best = clear;
+          bx = x;
+          by = y;
+          bz = z;
+        }
+      }
+    }
+    worstPoint.set(bx, by, bz).applyMatrix4(surface.toWorld);
+    return best;
+  };
+  /** Celah terkecil helm/visor (termasuk dagu) ke permukaan motor. */
+  const lowestHelmet = (surface) => {
+    const e = helmetMatrix.multiplyMatrices(surface.toLocal, helmetAnchor.matrixWorld).elements;
+    const ceiling = surface.maxHeight + Math.max(0, surface.margin);
+    let best = Infinity;
+    let bx = 0;
+    let by = 0;
+    let bz = 0;
+    for (let n = 0; n < helmetProbes.length; n += 3) {
+      const px = helmetProbes[n];
+      const py = helmetProbes[n + 1];
+      const pz = helmetProbes[n + 2];
+      const x = e[0] * px + e[4] * py + e[8] * pz + e[12];
+      const y = e[1] * px + e[5] * py + e[9] * pz + e[13];
+      if (y > ceiling) continue;
+      const z = e[2] * px + e[6] * py + e[10] * pz + e[14];
+      const clear = y - surface.height(x, z);
+      if (clear < best) {
+        best = clear;
+        bx = x;
+        by = y;
+        bz = z;
+      }
+    }
+    worstPoint.set(bx, by, bz).applyMatrix4(surface.toWorld);
+    return best;
+  };
+
   const restHipCenter = new THREE.Vector3();
   for (const name of ['thigh_l', 'thigh_r']) {
     const bone = suit.scene.getObjectByName(name);
@@ -370,7 +506,7 @@ export async function loadRiderAssets() {
   const ID_Q = new THREE.Quaternion();
   const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
-  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, hang = 0, gearKick = null }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, hang = 0, gearKick = null, surface = null }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -431,6 +567,33 @@ export async function loadRiderAssets() {
       applySpineDelta(spine01Bone, spineFlex * 0.06, hang * 0.035, hang * 0.008);
       applySpineDelta(spine02Bone, spineFlex * 0.09, hang * 0.04, hang * 0.01);
       applySpineDelta(spine03Bone, spineFlex * 0.08, hang * 0.045, hang * 0.012);
+    }
+
+    // ---- Kontak dengan permukaan motor: boleh menempel, tidak boleh menembus ----
+    // Bila titik terendah berada di bawah `margin`, putar bone pivot ke belakang (pitch
+    // negatif di ruang frame motor) secukupnya. Rotasi kecil di sekitar pivot mengangkat
+    // titik di depannya kira-kira sejauh jarak-depan x sudut, jadi 2-4 iterasi sudah presisi.
+    const margin = surface?.margin ?? 0.005;
+    const inverseFrame = frameQuaternion.clone().invert();
+    const resolveContact = (bone, lowest) => {
+      let clear = lowest(surface);
+      let lift = 0;
+      for (let iteration = 0; iteration < 5 && clear < margin; iteration++) {
+        const pivot = bone.getWorldPosition(new THREE.Vector3());
+        const forward = worstPoint.clone().sub(pivot).applyQuaternion(inverseFrame).z;
+        if (forward < 0.02) break; // titik di belakang pivot tidak bisa diangkat dengan pitch
+        const angle = THREE.MathUtils.clamp((margin - clear) / forward + 0.001, 0, 0.3);
+        applySpineDelta(bone, -angle, 0, 0);
+        lift += angle;
+        clear = lowest(surface);
+      }
+      return { clear, lift };
+    };
+    const clearance = { chest: Infinity, helmet: Infinity, chestLift: 0, helmetLift: 0 };
+    if (surface && spine01Bone && chestGroups.length) {
+      const result = resolveContact(spine01Bone, lowestChest);
+      clearance.chest = result.clear;
+      clearance.chestLift = result.lift;
     }
 
     // Titik kontak dalam ruang dunia; dipakai untuk umpan balik kerb.
@@ -591,6 +754,16 @@ export async function loadRiderAssets() {
       }
       root.updateWorldMatrix(true, true);
 
+      // Dagu helm boleh menempel tangki saat tuck, tetapi helm/visor tidak boleh menembus
+      // tangki, dash, maupun windscreen: angkat kepala dari pangkal leher bila perlu.
+      const neckPivot = neck01Bone || neckRootBone;
+      if (surface && helmetAnchor && neckPivot && helmetProbes.length) {
+        const result = resolveContact(neckPivot, lowestHelmet);
+        clearance.helmet = result.clear;
+        clearance.helmetLift = result.lift;
+        root.updateWorldMatrix(true, true);
+      }
+
       // Posisikan penutup kerah & batang leher di ruang lokal root agar selalu
       // menutup penuh celah antara kerah suit001_male dan bagian bawah helm078.
       const invRoot = root.matrixWorld.clone().invert();
@@ -634,9 +807,9 @@ export async function loadRiderAssets() {
         ? helmetAnchor.localToWorld(helmetCenter.clone())
         : headBone.getWorldPosition(new THREE.Vector3());
       const finalLocal = finalCenterWorld.applyMatrix4(frame.matrixWorld.clone().invert());
-      return { headPosition: finalLocal, contacts };
+      return { headPosition: finalLocal, contacts, clearance };
     }
-    return { contacts };
+    return { contacts, clearance };
   };
 
   return {
