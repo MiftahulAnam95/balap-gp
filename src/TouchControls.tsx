@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Camera, ChevronLeft, ChevronRight, Disc, Disc2, Minus, Plus, Zap, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Disc, Disc2, Zap, type LucideIcon } from "lucide-react";
 import type { Game } from "./game/game.js";
 
 type HoldAction = "left" | "right" | "throttle" | "brake" | "rearBrake";
 
 /** Tampilkan tombol sentuh di perangkat layar sentuh (atau paksa via #touch untuk pengujian). */
-function useTouchDevice() {
+export function useTouchDevice() {
   const [touch, setTouch] = useState(false);
   useEffect(() => {
     const check = () => {
@@ -89,7 +89,7 @@ function HoldButton({
   );
 }
 
-function TapButton({
+export function TapButton({
   game,
   tap,
   label,
@@ -117,8 +117,8 @@ function TapButton({
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <Icon className="size-5" strokeWidth={2.4} />
-      <span className="text-[9px] font-extrabold tracking-wide">{label}</span>
+      <Icon className="size-6 [@media(pointer:coarse)]:size-8" strokeWidth={2.4} />
+      <span className="text-[11px] font-extrabold tracking-wide [@media(pointer:coarse)]:text-sm">{label}</span>
     </button>
   );
 }
@@ -126,7 +126,7 @@ function TapButton({
 /**
  * Kontrol sentuh untuk mobile landscape.
  * Kiri: belok kiri/kanan. Kanan: rem belakang - rem depan - gas (dengan ikon).
- * Tengah: gigi -/+ (mode manual) dan ganti kamera.
+ * Kamera berada tepat di atas minimap dalam HUD; gigi manual tetap lewat keyboard.
  */
 export function TouchControls({ game, active }: { game: Game; active: boolean }) {
   const isTouch = useTouchDevice();
@@ -140,13 +140,6 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
       <div className="pointer-events-auto flex items-end gap-3">
         <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
         <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
-      </div>
-
-      {/* Tengah: gigi manual + kamera */}
-      <div className="tc-center pointer-events-auto mb-0.5 flex items-end gap-1.5">
-        <TapButton game={game} tap="down" label="GIGI -" Icon={Minus} className="h-12 w-12 rounded-xl" />
-        <TapButton game={game} tap="up" label="GIGI +" Icon={Plus} className="h-12 w-12 rounded-xl" />
-        <TapButton game={game} tap="camera" label="KAMERA" Icon={Camera} className="h-12 w-12 rounded-xl" />
       </div>
 
       {/* Kanan: rem belakang - rem depan - gas */}

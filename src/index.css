@@ -85,10 +85,24 @@ canvas {
   .panel-content fieldset { gap: 6px; font-size: clamp(12px, 1.65vw, 14px); margin-bottom: 7px; }
   .panel-content fieldset button { padding: 8px clamp(7px, 1.4vw, 13px); }
   .panel-content button.w-full { padding: 9px 14px; font-size: 14px; }
-  .panel-help :is(dl, span) { display: none; }
-  .panel-content .panel-help { margin: 0; border: 0; padding: 0; }
-  .panel-help p { margin: 0; }
-  .panel-help button::first-letter { text-transform: uppercase; }
+  .panel-help { display: none; }
+}
+
+@media (pointer: coarse) {
+  .hud-map {
+    bottom: 122px;
+    left: 10px;
+    transform: scale(0.66);
+    transform-origin: bottom left;
+  }
+}
+
+/* Di layar landscape pendek, sisakan ruang antara kamera/peta dan tombol belok. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 340px) {
+  .hud-map {
+    bottom: 94px;
+    transform: scale(0.6);
+  }
 }
 
 @keyframes toast-in {
