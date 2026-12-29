@@ -169,6 +169,7 @@ export class Game {
   pause() {
     if (this.phase !== 'running') return;
     this.input.clear();
+    this.rig.setLook(null);
     this.audio.suspend();
     this.setPhase('paused');
   }
@@ -199,6 +200,7 @@ export class Game {
     this.replay.reset();
     this.input.clear();
     this.rig.snap = true;
+    this.rig.setLook(null);
     this.cb.onReplayChange?.();
   }
 
@@ -220,6 +222,7 @@ export class Game {
     this.savedLive = snap;
 
     this.input.clear();
+    this.rig.setLook(null);
     this.audio.start();
     this.audio.resume();
     this.replay.startPlayback();
@@ -245,6 +248,7 @@ export class Game {
       this.savedLive = null;
     }
     this.rig.snap = true;
+    this.rig.setLook(null);
     this.post.valid = false;
     this.input.clear();
 
@@ -375,6 +379,7 @@ export class Game {
     this.timer.sync(this.physics.loc.s);
     this.snapshot();
     this.rig.snap = true;
+    this.rig.setLook(null);
   }
 
   setAuto(auto) {
@@ -526,8 +531,13 @@ export class Game {
         this.bike.setFirstPerson(first);
         this.wasFirst = first;
       }
-      if (running) this.rig.update(dt, v, this.bike);
-      else this.rig.showcase(dt, v);
+      if (running) {
+        this.rig.setLook(this.input.look);
+        this.rig.update(dt, v, this.bike);
+      } else {
+        this.rig.setLook(null);
+        this.rig.showcase(dt, v);
+      }
       if (first) this.bike.updateDash(p.rpm, p.gear, v.speed * 3.6);
       this.updateSun(v, running ? 16 : 0);
     }

@@ -17,6 +17,8 @@ const CONTROLS: [string[], string][] = [
   [["Shift", "E"], "Naik gigi"],
   [["Ctrl", "Q"], "Turun gigi"],
   [["C"], "Ganti kamera"],
+  [["J"], "Lihat kiri"],
+  [["L"], "Lihat kanan"],
   [["V"], "Replay TV"],
   [["R"], "Reset posisi"],
   [["M"], "Suara"],
