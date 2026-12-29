@@ -386,6 +386,7 @@ export class BikeModel {
     this.contact.position.y = 0.013;
     this.ducati = null;
     this.ducatiSockets = null;
+    this.groundY = 0; // tinggi permukaan di bawah motor (diatur Game per frame)
     // Kontak dada/helm pembalap dengan permukaan atas motor aset (lihat buildTopSurface).
     this.topSurface = null;
     this.bodyInverse = new THREE.Matrix4();
@@ -861,37 +862,43 @@ export class BikeModel {
   }
 
   /**
-   * Turunkan poros rebah sampai titik terendah profil ban benar-benar menyentuh aspal.
-   * Titik kontak ban membulat bergeser ke bahu ban saat motor rebah, jadi ketinggian
-   * as roda harus mengikuti profil ban, bukan tetap sebesar radius ban tegak.
+   * Turunkan poros rebah sampai titik terendah ban yang TERLIHAT menyentuh tanah.
+   * Ban Ducati memakai titik ruang bone (lihat ducatiModel.js); ban prosedural hanya
+   * dipakai bila aset Ducati tidak ada. groundY = tinggi permukaan di bawah motor
+   * (rumput sedikit lebih rendah daripada aspal).
    */
   alignGroundContact(wheelie = 0) {
-    const tyreMin = (mesh) => {
-      if (!mesh) return Infinity;
-      const arr = mesh.geometry.attributes.position.array;
-      const e = mesh.matrixWorld.elements;
+    // y dunia terendah dari sekumpulan titik lokal pada satu matriks dunia.
+    const lowestOf = (points, e) => {
       let minY = Infinity;
-      for (let i = 0; i < arr.length; i += 3) {
-        const y = e[1] * arr[i] + e[5] * arr[i + 1] + e[9] * arr[i + 2] + e[13];
+      for (let i = 0; i < points.length; i += 3) {
+        const y = e[1] * points[i] + e[5] * points[i + 1] + e[9] * points[i + 2] + e[13];
         if (y < minY) minY = y;
       }
       return minY;
     };
-    const both = Math.abs(wheelie) <= 0.015 && this.tyreF && this.tyreR;
+    const asset = this.ducati?.tyreContacts;
+    const lowest = (side) => {
+      if (asset?.[side].length)
+        return asset[side].reduce((m, c) => Math.min(m, lowestOf(c.points, c.bone.matrixWorld.elements)), Infinity);
+      const mesh = side === 'front' ? this.tyreF : this.tyreR;
+      return mesh ? lowestOf(mesh.geometry.attributes.position.array, mesh.matrixWorld.elements) : Infinity;
+    };
+
     this.root.updateWorldMatrix(true, true);
-    if (both) {
-      // Profil ban depan (lebih sempit) dan belakang memberi tinggi kontak efektif berbeda
-      // saat rebah. Pitch bodi sangat halus menyeimbangkan keduanya agar sama-sama menapak.
-      const gap = tyreMin(this.tyreF) - tyreMin(this.tyreR);
+    if (Math.abs(wheelie) <= 0.015) {
+      // Pitch bodi sangat halus menyeimbangkan kedua ban agar sama-sama menapak.
+      const gap = lowest('front') - lowest('rear');
       const cosLean = Math.max(0.35, Math.abs(Math.cos(this.lean.rotation.z)));
-      const pitch = clamp(gap / ((FRONT.z - REAR.z) * cosLean), -0.012, 0.045);
-      this.body.rotation.x += pitch;
+      this.body.rotation.x += clamp(gap / ((FRONT.z - REAR.z) * cosLean), -0.045, 0.045);
       this.root.updateWorldMatrix(true, true);
     }
-    const targets = wheelie > 0.015 ? [this.tyreR] : wheelie < -0.015 ? [this.tyreF] : [this.tyreF, this.tyreR];
-    let minY = Infinity;
-    for (const mesh of targets) minY = Math.min(minY, tyreMin(mesh));
-    if (Number.isFinite(minY)) this.lean.position.y -= minY + 0.004; // 4 mm kompresi ban
+    const minY =
+      wheelie > 0.015 ? lowest('rear') : wheelie < -0.015 ? lowest('front') : Math.min(lowest('front'), lowest('rear'));
+    if (Number.isFinite(minY)) {
+      this.lean.position.y -= minY - this.groundY + 0.004; // 4 mm kompresi ban
+      this.root.updateWorldMatrix(true, true);
+    }
   }
 
   /** Layar instrumen, hanya diperbarui saat kamera first-person. */

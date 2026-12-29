@@ -178,6 +178,10 @@ export async function loadDucatiAsset() {
   const materials = new Map();
   const oldMaterials = new Set();
   let brakeMaterial = null;
+  // Kumpulkan mesh ban (depan + belakang) agar BikeModel.alignGroundContact bisa
+  // menghitung titik terendah ban yang sungguhan terlihat — bukan ban prosedural yang
+  // disembunyikan saat aset Ducati aktif.
+  const tyres = [];
   gltf.scene.traverse((object) => {
     if (!object.isMesh) return;
     const source = Array.isArray(object.material) ? object.material[0] : object.material;
@@ -193,6 +197,7 @@ export async function loadDucatiAsset() {
     object.frustumCulled = false;
     if (material.transparent) object.renderOrder = 2;
     if (name === 'mat_brake001') brakeMaterial = material;
+    if (name === 'mat_tyre001_001') tyres.push(object);
   });
   for (const material of oldMaterials) material.dispose();
 
@@ -200,6 +205,30 @@ export async function loadDucatiAsset() {
     boneWithRest(gltf.scene, 'BONE_B_VIS_WHEEL', { front: false }),
     boneWithRest(gltf.scene, 'BONE_F_VIS_WHEEL', { front: true }),
   ].filter(Boolean);
+
+  // Titik ban untuk kontak aspal. Mesh ban di-skin ke bone roda (bukan anak bone di
+  // scene graph), jadi depan/belakang ditentukan dari bone ber-bobot terbesar.
+  // Titik disimpan di ruang lokal bone: posisi dunia = bone.matrixWorld x titik,
+  // otomatis mengikuti putaran roda, setir, dan rebah.
+  const tyreContacts = { front: [], rear: [] };
+  const point = new THREE.Vector3();
+  for (const mesh of tyres) {
+    const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+    const byBone = new Map();
+    for (let i = 0; i < position.count; i++) {
+      let main = 0;
+      for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, main)) main = k;
+      const index = skinIndex.getComponent(i, main);
+      if (!byBone.has(index)) byBone.set(index, []);
+      point.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix).applyMatrix4(mesh.skeleton.boneInverses[index]);
+      byBone.get(index).push(point.x, point.y, point.z);
+    }
+    for (const [index, points] of byBone) {
+      const bone = mesh.skeleton.bones[index];
+      const list = /^BONE_F_/.test(bone.name) ? tyreContacts.front : tyreContacts.rear;
+      list.push({ bone, points: new Float32Array(points) });
+    }
+  }
   // BONE_F_SUSP adalah child dari BONE_HANDLE, jadi cukup memutar BONE_HANDLE
   // agar garpu depan, spatbor, dan roda depan tidak berputar ganda.
   const steering = [
@@ -217,6 +246,7 @@ export async function loadDucatiAsset() {
   return {
     root,
     sockets,
+    tyreContacts,
     brakeMaterial,
     /** Roda berputar sekitar sumbu lokal z; setir mengikuti sumbu fork lokal y. */
     pose(wheelF, wheelR, steer) {
