@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { RotateCw, Smartphone } from "lucide-react";
+import { Maximize2, Minimize2, RotateCw, Smartphone } from "lucide-react";
 import { Game, type LapEvent, type Phase } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { Hud, type HudHandle } from "./Hud";
@@ -185,6 +185,23 @@ function Segmented<T extends string | boolean>({
   );
 }
 
+function FullscreenButton({ active, onClick }: { active: boolean; onClick: () => void }) {
+  const Icon = active ? Minimize2 : Maximize2;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex w-full items-center gap-3 border-2 border-hot bg-hot/15 px-4 py-2.5 text-left text-paper shadow-[0_0_22px_rgb(255_61_20_/_0.2)] transition-colors hover:bg-hot hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+    >
+      <Icon className="size-5 shrink-0 text-hot group-hover:text-ink" strokeWidth={2.5} aria-hidden="true" />
+      <span className="flex flex-col">
+        <span className="wide text-sm font-extrabold uppercase tracking-wide">{active ? "Keluar layar penuh" : "Layar penuh"}</span>
+        <span className="text-[11px] font-medium text-paper/75 group-hover:text-ink">{active ? "Kembali ke tampilan browser" : "Ketuk jika belum otomatis"}</span>
+      </span>
+    </button>
+  );
+}
+
 function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFullscreenGesture: (force?: boolean) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const hud = useRef<HudHandle>(null);
@@ -199,6 +216,13 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   const [, setReplayRev] = useState(0);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
+  const [fullscreenActive, setFullscreenActive] = useState(() => Boolean(document.fullscreenElement));
+
+  useEffect(() => {
+    const syncFullscreen = () => setFullscreenActive(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
 
   // Game tetap hidup setelah pertama kali terbuka, termasuk bila perangkat
   // kembali portrait. Dispose hanya saat halaman benar-benar ditutup.
@@ -305,18 +329,12 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
     <div className="panel-help mt-7 border-t border-paper/15 pt-5">
       <Controls />
       <p className="mt-4 text-[13px] leading-relaxed text-mute">
-        <span>Ctrl + W menutup tab di sebagian besar browser. Untuk turun gigi sambil gas, pakai Q</span>
-        {document.fullscreenEnabled && (
-          <>
-            <span> atau main di </span>
-            <button type="button" onClick={fullscreen} className="font-semibold text-paper underline underline-offset-4 hover:text-hot">
-              layar penuh
-            </button>
-          </>
-        )}
-        <span>.</span>
+        Ctrl + W menutup tab di sebagian besar browser. Untuk turun gigi sambil gas, pakai Q.
       </p>
     </div>
+  );
+  const fullscreenButton = document.fullscreenEnabled && (
+    <FullscreenButton active={fullscreenActive} onClick={fullscreen} />
   );
 
   const hasReplay = game?.hasReplay ?? false;
@@ -365,6 +383,18 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
 
       {game && <TouchControls game={game} active={phase === "running" && !blocked} />}
 
+      {game && phase === "running" && !fullscreenActive && document.fullscreenEnabled && !toast && (
+        <button
+          type="button"
+          onClick={fullscreen}
+          className="pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 hidden -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-paper/60 bg-hot px-4 py-2 text-xs font-extrabold uppercase tracking-wide text-ink shadow-[0_4px_18px_rgb(0_0_0_/_0.5)] transition-colors hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
+          aria-label="Aktifkan layar penuh"
+        >
+          <Maximize2 className="size-4" strokeWidth={2.5} aria-hidden="true" />
+          Layar penuh
+        </button>
+      )}
+
       {toast && phase === "running" && (
         <div className="hud pointer-events-none absolute inset-x-0 top-[12%] flex justify-center">
           <div
@@ -394,10 +424,11 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
           <div className="mt-7">
             <Segmented label="Sirkuit" options={TRACKS} value={trackId} onChange={chooseTrack} />
           </div>
-          <div className="mt-6">
+          <div className="mt-6 space-y-2">
             <Button primary onClick={begin}>
               Mulai balapan
             </Button>
+            {fullscreenButton}
           </div>
           <div className="mt-7">{settings}</div>
           {help}
@@ -414,6 +445,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
             }}>
               Lanjutkan
             </Button>
+            {fullscreenButton}
             <Button
               disabled={!hasReplay}
               onClick={() => {
@@ -444,7 +476,7 @@ export default function App() {
   const fullscreenRetry = useRef(false);
 
   // Jika rotasi tidak memiliki user activation (umum di browser mobile), satu
-  // ketukan pada Mulai/Lanjutkan atau tautan Layar penuh akan mencoba lagi.
+  // ketukan pada Mulai/Lanjutkan atau tombol Layar penuh akan mencoba lagi.
   const onFullscreenGesture = useCallback((force = false) => {
     if (isMobilePortrait() || (!force && !fullscreenRetry.current)) return;
     fullscreenRetry.current = false;

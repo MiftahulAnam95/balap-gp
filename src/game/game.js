@@ -7,6 +7,7 @@ import { BikeModel } from './bikeModel.js';
 import { CameraRig } from './cameraRig.js';
 import { PostFX } from './postfx.js';
 import { GameAudio } from './audio.js';
+import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
 import { ReplaySystem } from './replay.js';
 import { PhotoMode } from './photoMode.js';
@@ -57,6 +58,7 @@ export class Game {
     this.rig = new CameraRig(this.camera);
     this.post = new PostFX(renderer);
     this.audio = new GameAudio();
+    this.kerbHaptics = new KerbHaptics();
     this.photo = null;
     this.input = new Input(
       (a) => this.action(a),
@@ -149,6 +151,7 @@ export class Game {
   // ---------------------------------------------------------------- Alur permainan
   setPhase(p) {
     if (this.phase === p) return;
+    if (p !== 'running') this.kerbHaptics.stop();
     const replayChanged = this.phase === 'replay' || p === 'replay';
     this.phase = p;
     if (replayChanged) {
@@ -368,12 +371,14 @@ export class Game {
   }
 
   placeOnGrid() {
+    this.kerbHaptics.stop();
     this.physics.placeAt(startDistance(this.track), 0);
     this.snapshot();
   }
 
   /** R: kembalikan motor ke tengah lintasan di titik terdekat. Waktu lap terus berjalan. */
   resetBike() {
+    this.kerbHaptics.stop();
     const { s } = this.physics.loc;
     this.physics.placeAt(s, 0);
     this.timer.sync(this.physics.loc.s);
@@ -431,6 +436,7 @@ export class Game {
     while (this.acc >= STEP) {
       for (const k of FIELDS) this.prev[k] = p[k];
       p.step(STEP, this.input.read());
+      this.kerbHaptics.update(p.surface, p.v, STEP);
       const ev = this.timer.update(STEP, p.loc.s);
       if (ev) {
         if (ev.type === 'start') {
@@ -603,6 +609,7 @@ export class Game {
   }
 
   dispose() {
+    this.kerbHaptics.stop();
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('blur', this.onBlur);

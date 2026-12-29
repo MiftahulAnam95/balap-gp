@@ -73,6 +73,8 @@ export class GameAudio {
     this.squeal = this.noise('bandpass', 1350, 9, this.master);
     this.brake = this.noise('bandpass', 3400, 3, this.master);
     this.rough = this.noise('lowpass', 170, 1, this.master);
+    // Rattle kerb: tekstur pita kerb terdengar jelas di atas deru mesin/angin.
+    this.kerbRattle = this.noise('bandpass', 340, 1.2, this.master);
   }
 
   noise(type, freq, q, dest) {
@@ -148,6 +150,7 @@ export class GameAudio {
       set(this.squeal.out.gain, 0, 0.03);
       set(this.brake.out.gain, 0, 0.03);
       set(this.rough.out.gain, 0, 0.03);
+      set(this.kerbRattle.out.gain, 0, 0.008);
       return;
     }
     const doppler = mod?.doppler ?? 1;
@@ -182,6 +185,13 @@ export class GameAudio {
     const flutter = p.surface === SURFACE.KERB ? 0.55 + 0.45 * Math.sign(Math.sin(p.loc.s * 3.9)) : 1;
     set(this.rough.out.gain, rough * flutter * clamp(p.v / 25, 0, 1) * gain, 0.012);
     set(this.rough.f.frequency, p.surface === SURFACE.GRAVEL ? 700 : 190, 0.05);
+
+    // Denyut suara mengikuti garis-garis kerb, bukan frame rate. Pada permukaan
+    // lain (atau motor nyaris diam) gain segera turun ke nol.
+    const kerbSpeed = p.surface === SURFACE.KERB ? clamp((p.v - 4) / 22, 0, 1) : 0;
+    const rib = 0.3 + 0.7 * Math.max(0, Math.sin(p.loc.s * 3.9));
+    set(this.kerbRattle.out.gain, kerbSpeed * (0.22 + 0.4 * rib) * gain, 0.008);
+    set(this.kerbRattle.f.frequency, 260 + clamp(p.v, 0, 85) * 3, 0.03);
   }
 
   setMuted(m) {

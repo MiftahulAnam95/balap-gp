@@ -1,6 +1,8 @@
 import { useMemo, useRef, useImperativeHandle, type Ref } from "react";
+import { Camera } from "lucide-react";
 import type { Game } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
+import { TapButton, useTouchDevice } from "./TouchControls";
 
 export type HudHandle = { update: (g: Game) => void };
 
@@ -108,6 +110,7 @@ export function Hud({
   const dot = useRef<SVGGElement>(null);
   const wrong = useRef<HTMLDivElement>(null);
   const cache = useRef(new Map<Element, string>());
+  const isTouch = useTouchDevice();
 
   // Ditulis langsung ke DOM tiap frame; React tidak me-render ulang saat balapan.
   useImperativeHandle(ref, () => ({
@@ -212,10 +215,19 @@ export function Hud({
         Salah arah
       </div>
 
-      {/* Kiri bawah: peta — di HP digeser ke atas tombol belok & diperkecil */}
-      <div
-        className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""} [@media(pointer:coarse)]:bottom-[122px] [@media(pointer:coarse)]:left-[10px] [@media(pointer:coarse)]:origin-bottom-left [@media(pointer:coarse)]:scale-[0.66]`}
-      >
+      {/* Kiri bawah: kamera tepat di atas peta; keduanya naik di atas tombol belok di HP. */}
+      <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
+        {isTouch && !paused && !replaying && (
+          <div className="pointer-events-auto mb-2">
+            <TapButton
+              game={game}
+              tap="camera"
+              label="KAMERA"
+              Icon={Camera}
+              className="h-12 w-12 rounded-xl [@media(pointer:coarse)]:h-[76px] [@media(pointer:coarse)]:w-[76px]"
+            />
+          </div>
+        )}
         <Minimap key={game.trackId} track={game.track} dot={dot} />
       </div>
 
