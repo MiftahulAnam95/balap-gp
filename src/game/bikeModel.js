@@ -229,6 +229,7 @@ export class BikeModel {
       rim: mat({ color: 0xff3d14, roughness: 0.4, metalness: 0.4 }),
       disc: mat({ color: 0x3a3c40, roughness: 0.5, metalness: 0.7, emissive: 0xff3a08, emissiveIntensity: 0 }),
       suit: mat({ map: TX.suitBackTexture(), roughness: 0.55 }),
+      neck: mat({ color: 0x9e1b24, roughness: 0.55, metalness: 0.05 }),
       white: mat({ color: 0xf4f2ec, roughness: 0.5 }),
       hot: mat({ color: 0xff3d14, roughness: 0.5 }),
       helmet: mat({ map: TX.helmetTexture(), roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }, THREE.MeshPhysicalMaterial),
@@ -264,6 +265,9 @@ export class BikeModel {
     this.ducati = null;
     this.ducatiSockets = null;
     this.assetRider = null;
+    this.assetNeckBone = null;
+    this.assetHelmetMesh = null;
+    this._helmetCenter = null;
     this.firstPerson = false;
     this.disposed = false;
     this.lastState = null;
@@ -312,6 +316,9 @@ export class BikeModel {
       }
       this.chassis.add(asset.root);
       this.assetRider = asset;
+      this.assetNeckBone = asset.root.getObjectByName('neck_01');
+      this.assetHelmetMesh = asset.root.getObjectByName('helmet078');
+      this._helmetCenter = null;
       this.setFirstPerson(this.firstPerson);
       if (this.lastState) this.update(0, this.lastState);
     } catch (error) {
@@ -321,6 +328,9 @@ export class BikeModel {
         asset.dispose();
       }
       this.assetRider = null;
+      this.assetNeckBone = null;
+      this.assetHelmetMesh = null;
+      this._helmetCenter = null;
       this.setFirstPerson(this.firstPerson);
       console.error('Gagal memuat suit/boots rider; menggunakan rider procedural.', error);
     }
@@ -618,6 +628,12 @@ export class BikeModel {
     this.shoulder = [V(0.19, 0.45, 0.0), V(-0.19, 0.45, 0.0)];
     this.hip = [V(0.1, -0.01, 0.02), V(-0.1, -0.01, 0.02)];
     this.neck = V(0, 0.6, 0.0);
+    // Leher dinamis mengisi sambungan suit/helm baik pada aset maupun fallback.
+    // Geometri berporos +Y dengan panjang satu meter; updateNeck() menyesuaikan
+    // posisi, orientasi, dan panjangnya setiap frame.
+    this.neckMesh = this.add(rider, new THREE.CylinderGeometry(0.052, 0.065, 1, 12, 1, false), M.neck);
+    this.neckMesh.name = 'riderNeck';
+    this.neckMesh.frustumCulled = false;
 
     // ---- helm
     this.head = new THREE.Group();
@@ -697,7 +713,51 @@ export class BikeModel {
     this.torso.visible = !assetMode && !on;
     for (const m of [...this.upper, ...this.fore, ...this.hands]) m.visible = !assetMode;
     for (const m of [...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !assetMode && !on;
+    // Leher tetap mengikuti rider aset; pada first-person seluruh rider disembunyikan.
+    this.neckMesh.visible = !on;
     this.screen.visible = !this.ducati;
+  }
+
+  /** Sambungkan pangkal leher suit ke pusat helm tanpa memisahkan mesh aset. */
+  updateNeck() {
+    const mesh = this.neckMesh;
+    if (!mesh?.visible) return;
+    // Cukup perbarui subtree chassis/rider; mesh Ducati yang besar berada di body.
+    this.chassis.updateWorldMatrix(true, true);
+
+    let base = null;
+    let center = null;
+    if (this.assetRider) {
+      const neckBone = this.assetNeckBone;
+      const helmet = this.assetHelmetMesh;
+      if (neckBone && helmet?.geometry) {
+        base = neckBone.getWorldPosition(V(0, 0, 0));
+        if (!this._helmetCenter) {
+          helmet.geometry.computeBoundingBox();
+          this._helmetCenter = helmet.geometry.boundingBox.getCenter(V(0, 0, 0));
+        }
+        // Helm sumber adalah rigid single-bone mesh. Transform mesh (bukan bone
+        // dengan nama sama pada visor) memberi pusat geometri yang sebenarnya.
+        center = helmet.localToWorld(this._helmetCenter.clone());
+      }
+    }
+    if (!base || !center) {
+      // Fallback procedural: torso.matrixWorld dan head berada dalam hierarki
+      // yang sama dengan rider, sehingga keduanya tetap terkunci saat motor rebah.
+      base = V(0, 0, 0).copy(this.neck).applyMatrix4(this.torso.matrixWorld);
+      center = this.head.getWorldPosition(V(0, 0, 0));
+    }
+
+    const riderInverse = this.rider.matrixWorld.clone().invert();
+    base.applyMatrix4(riderInverse);
+    center.applyMatrix4(riderInverse);
+    const direction = center.clone().sub(base);
+    const length = direction.length();
+    if (length < 1e-5) direction.set(0, 1, 0);
+    else direction.normalize();
+    mesh.position.copy(base).addScaledVector(direction, Math.max(length, 0.015) * 0.5);
+    mesh.quaternion.setFromUnitVectors(UP, direction);
+    mesh.scale.set(1, Math.max(length, 0.015), 1);
   }
 
   /**
@@ -793,6 +853,9 @@ export class BikeModel {
     const st = -s.steer * (0.05 + 0.2 * slow) - s.lean * 0.045;
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
+    // Bone roda Ducati memakai sumbu lokal z; rotasi procedural wheelF/wheelR
+    // saja tidak cukup karena roda aset berada di hierarchy glTF yang berbeda.
+    this.ducati?.pose(s.wheelF, s.wheelR, st);
     this.alignGroundContact(w);
     this.contact.position.x = -Math.sin(s.lean) * 0.06;
     this.contact.material.opacity = 1 - 4 * Math.abs(w);
@@ -860,7 +923,9 @@ export class BikeModel {
     torso.updateMatrix();
 
     const n = V(0, 0, 0).copy(this.neck).applyMatrix4(torso.matrix);
-    this.head.position.copy(n).add(TMP2.set(-hang * 0.085, 0.055 + brake * 0.02 - tuck * 0.02 - ah * 0.045, 0.075));
+    // Saat hang-off helm mengikuti bahu ke sisi dalam tetapi tetap terangkat
+    // agar tidak masuk fairing. Kenaikan nol pada pose netral/idle.
+    this.head.position.copy(n).add(TMP2.set(-hang * 0.085, 0.055 + brake * 0.02 - tuck * 0.02 + ah * 0.08, 0.075));
     this.head.rotation.order = 'YXZ';
     this.head.rotation.set(0.2 + tuck * 0.06, -look * 0.45, -hang * 0.42);
 
@@ -979,11 +1044,18 @@ export class BikeModel {
       assetLegs[i] = { ankle: ankle.clone(), pole: pole.clone(), bootQuaternion: boot.quaternion.clone() };
     }
 
+    // Socket duduk menjaga posisi netral tetap di jok Ducati. Saat hang-off,
+    // pinggul berpindah bersama torso agar suit tidak tertinggal/menembus tank.
+    const hipCenter = V(0, 0, 0).copy(this.hip[0]).add(this.hip[1]).multiplyScalar(0.5).applyMatrix4(torso.matrix);
+    const hipPosition = sockets?.rider
+      ? sockets.rider.clone().lerp(hipCenter, THREE.MathUtils.smoothstep(ah, 0, 0.35))
+      : hipCenter;
+
     if (this.assetRider && assetArms[0] && assetArms[1] && assetLegs[0] && assetLegs[1]) {
       const assetPose = this.assetRider.pose({
         torsoPosition: torso.position.clone(),
         torsoQuaternion: torso.quaternion.clone(),
-        hipPosition: sockets?.rider || null,
+        hipPosition,
         arms: assetArms,
         legs: assetLegs,
         lengths: { upper: this.U, lower: this.F, thigh: this.T, calf: this.S },
@@ -992,6 +1064,7 @@ export class BikeModel {
       });
       if (assetPose?.headPosition) this.head.position.copy(assetPose.headPosition);
     }
+    this.updateNeck();
   }
 
   dispose() {
