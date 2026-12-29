@@ -1,19 +1,15 @@
 /** Keyboard berbasis status tombol, jadi kombinasi tombol apa pun bisa ditahan bersamaan. */
 const HOLD = {
   KeyW: 'throttle',
+  ArrowUp: 'throttle',
   KeyS: 'brake',
-  ArrowUp: 'riderForward',
-  ArrowDown: 'riderBack',
+  ArrowDown: 'brake',
   KeyA: 'left',
   ArrowLeft: 'left',
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'rearBrake',
-  KeyK: 'lookBack',
-  KeyJ: 'lookLeft',
-  KeyL: 'lookRight',
 };
-const VIRTUAL_HOLD = new Set(['throttle', 'brake', 'left', 'right']);
 const TAP = {
   ShiftLeft: 'up',
   ShiftRight: 'up',
@@ -22,19 +18,67 @@ const TAP = {
   ControlRight: 'down',
   KeyQ: 'down',
   KeyC: 'camera',
+  KeyV: 'replay',
   KeyR: 'reset',
   KeyM: 'mute',
   Escape: 'pause',
 };
 
+const REPLAY_TAP = {
+  Space: 'replayTogglePlay',
+  KeyK: 'replayTogglePlay',
+  KeyC: 'camera',
+  KeyP: 'photo',
+  ArrowLeft: 'replayBack',
+  KeyA: 'replayBack',
+  ArrowRight: 'replayForward',
+  KeyD: 'replayForward',
+  Digit1: 'speed05',
+  Digit2: 'speed10',
+  Digit3: 'speed20',
+  KeyH: 'toggleHud',
+  KeyM: 'mute',
+  KeyV: 'replayExit',
+  Escape: 'pause',
+};
+
 export class Input {
-  constructor(onAction, isPlaying) {
+  constructor(onAction, getPhase) {
     this.keys = new Set();
-    this.virtual = new Set();
+    // Status tombol virtual sentuh (mobile). Struktur sama seperti keyboard
+    // sehingga gas + rem + belok bisa ditahan bersamaan (multi-touch).
+    this.touch = { throttle: false, brake: false, rearBrake: false, left: false, right: false };
+    this.setTouch = (action, pressed) => {
+      const on = !!pressed;
+      if (action === 'left' || action === 'right') {
+        this.touch[action] = on;
+        if (on) this.lastSteer = action === 'left' ? -1 : 1;
+      } else if (action in this.touch) {
+        this.touch[action] = on;
+      }
+    };
+    // Aksi sekali-tekan dari tombol virtual (gigi, kamera).
+    this.tap = (a) => onAction(a);
     this.lastSteer = 0;
-    this.lastRiderLean = 0;
     this.down = (e) => {
-      if (!isPlaying()) {
+      const phase = getPhase();
+      if (phase === 'photo') {
+        if (e.code === 'Escape' || (e.code === 'KeyP' && !e.ctrlKey && !e.metaKey)) {
+          e.preventDefault();
+          if (!e.repeat) onAction('photo');
+        }
+        return;
+      }
+      if (phase === 'replay') {
+        if (e.ctrlKey || e.metaKey) return;
+        if (e.target instanceof HTMLSelectElement && (e.code === 'Space' || e.code.startsWith('Arrow'))) return;
+        const act = REPLAY_TAP[e.code];
+        if (!act) return;
+        e.preventDefault();
+        if (!e.repeat || act === 'replayBack' || act === 'replayForward') onAction(act);
+        return;
+      }
+      if (phase !== 'running') {
         if (e.code === 'Escape' && !e.repeat) onAction('pause');
         return;
       }
@@ -48,56 +92,33 @@ export class Input {
         this.keys.add(e.code);
         if (hold === 'left') this.lastSteer = -1;
         if (hold === 'right') this.lastSteer = 1;
-        if (hold === 'riderForward') this.lastRiderLean = 1;
-        if (hold === 'riderBack') this.lastRiderLean = -1;
       } else onAction(tap);
     };
     this.up = (e) => this.keys.delete(e.code);
     this.clear = () => {
       this.keys.clear();
-      this.virtual.clear();
+      for (const action in this.touch) this.touch[action] = false;
     };
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
     window.addEventListener('blur', this.clear);
-    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0, look: null, riderLean: 0 };
-    this.look = null;
-  }
-
-  /** Input dari tombol touch/pointer tanpa mengubah status keyboard. */
-  setVirtualHold(action, active) {
-    if (!VIRTUAL_HOLD.has(action)) return;
-    if (active) {
-      this.virtual.add(action);
-      if (action === 'left') this.lastSteer = -1;
-      if (action === 'right') this.lastSteer = 1;
-    } else this.virtual.delete(action);
+    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0 };
   }
 
   read() {
-    let l = false;
-    let r = false;
-    let riderForward = false;
-    let riderBack = false;
+    // Gabungkan keyboard + tombol virtual sentuh (OR), jadi keduanya bisa dipakai bergantian.
+    let l = this.touch.left;
+    let r = this.touch.right;
     const s = this.state;
-    s.throttle = s.brake = s.rearBrake = 0;
-    s.look = null;
-    const actions = [...this.keys].map((key) => HOLD[key]).concat([...this.virtual]);
-    for (const a of actions) {
-      if (!a) continue;
+    s.throttle = this.touch.throttle ? 1 : 0;
+    s.brake = this.touch.brake ? 1 : 0;
+    s.rearBrake = this.touch.rearBrake ? 1 : 0;
+    for (const k of this.keys) {
+      const a = HOLD[k];
       if (a === 'left') l = true;
       else if (a === 'right') r = true;
-      else if (a === 'lookBack') s.look = 'back';
-      else if (a === 'lookLeft') s.look = 'left';
-      else if (a === 'lookRight') s.look = 'right';
-      else if (a === 'riderForward') riderForward = true;
-      else if (a === 'riderBack') riderBack = true;
       else s[a] = 1;
     }
-    // tombol yang terakhir ditekan menang bila beberapa tombol pandang ditahan bersamaan
-    this.look = s.look;
-    // +1 = lean depan/stoppie, -1 = lean belakang/wheelie
-    s.riderLean = riderForward && riderBack ? this.lastRiderLean : riderForward ? 1 : riderBack ? -1 : 0;
     // kiri + kanan ditekan bersamaan: tombol terakhir yang menang
     s.steer = l && r ? this.lastSteer : r ? 1 : l ? -1 : 0;
     return s;

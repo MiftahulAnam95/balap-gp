@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { HALF_WIDTH } from './track.js';
+import { HALF_WIDTH, startDistance } from './track.js';
 import * as TX from './textures.js';
 
 const { rand } = TX;
@@ -36,7 +36,7 @@ const M4 = new THREE.Matrix4();
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
 /** Pita sepanjang lintasan antara offset lateral a(i) dan b(i). */
-function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong = 4, color, worldUv = 0 } = {}) {
+function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong = 4, color, worldUv = 0, skip = null } = {}) {
   const { N, px, pz, tx, tz, length } = track;
   const pos = [];
   const uv = [];
@@ -59,6 +59,7 @@ function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong =
     }
     if (i < N) {
       const n = (i + 1) % N;
+      if (skip && (skip(k) || skip(n))) continue;
       if (Math.abs(db - da) < 0.04 && Math.abs(b(n) - a(n)) < 0.04) continue;
       const w = cols + 1;
       for (let c = 0; c < cols; c++) {
@@ -73,6 +74,62 @@ function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong =
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   if (color) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Pita run-off bermotif batik yang melengkung mengikuti radius luar tikungan tanpa distorsi aspek. */
+function batikRibbon(track, sd) {
+  const { N, px, pz, tx, tz } = track;
+  const D = sd.dir;
+  const maxW = sd.batikMax;
+  const tileLen = (48 / 28) * maxW;
+  const cols = 8;
+  const pos = [];
+  const uv = [];
+  const index = [];
+  let arc = 0;
+  let prevMx = 0;
+  let prevMz = 0;
+  const pit = track.pit;
+  for (let i = 0; i <= N; i++) {
+    const k = i % N;
+    const minFromPit = pit && D < 0 && pit.active[k] ? Math.abs(pit.out[k]) + 0.25 : 0;
+    const baseD = Math.max(HALF_WIDTH + sd.kerb[k] + 0.45, minFromPit);
+    const bw = sd.batik[k];
+    const midD = D * (baseD + maxW * 0.5);
+    const mx = px[k] - tz[k] * midD;
+    const mz = pz[k] + tx[k] * midD;
+    if (i > 0) {
+      if (bw <= 0.01 && sd.batik[(i - 1) % N] <= 0.01) arc = 0;
+      else arc += Math.hypot(mx - prevMx, mz - prevMz);
+    }
+    prevMx = mx;
+    prevMz = mz;
+    const u = arc / tileLen;
+    for (let c = 0; c <= cols; c++) {
+      const f = c / cols;
+      const localW = bw * f;
+      const d = D * (baseD + localW);
+      pos.push(px[k] - tz[k] * d, 0.015 - 0.002 * f, pz[k] + tx[k] * d);
+      uv.push(u, Math.min(1, localW / maxW));
+    }
+    if (i < N) {
+      const n = (i + 1) % N;
+      if (bw < 0.03 && sd.batik[n] < 0.03) continue;
+      const w = cols + 1;
+      for (let c = 0; c < cols; c++) {
+        const p = i * w + c;
+        if (D >= 0) index.push(p, p + 1, p + w, p + 1, p + w + 1, p + w);
+        else index.push(p, p + w, p + 1, p + 1, p + w, p + w + 1);
+      }
+    }
+  }
+  if (!index.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
@@ -168,10 +225,18 @@ function treeGeometry(detail = 1) {
   return mergeGeometries(parts);
 }
 
+/**
+ * Membangun seluruh dunia sirkuit. Tribun, pagar, pit, dan gantry ditempatkan otomatis
+ * di atas ruas lurus yang terdeteksi, dengan pemeriksaan jarak supaya tidak menabrak lintasan.
+ */
 export function buildEnvironment(track, renderer, scene) {
   const root = new THREE.Group();
   scene.add(root);
-  const { N, ds, length, sides } = track;
+  const { N, ds, length, sides, straights, bounds } = track;
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cz = (bounds.minZ + bounds.maxZ) / 2;
+  const hw = (bounds.maxX - bounds.minX) / 2;
+  const hh = (bounds.maxZ - bounds.minZ) / 2;
   const disposables = makeSky(renderer, scene);
   TX.setSeed(1337);
 
@@ -185,13 +250,27 @@ export function buildEnvironment(track, renderer, scene) {
     root.add(o);
     return o;
   };
+  const arcDist = (a, b) => {
+    const d = Math.abs(a - b) % length;
+    return Math.min(d, length - d);
+  };
+  /** Titik (x,z) bebas dari lintasan, mengabaikan bagian lintasan dalam `skip` meter dari sC. */
+  const clearAt = (x, z, sC, skip, clear) => {
+    for (let j = 0; j < N; j += 3) {
+      if (arcDist(j * ds, sC) < skip) continue;
+      const dx = x - track.px[j];
+      const dz = z - track.pz[j];
+      if (dx * dx + dz * dz < clear * clear) return false;
+    }
+    return true;
+  };
 
   // ---------------------------------------------------------------- Tanah & rumput
   const grass = TX.grassTexture();
   {
     const size = 3600;
     const seg = 120;
-    const g = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2).translate(60, -0.03, 380);
+    const g = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2).translate(cx, -0.03, cz);
     const p = g.attributes.position;
     const uv = [];
     const col = [];
@@ -229,20 +308,67 @@ export function buildEnvironment(track, renderer, scene) {
   mesh(road, roadMat);
 
   const paint = lit({ color: 0xe9e8e2, roughness: 0.62 });
-  mesh(ribbon(track, () => -HALF_WIDTH + 0.12, () => -HALF_WIDTH + 0.3, { ya: 0.012, yb: 0.012 }), paint);
+  const pit = track.pit;
+  const openPitMouth = (i) => !!(pit && pit.active[i % N] && pit.in[i % N] > -7.2);
+  mesh(ribbon(track, () => -HALF_WIDTH + 0.12, () => -HALF_WIDTH + 0.3, { ya: 0.012, yb: 0.012, skip: openPitMouth }), paint);
+  if (pit) {
+    // Garis putus-putus di mulut cabang masuk pit entry & penggabungan akhir pit exit ke Tikungan 1.
+    mesh(ribbon(track, () => -HALF_WIDTH + 0.12, () => -HALF_WIDTH + 0.3, { ya: 0.012, yb: 0.012, skip: (i) => !openPitMouth(i) || i % 4 >= 2 }), paint);
+  }
   mesh(ribbon(track, () => HALF_WIDTH - 0.3, () => HALF_WIDTH - 0.12, { ya: 0.012, yb: 0.012 }), paint);
 
   const kerbMat = lit({ map: TX.kerbTexture(), roughness: 0.6 });
-  const runMat = lit({ map: asphalt, color: 0xffffff, roughness: 0.92 });
-  const gravelMat = lit({ map: TX.gravelTexture(), roughness: 1 });
+  const runMat = lit({ map: asphalt, color: 0xb2b6bc, roughness: 0.92 });
+  const gravelMat = lit({ map: TX.gravelTexture(), color: 0xffe5ba, bumpMap: bump, bumpScale: 0.9, roughness: 1 });
+  const hasBatik = sides.some((sd) => sd.batikMax > 0);
+  const batikMat = hasBatik
+    ? lit({ map: TX.batikRunoffTexture(), bumpMap: bump, bumpScale: 0.35, roughness: 0.78, polygonOffset: true, polygonOffsetFactor: -1 })
+    : null;
+  const vergeMat = hasBatik ? lit({ color: 0x0d8a59, roughness: 0.75 }) : null;
   for (const sd of sides) {
     const D = sd.dir;
     const e1 = (i) => D * (HALF_WIDTH + sd.kerb[i]);
     const e2 = (i) => D * (HALF_WIDTH + sd.kerb[i] + sd.runoff[i]);
     const e3 = (i) => D * (HALF_WIDTH + sd.kerb[i] + sd.runoff[i] + sd.gravel[i]);
     mesh(ribbon(track, () => D * (HALF_WIDTH - 0.02), e1, { ya: 0.008, yb: 0.055, uvAlong: 3.2 }), kerbMat);
-    mesh(ribbon(track, e1, e2, { ya: 0.004, yb: 0.0, worldUv: 4 }), runMat);
-    mesh(ribbon(track, e2, e3, { ya: -0.004, yb: -0.006, worldUv: 3 }), gravelMat);
+    mesh(ribbon(track, e1, e2, { ya: 0.006, yb: 0.004, worldUv: 4 }), runMat);
+    if (pit && D < 0) {
+      const gIn = (i) => (pit.active[i] ? Math.min(e2(i), pit.out[i]) : e2(i));
+      const gOut = (i) => (pit.active[i] ? -(Math.abs(gIn(i)) + sd.gravel[i]) : e3(i));
+      mesh(ribbon(track, gIn, gOut, { ya: 0.004, yb: 0.002, worldUv: 3 }), gravelMat);
+    } else {
+      mesh(ribbon(track, e2, e3, { ya: 0.004, yb: 0.002, worldUv: 3 }), gravelMat);
+    }
+    if (sd.batikMax > 0 && batikMat) {
+      const bg = batikRibbon(track, sd);
+      if (bg) mesh(bg, batikMat);
+      const noBatik = (i) => sd.batik[i % N] < 0.04;
+      const bBase = (i) => {
+        const k = i % N;
+        const minFromPit = pit && D < 0 && pit.active[k] ? Math.abs(pit.out[k]) + 0.25 : 0;
+        return Math.max(HALF_WIDTH + sd.kerb[k] + 0.45, minFromPit);
+      };
+      const vIn = (i) => D * (HALF_WIDTH + sd.kerb[i]);
+      const vOut = (i) => D * (bBase(i) + 0.01);
+      mesh(ribbon(track, vIn, vOut, { ya: 0.016, yb: 0.015, skip: (i) => noBatik(i) || !!(pit && D < 0 && pit.active[i % N]) }), vergeMat);
+      const bIn = (i) => D * (bBase(i) - 0.02 + sd.batik[i]);
+      const bOut = (i) => D * (bBase(i) + 0.2 + sd.batik[i]);
+      mesh(ribbon(track, bIn, bOut, { ya: 0.014, yb: 0.013, skip: noBatik }), paint);
+    }
+  }
+  if (pit) {
+    const noPit = (i) => !pit.active[i % N];
+    const pitRoadMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.45, roughness: 0.84, color: 0xbec1c6 });
+    mesh(ribbon(track, (i) => pit.out[i], (i) => pit.in[i], { ya: 0.01, yb: 0.01, worldUv: 3.5, skip: noPit }), pitRoadMat);
+    // Garis marka tepi luar dan tepi dalam jalur pit entry, pitlane, serta pit exit.
+    mesh(ribbon(track, (i) => pit.out[i] + 0.12, (i) => pit.out[i] + 0.3, { ya: 0.014, yb: 0.014, skip: noPit }), paint);
+    mesh(ribbon(track, (i) => pit.in[i] - 0.3, (i) => pit.in[i] - 0.12, { ya: 0.014, yb: 0.014, skip: (i) => noPit(i) || openPitMouth(i) }), paint);
+    // Garis pemisah lajur kerja garasi vs lajur cepat pitlane di depan bangunan pit.
+    const noGar = (i) => !pit.garages[i % N];
+    mesh(ribbon(track, () => -16.6, () => -16.42, { ya: 0.014, yb: 0.014, skip: noGar }), paint);
+    // Garis batas pitwall ke lintasan utama sebagai strip aspal/bahu bersih.
+    const noWall = (i) => !pit.wall[i % N];
+    mesh(ribbon(track, (i) => pit.wallIn[i], () => -HALF_WIDTH + 0.12, { ya: 0.007, yb: 0.007, worldUv: 4, skip: noWall }), runMat);
   }
 
   // ---------------------------------------------------------------- Pagar pembatas + papan sponsor
@@ -257,6 +383,7 @@ export function buildEnvironment(track, renderer, scene) {
     const k = ((i % N) + N) % N;
     return [track.px[k] - track.tz[k] * d, y, track.pz[k] + track.tx[k] * d];
   };
+  const zones = []; // area terlarang untuk pohon: [x, z, radius]
   {
     const pos = [];
     const uv = [];
@@ -270,13 +397,14 @@ export function buildEnvironment(track, renderer, scene) {
         const s = mid * ds;
         const main = s > length - 480 || s < 440;
         let row;
-        if (sd.runoff[mid] > 5) row = b % 6 === 0 ? 5 : 7;
+        if (sd.runoff[mid] > 5 || sd.gravel[mid] > 6) row = b % 6 === 0 ? 5 : 7;
         else if (main && sd.dir > 0) row = (Math.floor(b / 3) * 2 + 1) % 7;
         else if (main || Math.floor(b / 12) % 3 !== 1) row = Math.floor(b / 2) % 7;
         else row = 8;
         const v1 = 1 - row / TX.BOARD_ROWS - 0.002;
         const v0 = 1 - (row + 1) / TX.BOARD_ROWS + 0.002;
         for (let i = i0; i < i1; i++) {
+          if (!sd.visible[i % N] || !sd.visible[(i + 1) % N]) continue;
           let ua = (i - i0) / (i1 - i0);
           let ub = (i + 1 - i0) / (i1 - i0);
           // sisi kanan dicermin supaya tulisan terbaca dari lintasan
@@ -291,9 +419,10 @@ export function buildEnvironment(track, renderer, scene) {
           const C = pt(i + 1, db, WALL_H);
           const E = pt(i, da, WALL_H);
           const quad = sd.dir < 0 ? [A, B, C, A, C, E] : [A, C, B, A, E, C];
-          const uvs = sd.dir < 0
-            ? [[ua, v0], [ub, v0], [ub, v1], [ua, v0], [ub, v1], [ua, v1]]
-            : [[ua, v0], [ub, v1], [ub, v0], [ua, v0], [ua, v1], [ub, v1]];
+          const uvs =
+            sd.dir < 0
+              ? [[ua, v0], [ub, v0], [ub, v1], [ua, v0], [ub, v1], [ua, v1]]
+              : [[ua, v0], [ub, v1], [ub, v0], [ua, v0], [ua, v1], [ub, v1]];
           quad.forEach((q) => pos.push(...q));
           uvs.forEach((q) => uv.push(...q));
         }
@@ -308,53 +437,54 @@ export function buildEnvironment(track, renderer, scene) {
       const D = sd.dir;
       const w = (i) => D * sd.wall[i];
       const o = (i) => D * (sd.wall[i] + 0.4);
-      const top = mesh(ribbon(track, w, o, { ya: WALL_H, yb: WALL_H, uvAlong: 3 }), concrete);
+      const hidden = (i) => !sd.visible[i % N];
+      const top = mesh(ribbon(track, w, o, { ya: WALL_H, yb: WALL_H, uvAlong: 3, skip: hidden }), concrete);
       top.castShadow = true;
-      const back = mesh(ribbon(track, o, (i) => D * (sd.wall[i] + 0.55), { ya: WALL_H, yb: -0.05, uvAlong: 3 }), concrete);
+      const back = mesh(ribbon(track, o, (i) => D * (sd.wall[i] + 0.55), { ya: WALL_H, yb: -0.05, uvAlong: 3, skip: hidden }), concrete);
       back.castShadow = true;
     }
   }
 
-  // Pagar kawat tinggi di belakang tembok pada trek lurus dan depan tribun.
-  const fenceZones = [
-    [0, length - 470, length + 430],
-    [0, 470, 640],
-    [0, 1610, 1760],
-    [1, 1560, 1760],
-    [0, 2900, 3080],
-    [0, 3560, 3720],
-  ];
+  // Pagar kawat tinggi di atas tembok pada setiap ruas lurus.
   {
     const pos = [];
     const uv = [];
     const posts = [];
-    for (const [side, s0, s1] of fenceZones) {
-      const sd = sides[side];
-      for (let i = Math.floor(s0 / ds); i < s1 / ds; i++) {
-        const k = i % N;
-        const n = (i + 1) % N;
-        const a = sd.dir * (sd.wall[k] + 0.2);
-        const b = sd.dir * (sd.wall[n] + 0.2);
-        const A = pt(i, a, WALL_H);
-        const B = pt(i + 1, b, WALL_H);
-        const C = pt(i + 1, b, 3.7);
-        const E = pt(i, a, 3.7);
-        [A, B, C, A, C, E].forEach((q) => pos.push(...q));
-        const u0 = i * 2;
-        [[0, 0], [2, 0], [2, 2.6], [0, 0], [2, 2.6], [0, 2.6]].forEach(([u, v]) => uv.push(u0 + u, v));
-        if (i % 3 === 0) posts.push(A);
+    for (const run of straights) {
+      for (const side of [0, 1]) {
+        const sd = sides[side];
+        for (let q = 0; q < run.count; q++) {
+          const i = run.i0 + q;
+          if (!sd.visible[i % N] || !sd.visible[(i + 1) % N]) continue;
+          const k = i % N;
+          const n = (i + 1) % N;
+          const a = sd.dir * (sd.wall[k] + 0.2);
+          const b = sd.dir * (sd.wall[n] + 0.2);
+          const A = pt(i, a, WALL_H);
+          const B = pt(i + 1, b, WALL_H);
+          const C = pt(i + 1, b, 3.7);
+          const E = pt(i, a, 3.7);
+          [A, B, C, A, C, E].forEach((v) => pos.push(...v));
+          const u0 = i * 2;
+          [[0, 0], [2, 0], [2, 2.6], [0, 0], [2, 2.6], [0, 2.6]].forEach(([u, v]) => uv.push(u0 + u, v));
+          if (q % 3 === 0) posts.push(A);
+        }
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.computeVertexNormals();
-    mesh(g, new THREE.MeshBasicMaterial({ map: TX.fenceTexture(), transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }), false);
-    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 2.9, 0.08), steel, posts.length);
-    posts.forEach((p, i) => im.setMatrixAt(i, M4.makeTranslation(p[0], WALL_H + 1.45, p[2])));
-    im.computeBoundingSphere();
-    im.castShadow = true;
-    root.add(im);
+    if (pos.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals();
+      mesh(g, new THREE.MeshBasicMaterial({ map: TX.fenceTexture(), transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }), false);
+    }
+    if (posts.length) {
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 2.9, 0.08), steel, posts.length);
+      posts.forEach((p, i) => im.setMatrixAt(i, M4.makeTranslation(p[0], WALL_H + 1.45, p[2])));
+      im.computeBoundingSphere();
+      im.castShadow = true;
+      root.add(im);
+    }
   }
 
   // ---------------------------------------------------------------- Tribun
@@ -362,7 +492,6 @@ export function buildEnvironment(track, renderer, scene) {
   const seat = lit({ color: 0x2c4f8c, roughness: 0.8 });
   const roofTop = lit({ color: 0xdfe2e4, roughness: 0.6 });
   const roofUnder = lit({ color: 0x27406f, roughness: 0.8 });
-  const zones = []; // area terlarang untuk pohon: [x, z, radius]
   const frameAt = (s, d) => {
     // sumbu lokal: +x searah laju, +z menjauhi lintasan
     const p = track.pose(s, d);
@@ -377,9 +506,16 @@ export function buildEnvironment(track, renderer, scene) {
   };
   const faceTrack = (w, h) => new THREE.PlaneGeometry(w, h).rotateY(Math.PI);
 
+  const maxWallSpan = (side, s, halfSpan) => {
+    const iMid = Math.floor((((s % length) + length) % length) / ds);
+    const steps = Math.ceil(halfSpan / ds);
+    let w = 0;
+    for (let q = -steps; q <= steps; q++) w = Math.max(w, sides[side].wall[(iMid + q + N * 4) % N]);
+    return w;
+  };
+
   function grandstand(s, side, len, rows, banner, gap = 5) {
-    const i = Math.floor((((s % length) + length) % length) / ds);
-    const d = (side ? 1 : -1) * (sides[side].wall[i] + gap);
+    const d = (side ? 1 : -1) * (maxWallSpan(side, s, len / 2 + 6) + gap);
     const m = frameAt(s, d);
     const RH = 0.48;
     const RD = 0.86;
@@ -431,42 +567,182 @@ export function buildEnvironment(track, renderer, scene) {
     t.wrapS = THREE.RepeatWrapping;
     return t;
   };
-  const banA = lit({ map: rep(TX.bannerTexture('TANJUNG ANGIN', '#14161c', '#f4f2ec')), roughness: 0.6 });
+  const trackTitle = track.name.replace('Sirkuit ', '').toUpperCase();
+  const banA = lit({ map: rep(TX.bannerTexture(trackTitle, '#14161c', '#f4f2ec')), roughness: 0.6 });
   const banB = lit({ map: rep(TX.bannerTexture('RAJAWALI TYRES', '#143fae', '#ffd60a')), roughness: 0.6 });
   const banC = lit({ map: rep(TX.bannerTexture('VOLTARA', '#ff3d14', '#ffffff')), roughness: 0.6 });
-  grandstand(length - 150, 0, 84, 15, banA);
-  grandstand(length - 56, 0, 84, 15, banB);
-  grandstand(38, 0, 84, 15, banC);
-  grandstand(132, 0, 84, 15, banA);
-  grandstand(280, 0, 60, 11, banB);
-  grandstand(420, 0, 52, 11, banC, 9);
-  grandstand(545, 0, 44, 12, banB, 7);
-  grandstand(1500, 1, 64, 11, banA);
-  grandstand(1666, 1, 40, 13, banC, 7);
-  grandstand(2960, 0, 56, 11, banB, 8);
-  grandstand(3300, 0, 44, 10, banA, 8);
-  grandstand(3632, 0, 52, 12, banC, 8);
+  const banners = [banA, banB, banC];
 
-  // ---------------------------------------------------------------- Gedung pit
-  {
-    const pit = lit({ map: TX.pitTexture(), roughness: 0.5 });
-    const L = 264;
-    const m = frameAt(40, sides[1].wall[0] + 13);
-    const g = faceTrack(L, 8.4).translate(0, 4.2, 0);
-    const uv = g.attributes.uv;
-    for (let q = 0; q < uv.count; q++) uv.setX(q, uv.getX(q) * 11);
-    batch.add(pit, g, m);
-    batch.add(concrete, box(L, 8.4, 11.8, 0, 4.2, 6), m);
-    batch.add(roofTop, box(L + 4, 0.4, 16, 0, 8.7, 5), m);
-    batch.add(dark, box(L + 4, 0.7, 0.2, 0, 8.7, -3.05), m);
-    batch.add(roofTop, box(26, 5, 10, -40, 11.2, 6), m);
-    batch.add(dark, box(26.2, 2.6, 0.2, -40, 11.6, 0.95), m);
-    batch.add(roofTop, box(30, 0.4, 13, -40, 13.8, 5), m);
-    batch.add(lit({ map: asphalt, color: 0xa4a7ab }), new THREE.PlaneGeometry(L + 90, 12.4).rotateX(-Math.PI / 2).translate(0, 0.0, -6.4), m);
-    for (let q = -3; q <= 3; q++) zones.push([track.pose(40 + q * 40, 30).x, track.pose(40 + q * 40, 30).z, 34]);
+  const inSpan = (span, s, pad = 0) => {
+    if (!span) return false;
+    const rel = (((s - (span.start - pad)) % length) + length) % length;
+    return rel <= span.length + pad * 2;
+  };
+  const inPitRange = (s, pad = 0) => inSpan(track.pitlane, s, pad);
+  const inPitSide = (s, side, pad = 0) => !!track.pitlane && track.pitlane.side === side && inPitRange(s, pad);
+  const inMainStandSide = (s, side, pad = 0) =>
+    !!track.mainGrandstand && track.mainGrandstand.side === side && inSpan(track.mainGrandstand, s, pad);
+
+  // Deretan tribun utama sepanjang trek lurus (misal dari selepas tikungan terakhir hingga menjelang T1).
+  if (track.mainGrandstand) {
+    const mg = track.mainGrandstand;
+    const count = mg.count ?? 6;
+    const gapBetween = 10;
+    const unitLen = (mg.length - (count - 1) * gapBetween) / count;
+    const rows = mg.rows ?? 14;
+    let builtStands = 0;
+    for (let q = 0; q < count; q++) {
+      const s = mg.start + q * (unitLen + gapBetween) + unitLen / 2;
+      grandstand(s, mg.side, unitLen, rows, banners[q % banners.length], 5);
+      builtStands++;
+    }
+    root.userData.mainGrandstand = { start: mg.start, end: mg.end, side: mg.side, built: builtStands };
   }
 
-  // ---------------------------------------------------------------- Garis start/finish, grid, gantry
+  // Tribun tambahan: satu per ruas lurus lain, di sisi yang muat tanpa menabrak lintasan.
+  {
+    let bi = 0;
+    for (const run of straights) {
+      if (run.len < 170) continue;
+      const len = Math.min(84, run.len - 70);
+      const rows = len > 60 ? 13 : 9;
+      const depth = rows * 0.86 + 4;
+      for (const side of [1, 0]) {
+        if (inPitSide(run.mid, side, 30) || inMainStandSide(run.mid, side, 30)) continue;
+        const sg = side ? 1 : -1;
+        const wSpan = maxWallSpan(side, run.mid, len / 2 + 6);
+        const c = track.pose(run.mid, sg * (wSpan + 5 + depth / 2));
+        if (!clearAt(c.x, c.z, run.mid, len / 2 + 40, depth / 2 + 14)) continue;
+        grandstand(run.mid, side, len, rows, banners[bi++ % banners.length], 5);
+        break;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- Gedung pit / pitlane
+  {
+    const pitRun = straights
+      .filter((r) => arcDist(r.mid, 0) > 260 && r.len > 330)
+      .sort((a, b) => b.len - a.len)[0];
+    const L = 264;
+    if (track.pitlane) {
+      const cfg = track.pitlane;
+      const count = cfg.buildings ?? 12;
+      const depth = 12;
+      const rowLen = cfg.length - 12;
+      const unit = (rowLen - (count - 1) * 4) / count;
+      const rowStart = cfg.start + 6;
+      const apronSide = cfg.side ? 1 : -1;
+      if (pit) {
+        // Trotoar apron tipis persis di depan muka bangunan garasi (d = -22.6 .. -21.4).
+        const apron = ribbon(
+          track,
+          () => -22.8,
+          (i) => pit.out[i],
+          { ya: 0.012, yb: 0.012, worldUv: 4, skip: (i) => !pit.garages[i % N] },
+        );
+        mesh(apron, lit({ map: asphalt, color: 0x9aa0a8 }));
+        // Tembok pitwall pemisah antara lintasan utama dan jalan pitlane.
+        const noWall = (i) => !pit.wall[i % N];
+        const pwTop = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 1.05, uvAlong: 3, skip: noWall }), concrete);
+        pwTop.castShadow = true;
+        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 0, uvAlong: 3, skip: noWall }), banC);
+        pwTrackSide.castShadow = true;
+        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], { ya: 0, yb: 1.05, uvAlong: 3, skip: noWall }), banA);
+        pwPitSide.castShadow = true;
+        // Tiang & pagar pengaman tipis di atas pitwall, serta bantalan ujung masuk dan keluar pitwall.
+        const pwPosts = [];
+        for (let i = 0; i < N; i += 2) {
+          if (pit.wall[i]) pwPosts.push(pt(i, -11.1, 1.05));
+        }
+        if (pwPosts.length) {
+          const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 1.45, 0.08), steel, pwPosts.length);
+          pwPosts.forEach((p, idx) => im.setMatrixAt(idx, M4.makeTranslation(p[0], p[1] + 0.72, p[2])));
+          im.computeBoundingSphere();
+          im.castShadow = true;
+          root.add(im);
+        }
+        const pwFencePos = [];
+        const pwFenceUv = [];
+        for (let i = 0; i < N; i++) {
+          const j = (i + 1) % N;
+          if (!pit.wall[i] || !pit.wall[j]) continue;
+          const A = pt(i, -11.1, 1.05);
+          const B = pt(j, -11.1, 1.05);
+          const C = pt(j, -11.1, 2.45);
+          const E = pt(i, -11.1, 2.45);
+          [A, B, C, A, C, E].forEach((v) => pwFencePos.push(...v));
+          [[0, 0], [2, 0], [2, 1.4], [0, 0], [2, 1.4], [0, 1.4]].forEach(([u, v]) => pwFenceUv.push(i * 2 + u, v));
+        }
+        if (pwFencePos.length) {
+          const fg = new THREE.BufferGeometry();
+          fg.setAttribute('position', new THREE.Float32BufferAttribute(pwFencePos, 3));
+          fg.setAttribute('uv', new THREE.Float32BufferAttribute(pwFenceUv, 2));
+          fg.computeVertexNormals();
+          mesh(fg, new THREE.MeshBasicMaterial({ map: TX.fenceTexture(), transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }), false);
+        }
+        for (const sEnd of [pit.sWall0, pit.sWall1]) {
+          batch.add(banC, box(1.2, 1.15, 0.85, 0, 0.575, 0), frameAt(sEnd, -11.1));
+        }
+      } else {
+        const gap = 8;
+        const apron = ribbon(
+          track,
+          (i) => apronSide * (sides[cfg.side].wall[i] + 0.6),
+          (i) => apronSide * (sides[cfg.side].wall[i] + gap - 1),
+          { ya: 0.012, yb: 0.012, worldUv: 4, skip: (i) => !inPitRange(i * ds, 5) },
+        );
+        mesh(apron, lit({ map: asphalt, color: 0xa4a7ab }));
+      }
+      let built = 0;
+      for (let q = 0; q < count; q++) {
+        const s = rowStart + q * (unit + 4) + unit / 2;
+        const half = unit / 2 + 3;
+        const wSpan = maxWallSpan(cfg.side, s, half);
+        const d = (cfg.side ? 1 : -1) * (pit ? Math.max(22.6, wSpan) : wSpan + 8);
+        const m = frameAt(s, d);
+        const c = new THREE.Vector3(0, 0, depth / 2).applyMatrix4(m);
+        if (!clearAt(c.x, c.z, s, half + 8, depth / 2 + 8)) continue;
+        const h = q % 4 === 0 ? 9 : 6.4;
+        batch.add(concrete, box(unit, h, depth, 0, h / 2, depth / 2), m);
+        batch.add(concrete, faceTrack(unit - 0.35, h - 0.25).translate(0, h / 2, 0.015), m);
+        batch.add(dark, box(unit * 0.72, Math.min(4.3, h - 1.7), 0.16, 0, Math.min(4.3, h - 1.7) / 2, -0.12), m);
+        batch.add(steel, box(unit * 0.76, 0.35, 0.18, 0, h - 1.25, -0.13), m);
+        batch.add(roofTop, box(unit + 0.5, 0.35, depth + 1.2, 0, h + 0.18, depth / 2), m);
+        batch.add(roofUnder, box(unit + 0.2, 0.12, depth + 0.8, 0, h - 0.04, depth / 2), m);
+        const sign = faceTrack(unit * 0.78, 1.05).translate(0, h - 0.62, -0.15);
+        batch.add(banners[q % banners.length], sign, m);
+        zones.push([c.x, c.z, unit / 2 + 13]);
+        built++;
+      }
+      root.userData.pitlane = { start: cfg.start, end: cfg.end, side: cfg.side, built };
+    } else if (pitRun) {
+      const s = pitRun.mid;
+      const off = sides[1].wall[pitRun.midI] + 13;
+      const c = track.pose(s, off + 6);
+      if (clearAt(c.x, c.z, s, L / 2 + 40, 20)) {
+        const pit = lit({ map: TX.pitTexture(), roughness: 0.5 });
+        const m = frameAt(s, off);
+        const g = faceTrack(L, 8.4).translate(0, 4.2, 0);
+        const uv = g.attributes.uv;
+        for (let q = 0; q < uv.count; q++) uv.setX(q, uv.getX(q) * 11);
+        batch.add(pit, g, m);
+        batch.add(concrete, box(L, 8.4, 11.8, 0, 4.2, 6), m);
+        batch.add(roofTop, box(L + 4, 0.4, 16, 0, 8.7, 5), m);
+        batch.add(dark, box(L + 4, 0.7, 0.2, 0, 8.7, -3.05), m);
+        batch.add(roofTop, box(26, 5, 10, -40, 11.2, 6), m);
+        batch.add(dark, box(26.2, 2.6, 0.2, -40, 11.6, 0.95), m);
+        batch.add(roofTop, box(30, 0.4, 13, -40, 13.8, 5), m);
+        batch.add(lit({ map: asphalt, color: 0xa4a7ab }), new THREE.PlaneGeometry(L + 90, 12.4).rotateX(-Math.PI / 2).translate(0, 0.0, -6.4), m);
+        for (let q = -3; q <= 3; q++) {
+          const p = track.pose(s + q * 40, off + 6);
+          zones.push([p.x, p.z, 34]);
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- Garis start/finish & grid
   {
     const line = new THREE.PlaneGeometry(HALF_WIDTH * 2 - 0.6, 1.1).rotateX(-Math.PI / 2);
     const m = (s, d, y = 0.016) => {
@@ -477,9 +753,10 @@ export function buildEnvironment(track, renderer, scene) {
     };
     const l = mesh(line, lit({ map: TX.checkerTexture(), roughness: 0.6 }));
     l.matrix.copy(m(0, 0));
+    const gridS = startDistance(track);
     for (let r = 0; r < 7; r++)
       for (let q = 0; q < 3; q++) {
-        const s = -9 - r * 11 - q * 3;
+        const s = gridS - 9 - r * 11 - q * 3;
         const d = -4 + q * 4;
         far.add(paint, new THREE.PlaneGeometry(1.5, 0.14).rotateX(-Math.PI / 2), m(s, d));
         for (const e of [-1, 1]) far.add(paint, new THREE.PlaneGeometry(0.12, 1.4).rotateX(-Math.PI / 2).translate(e * 0.72, 0, 0.7), m(s, d));
@@ -498,27 +775,24 @@ export function buildEnvironment(track, renderer, scene) {
     batch.add(dark, box(0.7, 9.4, 0.7, -wl, 4.7, 0), m);
     batch.add(dark, box(0.7, 9.4, 0.7, wr, 4.7, 0), m);
     const w = wl + wr;
-    const cx = (wr - wl) / 2;
-    batch.add(dark, box(w, 2.3, 0.7, cx, 7.9, 0), m);
-    batch.add(banner, new THREE.PlaneGeometry(w * 0.9, 1.9).translate(cx, 7.9, 0.37), m);
-    batch.add(banner, new THREE.PlaneGeometry(w * 0.9, 1.9).rotateY(Math.PI).translate(cx, 7.9, -0.37), m);
+    const cx2 = (wr - wl) / 2;
+    batch.add(dark, box(w, 2.3, 0.7, cx2, 7.9, 0), m);
+    batch.add(banner, new THREE.PlaneGeometry(w * 0.9, 1.9).translate(cx2, 7.9, 0.37), m);
+    batch.add(banner, new THREE.PlaneGeometry(w * 0.9, 1.9).rotateY(Math.PI).translate(cx2, 7.9, -0.37), m);
     if (lights) {
       batch.add(dark, box(5.4, 1.1, 0.5, 0, 6.2, 0.2), m);
       for (let q = 0; q < 5; q++) batch.add(lampRed, new THREE.CylinderGeometry(0.3, 0.3, 0.1, 14).rotateX(Math.PI / 2).translate(-2 + q, 6.2, 0.48), m);
     }
   }
-  gantry(4, lit({ map: TX.bannerTexture('TANJUNG ANGIN', '#14161c', '#f4f2ec', 1024, 80), roughness: 0.6 }), true);
-  gantry(1330, lit({ map: TX.bannerTexture('RAJAWALI TYRES', '#143fae', '#ffd60a', 1024, 80), roughness: 0.6 }), false);
-  gantry(2520, lit({ map: TX.bannerTexture('VOLTARA ENERGY', '#ff3d14', '#ffffff', 1024, 80), roughness: 0.6 }), false);
-
-  // Menara waktu di pintu masuk T1
+  const bannerStrip = (t, bg, fg) => lit({ map: TX.bannerTexture(t, bg, fg, 1024, 80), roughness: 0.6 });
+  gantry(0, bannerStrip(trackTitle, '#14161c', '#f4f2ec'), true);
   {
-    const m = frameAt(330, sides[1].wall[Math.floor(330 / ds)] + 4);
-    batch.add(dark, box(2.6, 17, 2.6, 0, 8.5, 0), m);
-    batch.add(roofUnder, box(7.4, 3.6, 2.8, 0, 17.4, 0), m);
+    const far2 = straights.filter((r) => arcDist(r.mid, 0) > 400).sort((a, b) => b.len - a.len)[0];
+    if (far2) gantry(far2.mid, bannerStrip('RAJAWALI TYRES', '#143fae', '#ffd60a'), false);
   }
 
   // ---------------------------------------------------------------- Papan jarak pengereman
+  const markerMats = {};
   for (const c of track.corners) {
     let peak = 0;
     for (let q = 20; q < 130; q++) peak = Math.max(peak, track.lineSpeed[(c.start - q + N) % N]);
@@ -526,8 +800,14 @@ export function buildEnvironment(track, renderer, scene) {
     const big = peak - track.lineSpeed[c.apex] > 30;
     for (const dist of big ? [200, 150, 100, 50] : [100, 50]) {
       const s = c.start * ds - dist + 8;
-      const side = c.dir > 0 ? -1 : 1; // sisi luar
-      const p = track.pose(s, side * (HALF_WIDTH + 2.6));
+      const sw = ((s % length) + length) % length;
+      const i = Math.floor(sw / ds) % N;
+      let side = c.dir > 0 ? -1 : 1; // sisi luar
+      let d = side * (HALF_WIDTH + 2.6);
+      if (pit && side < 0 && pit.active[i] && d <= pit.in[i] + 0.5 && d >= pit.out[i] - 0.5) {
+        d = pit.out[i] - 1.6;
+      }
+      const p = track.pose(s, d);
       const m = new THREE.Matrix4()
         .makeBasis(new THREE.Vector3(-p.tz, 0, p.tx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-p.tx, 0, -p.tz))
         .setPosition(p.x, 0, p.z);
@@ -537,15 +817,21 @@ export function buildEnvironment(track, renderer, scene) {
       batch.add(steel, box(0.08, 1, 0.08, 0, 0.5, 0), m);
     }
   }
-  for (const k of Object.keys(markerMats)) delete markerMats[k];
 
   // ---------------------------------------------------------------- Tiang lampu
-  for (let s = 60; s < length; s += 170) {
-    const i = Math.floor(s / ds);
-    const side = Math.floor(s / 170) % 2;
-    const m = frameAt(s, (side ? 1 : -1) * (sides[side].wall[i] + 2.6));
-    batch.add(steel, new THREE.CylinderGeometry(0.12, 0.26, 24, 6).translate(0, 12, 0), m);
-    batch.add(dark, box(3.4, 0.7, 0.4, 0, 24, 0), m);
+  {
+    let side = 0;
+    for (let s = 60; s < length; s += 170) {
+      side ^= 1;
+      if (inPitSide(s, side, 25) || inMainStandSide(s, side, 25)) continue;
+      const i = Math.floor(s / ds);
+      const d = (side ? 1 : -1) * (sides[side].wall[i] + 2.6);
+      const p = track.pose(s, d);
+      if (!clearAt(p.x, p.z, s, 40, 4)) continue;
+      const m = frameAt(s, d);
+      batch.add(steel, new THREE.CylinderGeometry(0.12, 0.26, 24, 6).translate(0, 12, 0), m);
+      batch.add(dark, box(3.4, 0.7, 0.4, 0, 24, 0), m);
+    }
   }
 
   batch.build(root);
@@ -555,34 +841,44 @@ export function buildEnvironment(track, renderer, scene) {
   {
     const spots = [];
     const free = (x, z, clear) => {
-      for (let j = 0; j < N; j += 6) {
+      const margin = clear - 26; // jarak aman tambahan di luar dinding pembatas
+      for (let j = 0; j < N; j += 3) {
         const dx = x - track.px[j];
         const dz = z - track.pz[j];
-        if (dx * dx + dz * dz < clear * clear) return false;
+        const lat = -dx * track.tz[j] + dz * track.tx[j];
+        const sd = lat >= 0 ? sides[1] : sides[0];
+        const lim = Math.max(clear, Math.max(sd.wall[j], sd.collisionWall[j]) + margin);
+        if (dx * dx + dz * dz < lim * lim) return false;
       }
       return !zones.some(([zx, zz, r]) => (x - zx) ** 2 + (z - zz) ** 2 < r * r);
     };
+    const x0 = bounds.minX - 150;
+    const z0 = bounds.minZ - 150;
+    const wx = bounds.maxX - bounds.minX + 300;
+    const wz = bounds.maxZ - bounds.minZ + 300;
     for (let q = 0; q < 6000 && spots.length < 620; q++) {
-      const cx = -760 + rand() * 1640;
-      const cz = -190 + rand() * 1140;
-      if (!free(cx, cz, 48)) continue;
+      const px = x0 + rand() * wx;
+      const pz = z0 + rand() * wz;
+      if (!free(px, pz, 48)) continue;
       const n = 2 + Math.floor(rand() * 6);
       for (let e = 0; e < n; e++) {
-        const x = cx + (rand() - 0.5) * 34;
-        const z = cz + (rand() - 0.5) * 34;
-        if (free(x, z, 42)) spots.push([x, z]);
+        const x = px + (rand() - 0.5) * 34;
+        const z = pz + (rand() - 0.5) * 34;
+        if (free(x, z, 42)) spots.push([x, z, false]);
       }
     }
-    // sabuk hutan di sekeliling sirkuit
+    // sabuk hutan di sekeliling sirkuit (jarak jauh: model lebih sederhana)
     for (let q = 0; q < 520; q++) {
       const a = (q / 520) * Math.PI * 2;
       const r = 1 + rand() * 0.16;
-      spots.push([60 + Math.cos(a) * 960 * r, 380 + Math.sin(a) * 700 * r, true]);
+      const fx = cx + Math.cos(a) * (hw + 290) * r;
+      const fz = cz + Math.sin(a) * (hh + 290) * r;
+      if (free(fx, fz, 48)) spots.push([fx, fz, true]);
     }
-    const tree = treeGeometry();
+    const tree = treeGeometry(1);
+    const treeFar = treeGeometry(0);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.6 });
     // dibagi per sel supaya frustum culling tetap efektif
-    const treeFar = treeGeometry(0);
     const cells = new Map();
     for (const p of spots) {
       const key = `${Math.floor(p[0] / 420)}:${Math.floor(p[1] / 420)}${p[2] ? ':far' : ''}`;
@@ -593,7 +889,8 @@ export function buildEnvironment(track, renderer, scene) {
     const up = new THREE.Vector3(0, 1, 0);
     const c = new THREE.Color();
     for (const list of cells.values()) {
-      const im = new THREE.InstancedMesh(list[0][2] ? treeFar : tree, mat, list.length);
+      const far3 = list[0][2];
+      const im = new THREE.InstancedMesh(far3 ? treeFar : tree, mat, list.length);
       list.forEach(([x, z], i) => {
         const s = 1.1 + rand() * 1.1;
         q.setFromAxisAngle(up, rand() * 7);
@@ -603,15 +900,16 @@ export function buildEnvironment(track, renderer, scene) {
         im.setColorAt(i, c.setRGB(k * (0.9 + rand() * 0.3), k, k * 0.9));
       });
       im.computeBoundingSphere();
-      im.castShadow = !list[0][2];
+      im.castShadow = !far3;
       root.add(im);
     }
   }
 
   // ---------------------------------------------------------------- Bukit di cakrawala
+  const R0 = Math.max(hw, hh);
   for (const [radius, height, color, sd] of [
-    [1500, 90, 0x5d7a5c, 1.3],
-    [1950, 190, 0x7391a3, 4.1],
+    [R0 * 1.9, 90, 0x5d7a5c, 1.3],
+    [R0 * 2.7, 190, 0x7391a3, 4.1],
   ]) {
     const pos = [];
     const idx = [];
@@ -620,9 +918,9 @@ export function buildEnvironment(track, renderer, scene) {
       const a = (i / n) * Math.PI * 2;
       const h =
         height * (0.38 + 0.26 * Math.sin(a * 5 + sd) + 0.17 * Math.sin(a * 11 + sd * 2) + 0.1 * Math.sin(a * 23 + sd * 3) + 0.05 * Math.sin(a * 47));
-      const x = 60 + Math.cos(a) * radius;
-      const z = 380 + Math.sin(a) * radius;
-      pos.push(x, -8, z, 60 + Math.cos(a) * (radius + 120), Math.max(6, h), 380 + Math.sin(a) * (radius + 120));
+      const x = cx + Math.cos(a) * radius;
+      const z = cz + Math.sin(a) * radius;
+      pos.push(x, -8, z, cx + Math.cos(a) * (radius + 120), Math.max(6, h), cz + Math.sin(a) * (radius + 120));
       if (i < n) {
         const p = i * 2;
         idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2);
@@ -642,5 +940,3 @@ export function buildEnvironment(track, renderer, scene) {
     },
   };
 }
-
-const markerMats = {};

@@ -5,11 +5,11 @@
  * maju. Waktu lintas garis dihitung dengan interpolasi di dalam satu langkah fisika.
  */
 export const CHECKPOINTS = 24;
-const RECORD_KEY = 'tanjung-angin-record-v1';
+const recordKey = (id) => (id === 'tanjung' ? 'tanjung-angin-record-v1' : `record-v1-${id}`);
 
-function loadRecord() {
+function loadRecord(id) {
   try {
-    const v = parseFloat(localStorage.getItem(RECORD_KEY));
+    const v = parseFloat(localStorage.getItem(recordKey(id)));
     return Number.isFinite(v) && v > 10 ? v : null;
   } catch {
     return null;
@@ -17,9 +17,10 @@ function loadRecord() {
 }
 
 export class LapTimer {
-  constructor(length) {
+  constructor(length, trackId = 'tanjung') {
     this.length = length;
-    this.record = loadRecord();
+    this.trackId = trackId;
+    this.record = loadRecord(trackId);
     this.reset(0);
   }
 
@@ -108,7 +109,7 @@ export class LapTimer {
     if (record) {
       this.record = time;
       try {
-        localStorage.setItem(RECORD_KEY, String(time));
+        localStorage.setItem(recordKey(this.trackId), String(time));
       } catch {
         /* penyimpanan tidak tersedia: rekor hanya berlaku di sesi ini */
       }

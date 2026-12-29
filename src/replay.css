@@ -1,0 +1,312 @@
+.replay-overlay,
+.replay-hud,
+.photo-mode {
+  --edge: clamp(12px, 2.2vw, 34px);
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --right: max(var(--edge), env(safe-area-inset-right));
+  --top: max(clamp(9px, 3.35vh, 30px), env(safe-area-inset-top));
+  --bottom: max(clamp(9px, 2.8vh, 30px), env(safe-area-inset-bottom));
+  --surface: rgb(12 14 19 / 92%);
+  --control: rgb(244 242 236 / 10%);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.replay-overlay :is(button, select),
+.photo-mode button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.48em;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--control);
+  transition: background-color 120ms, color 120ms;
+}
+
+:is(.replay-overlay, .photo-mode) :focus-visible {
+  outline: 2px solid var(--color-paper);
+  outline-offset: -2px;
+}
+
+.replay-header {
+  top: var(--top);
+  left: var(--left);
+}
+
+.replay-actions {
+  margin-top: 5px;
+  font-size: clamp(12px, 0.84em, 15px);
+  font-weight: 750;
+}
+
+.replay-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.replay-select select {
+  width: 100%;
+  appearance: none;
+  padding: 0 24px 0 10px;
+  font: inherit;
+}
+
+.replay-select svg {
+  position: absolute;
+  align-self: center;
+  right: 6px;
+  pointer-events: none;
+}
+
+.replay-actions :is(button, select) {
+  min-height: 36px;
+  background: var(--surface);
+}
+
+.replay-actions button {
+  padding: 0 12px;
+}
+
+.replay-overlay kbd {
+  padding: 0 0.35em;
+  border: 1px solid currentColor;
+  font: inherit;
+  font-size: 0.81em;
+  opacity: 0.75;
+}
+
+.replay-strip {
+  container: transport / inline-size;
+  bottom: var(--bottom);
+  left: 17em;
+  right: 29.6em;
+  padding: 0 10px 9px;
+}
+
+.replay-timeline {
+  font-size: clamp(11px, 1.9cqw, 14px);
+}
+
+.replay-range {
+  appearance: none;
+  min-width: 0;
+  height: 30px;
+  cursor: pointer;
+  touch-action: none;
+  background: linear-gradient(to right, var(--color-hot) var(--played, 0%), rgb(244 242 236 / 28%) var(--played, 0%)) center / 100% 4px no-repeat;
+}
+
+.replay-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 14px;
+  background: var(--color-paper);
+  border: 2px solid var(--color-hot);
+}
+
+.replay-range::-moz-range-thumb {
+  width: 9px;
+  height: 11px;
+  border-radius: 0;
+  background: var(--color-paper);
+  border: 2px solid var(--color-hot);
+}
+
+.replay-toolbar {
+  font-size: clamp(11px, 1.65cqw, 13px);
+}
+
+.replay-buttons {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.replay-toolbar :is(button, select) {
+  min-height: 34px;
+}
+
+.replay-toolbar button {
+  padding: 0 0.72em;
+  min-width: 3em;
+}
+
+.replay-toolbar .replay-cameras,
+.replay-toolbar .replay-speeds {
+  display: none;
+}
+
+.replay-toolbar .play,
+.replay-speeds button[aria-pressed="true"],
+.photo-actions button[aria-pressed="true"] {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.replay-actions .photo-entry,
+.replay-cameras button[aria-pressed="true"],
+.replay-toolbar :is(.resume, .camera-select select),
+.photo-tools button[aria-pressed="true"],
+.photo-actions .save {
+  background: var(--color-hot);
+  color: var(--color-ink);
+  font-weight: 800;
+}
+
+/* Gunakan pilihan bawaan sistem jika deretan tombol tidak muat. */
+@container transport (min-width: 480px) {
+  .replay-toolbar .replay-speeds { display: flex; }
+  .replay-toolbar .speed-select { display: none; }
+}
+
+@container transport (min-width: 660px) {
+  .replay-toolbar .replay-cameras { display: flex; }
+  .replay-toolbar .camera-select { display: none; }
+}
+
+@container transport (max-width: 410px) {
+  .replay-toolbar { display: grid; grid-template-columns: 1fr 1fr; }
+  .replay-toolbar .replay-buttons { justify-content: space-between; }
+  .replay-toolbar .replay-buttons button { flex: 1; }
+  .replay-toolbar .speed-select { grid-area: 2 / 1; }
+  .replay-toolbar .camera-select { grid-area: 2 / 2; }
+  .replay-toolbar kbd { display: none; }
+}
+
+.camera-select svg { color: var(--color-ink); }
+.replay-select option { background: var(--color-ink); color: var(--color-paper); }
+
+.replay-hud .hud-times { top: var(--top); right: var(--right); }
+.replay-hud .hud-times > :nth-child(3) { display: none; }
+
+@media (pointer: coarse), (max-width: 1100px), (orientation: portrait) {
+  .replay-overlay kbd { display: none; }
+  .replay-strip { left: var(--left); right: var(--right); }
+  .replay-hud .hud-map,
+  .replay-hud .hud-instruments { bottom: calc(var(--bottom) + 85px); }
+  .replay-hud .hud-map { left: var(--left); scale: 1; }
+  .replay-hud .hud-map svg { width: min(14em, 26vh); }
+  .replay-hud .hud-instruments { right: var(--right); scale: 0.68; transform-origin: bottom right; }
+  .replay-header { font-size: clamp(10px, 2.8vh, 15px); }
+  .replay-toolbar :is(button, select) { min-height: 37px; }
+}
+
+@media (orientation: portrait) and (max-width: 480px) {
+  .replay-header { font-size: 10px; }
+  .replay-hud .hud-map,
+  .replay-hud .hud-instruments { bottom: calc(var(--bottom) + 128px); }
+  .replay-hud .hud-map svg { width: min(11em, 29vw); }
+}
+
+@media (max-height: 345px), (max-width: 375px) {
+  .replay-hud .hud-times .slab, .replay-track { display: none; }
+  .replay-hud .hud-map svg { width: min(10em, 21vh); }
+}
+
+@media (max-height: 300px) {
+  .replay-lap { display: none; }
+  .replay-toolbar :is(button, select) { min-height: 32px; }
+  .replay-strip { padding-bottom: 5px; }
+  .replay-timeline { height: 24px; }
+  .replay-hud .hud-map, .replay-hud .hud-instruments { bottom: calc(var(--bottom) + 67px); }
+  .replay-hud .hud-instruments { scale: 0.56; }
+}
+
+@media (max-width: 375px) {
+  .replay-hud .hud-times { font-size: 8px; }
+  .replay-header { width: calc(100% - 148px); }
+  .replay-header .slab > div:first-child > span { display: none; }
+  .replay-actions button { padding: 0 7px; }
+  .replay-actions .photo-entry svg { display: none; }
+}
+
+.photo-mode {
+  font-size: clamp(12px, 1.1vw, 15px);
+  font-weight: 700;
+  --key-height: clamp(38px, 6vh, 47px);
+}
+
+.photo-header {
+  left: var(--left);
+  right: var(--right);
+  top: var(--top);
+}
+
+.photo-mode button {
+  min-height: var(--key-height);
+  min-width: var(--key-height);
+  padding: 0 1em;
+}
+
+.photo-title button {
+  align-self: stretch;
+  background: transparent;
+}
+
+.photo-label {
+  margin: 0.6em 0;
+  border-left: 2px solid var(--color-hot);
+  padding: 0 1.4em 0 1em;
+  line-height: 1.3;
+}
+
+.photo-label p { font-size: 0.86em; font-weight: 500; margin-top: 3px; }
+.photo-actions button:not(.save) { padding: 0; background-color: var(--surface); }
+.photo-actions button[aria-pressed="true"]:not(.save) { background-color: var(--color-paper); }
+.photo-actions .save:disabled { cursor: wait; }
+
+.photo-tools {
+  bottom: var(--bottom);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(41em, calc(100% - 2 * max(var(--left), var(--right))));
+  gap: 0.9em;
+  padding: 0.5em 0.85em 0.5em 0.5em;
+  background: var(--surface);
+}
+
+.photo-adjust { font-size: 0.92em; }
+.photo-tools > button { padding: 0; }
+.photo-tools .replay-range { height: var(--key-height); }
+
+@media (max-height: 300px) {
+  .photo-mode { --key-height: 34px; --bottom: max(5px, env(safe-area-inset-bottom)); }
+  .photo-tools { padding-block: 4px; }
+}
+
+.photo-grid {
+  border: 1px solid rgb(255 255 255 / 35%);
+  background:
+    linear-gradient(to right, rgb(255 255 255 / 45%) 1px, transparent 1px) 0 0 / calc(100% / 3) 100%,
+    linear-gradient(to bottom, rgb(255 255 255 / 45%) 1px, transparent 1px) 0 0 / 100% calc(100% / 3);
+}
+
+@media (max-width: 575px) {
+  .photo-label p { display: none; }
+  .photo-mode button { padding: 0 0.7em; }
+  .photo-actions .save { font-size: 11px; }
+  .photo-title { min-height: var(--key-height); }
+  .photo-label { padding: 0 0.8em; }
+}
+
+@media (max-width: 470px) {
+  .photo-mode { --key-height: 40px; }
+  .photo-header { flex-wrap: wrap; gap: 8px; }
+  .photo-tools { flex-wrap: wrap; gap: 4px; }
+  .photo-tools > div { width: 100%; }
+  .photo-tools > div > button { flex: 1; }
+  .photo-actions .save svg { display: none; }
+  .photo-title button { font-size: 0; }
+}
+
+@media (max-width: 350px) {
+  .photo-mode { --key-height: 36px; }
+  .photo-label { font-size: 10px; }
+}
+
+@media (hover: hover) {
+  :is(.photo-mode, .replay-overlay) button:not(:disabled, [aria-pressed="true"]):hover {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+}

@@ -18,9 +18,10 @@ export const RPM_MAX = 19000;
 const RPM_UPSHIFT = 17500;
 const PEAK_POWER = 212000; // W
 const DRAG = 0.196; // 0.5 * rho * CdA (posisi menunduk)
-const MAX_LEAN = (61 * Math.PI) / 180;
-const MIN_RADIUS = 6.5;
-const ASSIST = 0.82;
+// Sudut rebah maksimum MotoGP (~64° = lebih dari 2g gaya lateral).
+const MAX_LEAN = (64 * Math.PI) / 180;
+const MIN_RADIUS = 6.2;
+const ASSIST = 0.86;
 
 // Kecepatan (m/s) tiap gigi pada RPM_LIMIT.
 const GEAR_TOP = [0, 128, 172, 214, 256, 300, 350].map((k) => k / 3.6);
@@ -54,6 +55,22 @@ export class BikePhysics {
     this._pose = {};
     this.time = 0;
     this.events = [];
+    // Zona leg wave: hanya tikungan dengan pengereman keras (turun kecepatan >= 36 m/s
+    // dari garis balap) atau tikungan tajam/hairpin (radius <= 32 m). Tikungan biasa
+    // dan tikungan pelan tidak pernah memicu leg wave.
+    this.cornerZones = track.corners
+      .map((c) => {
+        let approach = 0;
+        const look = Math.round(160 / track.ds);
+        for (let q = 2; q <= look; q++) {
+          approach = Math.max(approach, track.lineSpeed[(((c.start - q) % track.N) + track.N) % track.N]);
+        }
+        const apexV = track.lineSpeed[c.apex];
+        const radius = 1 / Math.max(1e-5, c.maxK);
+        const drop = approach - apexV;
+        return { start: c.start, dir: c.dir, radius, drop, sharp: radius <= 32, hard: drop >= 36 };
+      })
+      .filter((z) => z.sharp || z.hard);
     this.placeAt(0, 0);
   }
 
@@ -88,7 +105,11 @@ export class BikePhysics {
     this.wheelR = this.wheelR || 0;
     this.surface = SURFACE.TRACK;
     this.wallTouch = 0;
+    this.legWave = 0; // 0 = kaki di pijakan, 1 = kaki menjulur (leg wave)
+    this.legSide = 0; // +1 = kaki kanan keluar, -1 = kaki kiri keluar
+    this.legHold = 0;
     this.track.locate(this.x, this.z, p.i, this.loc);
+    this.prevD = this.loc.d;
   }
 
   get heading() {
@@ -125,7 +146,7 @@ export class BikePhysics {
   }
 
   /**
-   * @param input { throttle:0|1, brake:0|1, rearBrake:0|1, steer:-1..1 (kanan positif), riderLean:-1|0|1 }
+   * @param input { throttle:0|1, brake:0|1, rearBrake:0|1, steer:-1..1 (kanan positif) }
    */
   step(dt, input) {
     this.time += dt;
@@ -147,7 +168,8 @@ export class BikePhysics {
     const brakeLoad = clamp(this.brakeF, 0, 1);
     // Sudut rebah yang membuat radius belok = MIN_RADIUS: membatasi rebah saat pelan.
     let maxLean = Math.min(MAX_LEAN * (0.45 + 0.55 * mu), Math.atan((v * v) / (MIN_RADIUS * G)));
-    maxLean *= 1 - 0.2 * brakeLoad - 0.05 * this.throttle;
+    // Rem dan gas mengurangi rebah puncak, tapi tidak sampai menghalangi apex yang dalam.
+    maxLean *= 1 - 0.13 * brakeLoad - 0.03 * this.throttle;
     // Respons sedikit progresif: ketukan pendek = koreksi halus.
     const shaped = this.steer * (0.72 + 0.28 * Math.abs(this.steer));
     let target = shaped * maxLean;
@@ -180,10 +202,12 @@ export class BikePhysics {
     }
 
     const speedN = clamp(v / 92, 0, 1);
-    let wn = 8.6 - 2.9 * speedN;
-    wn *= 1 - 0.22 * brakeLoad;
-    this.leanRate += (wn * wn * (target - this.lean) - 2 * 0.95 * wn * this.leanRate) * dt;
-    this.leanRate = clamp(this.leanRate, -2.7, 2.7);
+    // Turn-in cepat & progresif, pick-up (kembali tegak) sedikit lebih tenang: karakter motor balap.
+    let wn = 9.4 - 2.5 * speedN;
+    wn *= 1 - 0.18 * brakeLoad;
+    const zeta = target * this.lean < 0 || Math.abs(target) < Math.abs(this.lean) ? 1.02 : 0.92;
+    this.leanRate += (wn * wn * (target - this.lean) - 2 * zeta * wn * this.leanRate) * dt;
+    this.leanRate = clamp(this.leanRate, -3.1, 3.1);
     this.lean += this.leanRate * dt;
     this.lean = clamp(this.lean, -1.12, 1.12);
 
@@ -254,17 +278,76 @@ export class BikePhysics {
     this.slip += (slipT - this.slip) * (1 - Math.exp(-dt * 7));
 
     // ---- Integrasi posisi ----
+    this.prevD = loc.d;
     this.x += Math.sin(this.course) * nv * dt;
     this.z += Math.cos(this.course) * nv * dt;
     track.locate(this.x, this.z, loc.i, loc);
     this.surface = track.surfaceAt(loc.i, loc.d);
     this.collideWall(dt);
 
-    this.updateSuspension(dt, surf, lat, input.riderLean ?? 0);
+    this.updateLegWave(dt, mu);
+    this.updateSuspension(dt, surf, lat);
     this.wheelF += (nv / 0.3) * dt * (this.wheelie > 0.05 ? 0.98 : 1);
     this.wheelR += (nv / REAR_RADIUS) * dt * (1 + this.wheelspin * 0.25) * (1 - 0.3 * this.brakeR);
     const heat = this.brakeF * clamp(v / 55, 0, 1);
     this.discHeat += (heat - this.discHeat) * dt * (heat > this.discHeat ? 1.1 : 0.55);
+  }
+
+  /**
+   * Leg wave khas MotoGP: kaki dalam menjulur hanya saat pengereman keras sebelum
+   * masuk tikungan cepat/berat atau tikungan tajam (hairpin). Begitu motor mulai rebah
+   * (masuk tikungan), kaki ditarik kembali ke pijakan.
+   */
+  updateLegWave(dt, mu) {
+    const { track, loc } = this;
+    const N = track.N;
+    const ds = track.ds;
+    let target = 0;
+    let side = this.legSide;
+    const onTrack = this.surface === SURFACE.TRACK || this.surface === SURFACE.KERB;
+    // Histeresis: kaki boleh mulai menjulur saat tegak, tetapi ditarik kembali hanya
+    // setelah motor cukup rebah (atau melewati titik masuk tikungan).
+    const leanLimit = this.legWave > 0.05 ? 0.56 : 0.42;
+    if (this.v > 8 && onTrack && Math.abs(this.lean) < leanLimit) {
+      for (const z of this.cornerZones) {
+        const ahead = (z.start - loc.i + N) % N;
+        if (ahead > N / 2) continue; // sudah melewati tikungan
+        const dist = ahead * ds;
+        // Jendela leg wave tumbuh mengikuti kecepatan: sekitar 1.5-2 dtk sebelum masuk tikungan.
+        const win = z.sharp ? clamp(this.v * 1.7, 34, 115) : clamp(this.v * 2.0, 48, 150);
+        if (dist > win) continue;
+        // Tikungan tajam (hairpin) selalu memicu leg wave; tikungan hard braking
+        // hanya jika pembalap benar-benar mengerem keras saat mendekat.
+        if (!z.sharp) {
+          // Harus benar-benar pengereman keras (ada tekanan rem + perlambatan nyata).
+          const hardBrake = this.brakeF > 0.22 && (this.accel < -4.0 || this.brakeF > 0.45);
+          if (!hardBrake) continue;
+        }
+        if (side !== 0 && z.dir !== side && this.legWave > 0.05) continue;
+        target = 1;
+        side = z.dir;
+        break;
+      }
+    }
+    // Tahan sesaat agar sinyal tidak berkedip saat tekanan rem sedikit berubah.
+    if (target > 0) {
+      if (side !== this.legSide && this.legWave > 0.05) {
+        target = 0;
+      } else {
+        this.legSide = side;
+        this.legHold = 0.16;
+      }
+    } else if (this.legHold > 0) {
+      this.legHold -= dt;
+      target = 1;
+    }
+    const rate = target > this.legWave ? 9 : 7;
+    this.legWave += clamp(target - this.legWave, -rate * dt, rate * dt);
+    if (this.legWave < 0.001 && target === 0) {
+      this.legWave = 0;
+      this.legSide = 0;
+    }
+    void mu;
   }
 
   /** Selisih arah laju terhadap arah lintasan (positif = perlu belok kanan). */
@@ -278,15 +361,37 @@ export class BikePhysics {
 
   collideWall(dt) {
     const { loc, track } = this;
+    this.wallTouch = Math.max(0, this.wallTouch - dt * 3);
+
     const limit = track.wallAt(loc.i, loc.d) - 0.75;
     const over = Math.abs(loc.d) - limit;
-    this.wallTouch = Math.max(0, this.wallTouch - dt * 3);
-    if (over <= 0) return;
-    const sgn = Math.sign(loc.d);
+    if (over > 0) {
+      const sgn = Math.sign(loc.d);
+      this.pushWall(dt, sgn, over, sgn * limit);
+    }
+
+    // Dinding pemisah (pitwall) antara lintasan utama dan jalan pitlane.
+    const pit = track.pit;
+    if (pit && pit.wall[loc.i]) {
+      const wIn = pit.wallIn[loc.i];
+      const wOut = pit.wallOut[loc.i];
+      const wMid = (wIn + wOut) * 0.5;
+      if (this.prevD >= wMid) {
+        const minD = wIn + 0.72;
+        if (loc.d < minD) this.pushWall(dt, -1, minD - loc.d, minD);
+      } else {
+        const maxD = wOut - 0.72;
+        if (loc.d > maxD) this.pushWall(dt, 1, loc.d - maxD, maxD);
+      }
+    }
+  }
+
+  pushWall(dt, sgn, over, targetD) {
+    const { loc } = this;
     // Kembalikan ke dalam batas; vektor kanan = (-tz, tx).
     this.x += loc.tz * sgn * over;
     this.z -= loc.tx * sgn * over;
-    loc.d = sgn * limit;
+    loc.d = targetD;
 
     const err = this.headingError();
     const forward = Math.cos(err) >= 0;
@@ -309,7 +414,7 @@ export class BikePhysics {
     this.wallTouch = 1;
   }
 
-  updateSuspension(dt, surf, lat, riderLean = 0) {
+  updateSuspension(dt, surf, lat) {
     const v = this.v;
     const s = this.loc.s;
     // Permukaan aspal: gelombang panjang + tekstur pendek; kerb & rumput jauh lebih kasar.
@@ -329,19 +434,11 @@ export class BikePhysics {
     this.suspRv += (kS * (tR - this.suspR) - cS * this.suspRv) * dt;
     this.suspR += this.suspRv * dt;
 
-    // Input rider mengontrol pitch: +1 = lean depan/stoppie, -1 = lean belakang/wheelie.
-    // Sign wheelie: positif = roda depan terangkat, negatif = buritan terangkat.
+    // Roda depan ringan saat akselerasi keras, roda belakang ringan saat rem keras.
     let w = 0;
     const straight = 1 - clamp(Math.abs(this.lean) / 0.6, 0, 1);
-    const rider = clamp(riderLean, -1, 1);
-    if (rider !== 0) {
-      const speedFactor = clamp(v / 8, 0, 1);
-      w = -rider * 0.68 * straight * speedFactor;
-    } else {
-      // Tanpa input lean, gunakan animasi ringan dari akselerasi/pengereman.
-      if (acc > 0.8) w = clamp((acc - 0.8) * 0.45, 0, 0.1) * straight;
-      else if (acc < -1.0) w = -clamp((-acc - 1.0) * 0.12, 0, 0.035) * straight;
-    }
+    if (acc > 0.8) w = clamp((acc - 0.8) * 0.45, 0, 0.1) * straight;
+    else if (acc < -1.0) w = -clamp((-acc - 1.0) * 0.12, 0, 0.035) * straight;
     this.wheelie += (w - this.wheelie) * (1 - Math.exp(-dt * 5));
   }
 

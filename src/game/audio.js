@@ -8,7 +8,6 @@ export class GameAudio {
   constructor() {
     this.muted = false;
     this.ctx = null;
-    this.lastReplayUpdate = -Infinity;
   }
 
   /** Harus dipanggil dari interaksi pengguna. */
@@ -136,56 +135,53 @@ export class GameAudio {
     }
   }
 
-  update(p = {}, replay = false) {
+  update(p, mod) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    // 30 Hz sudah cukup untuk parameter replay yang dihaluskan; mengurangi
-    // automation event tanpa mengubah update audio gameplay atau FPS render.
-    if (replay) {
-      if (t - this.lastReplayUpdate < 1 / 30) return;
-      this.lastReplayUpdate = t;
+    const set = (param, v, tc = 0.03) => param.setTargetAtTime(v, t, tc);
+    if (mod?.silent) {
+      set(this.engGain.gain, 0, 0.03);
+      set(this.grit.out.gain, 0, 0.03);
+      set(this.wind.out.gain, 0, 0.04);
+      set(this.windHi.out.gain, 0, 0.04);
+      set(this.tyre.out.gain, 0, 0.03);
+      set(this.squeal.out.gain, 0, 0.03);
+      set(this.brake.out.gain, 0, 0.03);
+      set(this.rough.out.gain, 0, 0.03);
+      return;
     }
-    const set = (param, value, tc = 0.03) => param.setTargetAtTime(value, t, tc);
-    // Replay memakai frame yang mungkin berasal dari sesi lama; default ini
-    // menjaga audio tetap finite tanpa mengubah perilaku physics running.
-    const rpm = Number.isFinite(p.rpm) ? p.rpm : 0;
-    const throttle = Number.isFinite(p.throttle) ? p.throttle : 0;
-    const v = Number.isFinite(p.v) ? p.v : 0;
-    const wheelspin = Number.isFinite(p.wheelspin) ? p.wheelspin : 0;
-    const latAccel = Number.isFinite(p.latAccel) ? p.latAccel : 0;
-    const slip = Number.isFinite(p.slip) ? p.slip : 0;
-    const brakeF = Number.isFinite(p.brakeF) ? p.brakeF : 0;
-    const brakeR = Number.isFinite(p.brakeR) ? p.brakeR : 0;
-    const surface = Number.isFinite(p.surface) ? p.surface : SURFACE.TRACK;
-    const trackS = Number.isFinite(p.s) ? p.s : Number.isFinite(p.loc?.s) ? p.loc.s : 0;
-    const r = clamp(rpm / RPM_LIMIT, 0, 1.05);
-    for (const o of this.osc) set(o.frequency, rpm / 120, 0.012);
-    set(this.engLP.frequency, 700 + r * 2600 + throttle * 3600 * (0.4 + r), 0.04);
-    set(this.engPeak.frequency, 700 + r * 900);
-    set(this.engGain.gain, (0.085 + 0.1 * r) * (0.45 + 0.55 * throttle), 0.04);
-    set(this.grit.out.gain, 0.1 + 0.34 * r * throttle + 0.2 * wheelspin);
+    const doppler = mod?.doppler ?? 1;
+    const gain = mod?.gain ?? 1;
+    const windMul = mod?.external ? 0.28 : 1;
+
+    const r = clamp(p.rpm / RPM_LIMIT, 0, 1.05);
+    for (const o of this.osc) set(o.frequency, (p.rpm / 120) * doppler, 0.014);
+    set(this.engLP.frequency, (700 + r * 2600 + p.throttle * 3600 * (0.4 + r)) * clamp(gain + 0.25, 0.55, 1.1), 0.04);
+    set(this.engPeak.frequency, (700 + r * 900) * doppler);
+    set(this.engGain.gain, (0.085 + 0.1 * r) * (0.45 + 0.55 * p.throttle) * gain, 0.04);
+    set(this.grit.out.gain, (0.1 + 0.34 * r * p.throttle + 0.2 * p.wheelspin) * gain);
     set(this.grit.f.frequency, 500 + r * 1500);
 
-    const vn = clamp(v / 92, 0, 1.05);
-    set(this.wind.out.gain, vn * vn * 0.34, 0.1);
+    const vn = clamp(p.v / 92, 0, 1.05);
+    set(this.wind.out.gain, vn * vn * 0.34 * windMul * gain, 0.1);
     set(this.wind.f.frequency, 250 + vn * 900, 0.1);
-    set(this.windHi.out.gain, vn ** 3 * 0.11, 0.1);
+    set(this.windHi.out.gain, vn ** 3 * 0.11 * windMul * gain, 0.1);
 
-    const road = surface === SURFACE.TRACK || surface === SURFACE.KERB || surface === SURFACE.RUNOFF;
-    const g = clamp((Math.abs(latAccel) / 9.81 - 0.75) / 1, 0, 1) * (road ? 1 : 0);
-    set(this.tyre.out.gain, g * 0.13 * clamp(v / 14, 0, 1), 0.07);
+    const road = p.surface === SURFACE.TRACK || p.surface === SURFACE.KERB || p.surface === SURFACE.RUNOFF;
+    const g = clamp((Math.abs(p.latAccel) / 9.81 - 0.75) / 1, 0, 1) * (road ? 1 : 0);
+    set(this.tyre.out.gain, g * 0.13 * clamp(p.v / 14, 0, 1) * gain, 0.07);
     set(this.tyre.f.frequency, 620 + g * 320 + vn * 260, 0.07);
-    const slide = clamp(Math.abs(slip) / 0.12 - 0.12, 0, 1) * clamp(v / 8, 0, 1) * (road ? 1 : 0);
-    set(this.squeal.out.gain, slide * 0.3, 0.05);
+    const slide = clamp(Math.abs(p.slip) / 0.12 - 0.12, 0, 1) * clamp(p.v / 8, 0, 1) * (road ? 1 : 0);
+    set(this.squeal.out.gain, slide * 0.3 * gain, 0.05);
 
-    const b = Math.max(brakeF, brakeR * 0.5) * clamp(v / 30, 0, 1);
-    set(this.brake.out.gain, b * 0.12, 0.05);
-    set(this.brake.f.frequency, 1700 + clamp(v / 80, 0, 1) * 2300, 0.08);
+    const b = Math.max(p.brakeF, p.brakeR * 0.5) * clamp(p.v / 30, 0, 1);
+    set(this.brake.out.gain, b * 0.12 * gain, 0.05);
+    set(this.brake.f.frequency, 1700 + clamp(p.v / 80, 0, 1) * 2300, 0.08);
 
-    const rough = surface === SURFACE.KERB ? 0.8 : surface === SURFACE.GRASS ? 0.75 : surface === SURFACE.GRAVEL ? 1.1 : 0;
-    const flutter = surface === SURFACE.KERB ? 0.55 + 0.45 * Math.sign(Math.sin(trackS * 3.9)) : 1;
-    set(this.rough.out.gain, rough * flutter * clamp(v / 25, 0, 1), 0.012);
-    set(this.rough.f.frequency, surface === SURFACE.GRAVEL ? 700 : 190, 0.05);
+    const rough = p.surface === SURFACE.KERB ? 0.8 : p.surface === SURFACE.GRASS ? 0.75 : p.surface === SURFACE.GRAVEL ? 1.1 : 0;
+    const flutter = p.surface === SURFACE.KERB ? 0.55 + 0.45 * Math.sign(Math.sin(p.loc.s * 3.9)) : 1;
+    set(this.rough.out.gain, rough * flutter * clamp(p.v / 25, 0, 1) * gain, 0.012);
+    set(this.rough.f.frequency, p.surface === SURFACE.GRAVEL ? 700 : 190, 0.05);
   }
 
   setMuted(m) {
@@ -194,13 +190,11 @@ export class GameAudio {
   }
 
   suspend() {
-    const result = this.ctx?.suspend();
-    result?.catch?.(() => {});
+    this.ctx?.suspend();
   }
 
   resume() {
-    const result = this.ctx?.resume();
-    result?.catch?.(() => {});
+    this.ctx?.resume();
   }
 
   dispose() {

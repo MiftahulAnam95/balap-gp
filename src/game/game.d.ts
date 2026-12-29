@@ -1,7 +1,9 @@
-import type { ReplayPlayer, ReplayRecorder } from './replay.js';
+import type { ReplayModeId, ReplaySystem } from './replay.js';
+import type { PhotoMode } from './photoMode.js';
 
-export type Phase = 'menu' | 'running' | 'paused' | 'replay' | 'photo';
+export type Phase = 'menu' | 'running' | 'paused' | 'replay';
 export type LapEvent = { type: 'start' | 'lap'; time?: number; best?: boolean; record?: boolean };
+
 export class Game {
   constructor(
     canvas: HTMLCanvasElement,
@@ -10,10 +12,21 @@ export class Game {
       onLap: (e: LapEvent) => void;
       onMute: (m: boolean) => void;
       onHud: (g: Game) => void;
-      onReplayAvailability?: (available: boolean) => void;
+      onReplayChange?: () => void;
+      onReplayLocked?: () => void;
     },
   );
   phase: Phase;
+  returnPhase: Phase;
+  input: {
+    setTouch(action: 'left' | 'right' | 'throttle' | 'brake' | 'rearBrake', pressed: boolean): void;
+    tap(action: string): void;
+    clear(): void;
+  };
+  trackId: string;
+  readonly hasReplay: boolean;
+  replay: ReplaySystem;
+  photo: PhotoMode | null;
   audio: { muted: boolean };
   timer: {
     lap: number;
@@ -26,33 +39,80 @@ export class Game {
     laps: number[];
     wrongWay: boolean;
   };
-  physics: { v: number; rpm: number; gear: number; throttle: number; brakeF: number; brakeR: number; lean: number; x: number; z: number; loc: { s: number } };
-  track: { N: number; px: Float64Array; pz: Float64Array; tx: Float64Array; tz: Float64Array; length: number; corners: unknown[] };
-  replay: ReplayRecorder;
-  replayPlayer: ReplayPlayer;
-  replayAvailable: boolean;
-  readonly canReplay: boolean;
-  readonly tvCameraLabel: string;
+  physics: {
+    v: number;
+    rpm: number;
+    gear: number;
+    throttle: number;
+    brakeF: number;
+    brakeR: number;
+    lean: number;
+    x: number;
+    z: number;
+    loc: { s: number };
+  };
+  track: {
+    id: string;
+    name: string;
+    N: number;
+    px: Float64Array;
+    pz: Float64Array;
+    tx: Float64Array;
+    tz: Float64Array;
+    length: number;
+    corners: unknown[];
+    pitlane: null | {
+      side: number;
+      start: number;
+      end: number;
+      length: number;
+      buildings: number;
+    };
+    pit: null | {
+      active: Uint8Array;
+      in: Float32Array;
+      out: Float32Array;
+      wall: Uint8Array;
+      garages: Uint8Array;
+      wallIn: Float32Array;
+      wallOut: Float32Array;
+      sEntry0: number;
+      sSplit: number;
+      sWall0: number;
+      sGar0: number;
+      sGar1: number;
+      sWall1: number;
+      sMerge: number;
+      sExit1: number;
+    };
+    mainGrandstand: null | {
+      side: number;
+      start: number;
+      end: number;
+      length: number;
+      count: number;
+    };
+  };
   start(): void;
   pause(): void;
   resume(): void;
   restart(): void;
   toMenu(): void;
-  startReplay(): boolean;
-  stopReplay(): void;
-  toggleReplay(): void;
-  restartReplay(): void;
-  seekReplay(time: number): void;
-  startPhotoMode(): boolean;
-  stopPhotoMode(): void;
-  orbitPhoto(dx: number, dy: number): void;
-  zoomPhoto(delta: number): void;
-  resetPhotoCamera(): void;
-  capturePhoto(): string | null;
-  downloadPhoto(): boolean;
+  setTrack(id: string): void;
   setAuto(auto: boolean): void;
-  setTouchControl(control: 'throttle' | 'brake' | 'left' | 'right', active: boolean): void;
-  setCameraSwipe(angle: number): void;
   setMuted(m: boolean): void;
+  enterReplay(lapId?: string): boolean;
+  exitReplay(resumeRace?: boolean): void;
+  setReplayPlaying(playing: boolean): void;
+  setReplaySpeed(speed: number): void;
+  setReplayCamera(mode: ReplayModeId): void;
+  cycleReplayCamera(): void;
+  selectReplayLap(id: string): void;
+  seekReplay(time: number): void;
+  toggleReplayHud(): void;
+  enterPhotoMode(): void;
+  exitPhotoMode(): void;
+  setPhotoDolly(enabled: boolean, auto?: boolean): void;
+  capturePhoto(): Promise<Blob>;
   dispose(): void;
 }

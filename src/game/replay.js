@@ -1,272 +1,611 @@
+import * as THREE from 'three';
+import { DOLLY_RATE, dollyDistance, frameSubject, orbitCamera, riderFocus } from './photoMode.js';
+
+const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
+
 /**
- * Rekaman replay sesi balapan. Sampel diambil dari state fisika pada fixed
- * timestep, bukan dari rendering, sehingga replay tidak bergantung pada FPS.
+ * Urutan kolom sampel rekaman (27 float per sampel pada 60 Hz):
+ *  0:t  1:x  2:z  3:course  4:slip  5:v  6:lean  7:steer
+ *  8:throttle  9:brakeF  10:brakeR  11:suspF  12:suspR  13:wheelie
+ *  14:wheelF  15:wheelR  16:discHeat  17:rpm  18:gear  19:surface
+ *  20:latAccel  21:wheelspin  22:s  23:accel  24:yawRate  25:legWave  26:legSide
  */
+const STRIDE = 27;
+const MAX_SECONDS_PER_LAP = 360; // kapasitas aman hingga 6 menit per lap pada 60 Hz
+const MAX_SAMPLES = 60 * MAX_SECONDS_PER_LAP;
+const MAX_STORED_LAPS = 6;
 
-export const SAMPLE_INTERVAL = 1 / 30;
-const CHECKPOINTS = 24;
-const MAX_FRAMES_PER_LAP = 12000; // ±400 detik pada 30 Hz
-
-// State yang dibutuhkan BikeModel, kamera, dan dashboard. Aliases visual
-// (speed/brake/rearBrake/disc) disimpan agar player tidak perlu mengetahui
-// detail interpolasi game.
-const FIELDS = [
-  'x', 'z', 'course', 'slip', 'v', 'lean', 'suspF', 'suspR', 'wheelie',
-  'wheelF', 'wheelR', 'accel', 'yawRate', 'wheelspin', 'latAccel', 'surface', 's',
-  'steer', 'throttle', 'brakeF', 'brakeR', 'discHeat', 'rpm', 'gear', 'speed', 'brake', 'rearBrake', 'disc',
+export const REPLAY_MODES = [
+  { id: 'tv', label: 'TV Broadcast' },
+  { id: 'heli', label: 'Heli TV' },
+  { id: 'gyro', label: 'Gyro Onboard' },
+  { id: 'chase', label: 'Chase Cam' },
+  { id: 'first', label: 'Helmet Cam' },
+  { id: 'dolly', label: 'Dolly Zoom' },
 ];
-const ANGLE_FIELDS = new Set(['course', 'slip']);
-const DISCRETE_FIELDS = new Set(['surface']);
 
-function capture(p, t) {
-  const frame = { t };
-  for (const key of FIELDS) {
-    const value = key === 'speed' ? p.v
-      : key === 'brake' ? p.brakeF
-        : key === 'rearBrake' ? p.brakeR
-          : key === 'disc' ? p.discHeat
-            : key === 's' ? p.loc?.s
-              : p[key];
-    frame[key] = Number.isFinite(value) ? value : 0;
-  }
-  return frame;
-}
-
-function lerpAngle(a, b, t) {
-  const delta = Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  return a + delta * t;
-}
-
-/** Ambil state terinterpolasi pada waktu replay (detik dalam timeline lap). */
-export function sampleReplay(frames, time) {
-  if (!frames?.length) return null;
-  const first = frames[0];
-  const last = frames[frames.length - 1];
-  if (time <= first.t) return { ...first };
-  if (time >= last.t) return { ...last };
-
-  // Binary search lebih ringan daripada memindai seluruh lap tiap frame.
-  let low = 0;
-  let high = frames.length - 1;
-  while (low + 1 < high) {
-    const middle = (low + high) >> 1;
-    if (frames[middle].t <= time) low = middle;
-    else high = middle;
-  }
-  const a = frames[low];
-  const b = frames[high];
-  const f = (time - a.t) / Math.max(1e-9, b.t - a.t);
-  const out = { ...a };
-  for (const key of FIELDS) {
-    const av = Number.isFinite(a[key]) ? a[key] : 0;
-    const bv = Number.isFinite(b[key]) ? b[key] : av;
-    out[key] = DISCRETE_FIELDS.has(key)
-      ? f < 0.5 ? av : bv
-      : ANGLE_FIELDS.has(key)
-        ? lerpAngle(av, bv, f)
-        : av + (bv - av) * f;
-  }
-  out.t = time;
-  return out;
+function arcDelta(a, b, length) {
+  let d = (b - a) % length;
+  if (d > length * 0.5) d -= length;
+  else if (d < -length * 0.5) d += length;
+  return d;
 }
 
 /**
- * Menyimpan satu lap terakhir yang sah di memori sesi. Lap yang belum selesai
- * tidak pernah menggantikan lap terakhir yang sudah valid.
+ * Susun posisi kamera TV siaran balap di sepanjang sirkuit:
+ * - Low-angle kerb cam di bagian dalam apex tikungan
+ * - Tower/crane panning cam di sisi luar tikungan
+ * - Telephoto panning cam di sepanjang trek lurus
  */
-export class ReplayRecorder {
-  constructor(length = 0) {
-    this.length = length;
+function buildTvCameras(track) {
+  const { N, ds, length, sides, corners, straights, pit } = track;
+  const cams = [];
+  const arcDist = (a, b) => Math.abs(arcDelta(a, b, length));
+
+  // Lokasi gantry agar kamera menara tidak terhalang palang gantry
+  const gantries = [0];
+  const farStraight = straights.filter((r) => arcDist(r.mid, 0) > 400).sort((a, b) => b.len - a.len)[0];
+  if (farStraight) gantries.push(farStraight.mid);
+
+  const avoidGantry = (s) => {
+    let cur = ((s % length) + length) % length;
+    for (const gs of gantries) {
+      const d = arcDelta(gs, cur, length);
+      if (Math.abs(d) < 34) {
+        cur = ((gs + (d >= 0 ? 36 : -36)) % length + length) % length;
+      }
+    }
+    return cur;
+  };
+
+  const addCam = (s, d, y, kind, fovBias = 1) => {
+    const sw = ((s % length) + length) % length;
+    const pose = track.pose(sw, d);
+    cams.push({ s: sw, x: pose.x, y, z: pose.z, d, kind, fovBias });
+  };
+
+  // 1. Kamera pada setiap tikungan
+  corners.forEach((c, idx) => {
+    const spanSteps = (c.end - c.start + N) % N;
+    const cornerLen = spanSteps * ds;
+    const outSideIdx = c.dir > 0 ? 0 : 1; // k>0 belok kanan -> sisi luar di kiri (side 0, d<0)
+    const inSideIdx = c.dir > 0 ? 1 : 0;
+    const sdOut = sides[outSideIdx];
+    const sdIn = sides[inSideIdx];
+
+    // Bergantian antara kamera rendah apex (dramatis kemiringan motor) & kamera menara luar
+    if (idx % 2 === 1 || cornerLen > 85) {
+      const iApex = c.apex;
+      const dIn = sdIn.dir * Math.min(sdIn.wall[iApex] - 1.4, 7 + sdIn.kerb[iApex] + 1.85);
+      addCam(iApex * ds, dIn, 0.78, 'APEX CAM', 1.15);
+    }
+
+    const focusIdx = (c.start + Math.round(spanSteps * 0.62)) % N;
+    const sOut = avoidGantry(focusIdx * ds);
+    const iOut = Math.floor(sOut / ds) % N;
+    const minOff = 7 + sdOut.kerb[iOut] + Math.min(sdOut.runoff[iOut], 11.5) + 2.4;
+    let off = Math.min(sdOut.wall[iOut] - 1.8, Math.max(13.5, minOff));
+    if (pit && outSideIdx === 0 && pit.active[iOut]) {
+      off = Math.max(off, Math.abs(pit.out[iOut]) + 1.5);
+    }
+    addCam(sOut, sdOut.dir * off, idx % 3 === 0 ? 4.6 : 3.5, 'TOWER CAM', 0.92);
+  });
+
+  // 2. Kamera panning di ruas lurus panjang agar tidak ada celah jauh tanpa kamera
+  cams.sort((a, b) => a.s - b.s);
+  if (cams.length > 0) {
+    const extras = [];
+    for (let i = 0; i < cams.length; i++) {
+      const a = cams[i];
+      const b = cams[(i + 1) % cams.length];
+      let gap = b.s - a.s;
+      if (gap <= 0) gap += length;
+      if (gap > 225) {
+        const count = Math.floor(gap / 185);
+        for (let q = 1; q <= count; q++) {
+          const s = avoidGantry(a.s + (gap * q) / (count + 1));
+          const k = Math.floor(s / ds) % N;
+          let d;
+          let y;
+          if (pit && pit.wall[k] && q % 2 === 1) {
+            // Kamera di atas menara pitwall menghadap trek lurus utama
+            d = -11.1;
+            y = 3.6;
+          } else {
+            // Pilih sisi dalam tikungan berikutnya supaya tidak terhalang papan jarak pengereman (50-200m)
+            const nextCorner = corners.find((cn) => cn.start * ds > s) ?? corners[0];
+            const sideIdx = nextCorner.dir > 0 ? 1 : 0;
+            const sd = sides[sideIdx];
+            const off = Math.min(sd.wall[k] - 1.6, 11.4);
+            d = sd.dir * off;
+            y = 4.1 + (q % 2) * 0.7;
+          }
+          const pose = track.pose(s, d);
+          extras.push({ s, x: pose.x, y, z: pose.z, d, kind: 'STRAIGHT TV', fovBias: 0.85 });
+        }
+      }
+    }
+    cams.push(...extras);
+    cams.sort((a, b) => a.s - b.s);
+  }
+
+  return cams;
+}
+
+export class ReplaySystem {
+  constructor(track) {
+    this.setTrack(track);
+  }
+
+  setTrack(track) {
+    this.track = track;
+    this.tvCams = buildTvCameras(track);
+    this.workBuf = new Float32Array(MAX_SAMPLES * STRIDE);
     this.reset();
   }
 
-  reset(s = null) {
-    this.lapClock = 0;
-    this.nextSample = SAMPLE_INTERVAL;
-    this.currentLap = [];
-    this.lastLap = null;
-    this.lapActive = false;
-    this.nextCheckpoint = 1;
-    this.timerTimed = false;
-    this.lastS = s;
-  }
+  reset() {
+    this.recording = false;
+    this.recCount = 0;
+    this.recTick = 0;
+    this.recLapNum = 1;
+    this.laps = [];
+    this.bestLapEntry = null;
 
-  /** Batalkan kandidat lap aktif tanpa menghapus lap sah sebelumnya. */
-  resetCurrentLap(s = this.lastS) {
-    this.currentLap = [];
-    this.lapActive = false;
-    this.lapClock = 0;
-    this.nextSample = SAMPLE_INTERVAL;
-    this.nextCheckpoint = 1;
-    this.timerTimed = false;
-    this.lastS = s;
-  }
-
-  beginLap(frame, timerTimed = false) {
-    this.currentLap = [frame];
-    this.lapActive = true;
-    this.lapClock = 0;
-    this.nextSample = SAMPLE_INTERVAL;
-    this.nextCheckpoint = 1;
-    this.timerTimed = timerTimed;
-  }
-
-  push(frame) {
-    const frames = this.currentLap;
-    const previous = frames[frames.length - 1];
-    if (previous && Math.abs(previous.t - frame.t) < 1e-7) frames[frames.length - 1] = frame;
-    else if (!previous || frame.t > previous.t) frames.push(frame);
-    if (frames.length > MAX_FRAMES_PER_LAP) frames.splice(0, frames.length - MAX_FRAMES_PER_LAP);
-  }
-
-  /** Lacak checkpoint untuk kandidat yang dimulai setelah lintasan tidak sah. */
-  processCheckpoints(previousS, s) {
-    if (!this.lapActive || this.length <= 0 || previousS === null || previousS === undefined || !Number.isFinite(s)) return;
-    let ds = s - previousS;
-    if (ds < -this.length / 2) ds += this.length;
-    else if (ds > this.length / 2) ds -= this.length;
-    if (ds <= 0) return;
-    const to = previousS + ds;
-    while (this.nextCheckpoint < CHECKPOINTS) {
-      const mark = (this.nextCheckpoint * this.length) / CHECKPOINTS;
-      if (previousS < mark && to >= mark) this.nextCheckpoint++;
-      else break;
-    }
-  }
-
-  finishLap(p, event, dt) {
-    if (!this.lapActive || !Number.isFinite(event.time) || event.time <= 0) {
-      this.resetCurrentLap(p.loc?.s);
-      return;
-    }
-    // Kandidat yang dimulai oleh event start/lap memakai waktu LapTimer.
-    // Kandidat pemulihan setelah lintasan tidak sah memakai clock-nya sendiri.
-    const duration = this.timerTimed ? event.time : this.lapClock + dt;
-    if (!Number.isFinite(duration) || duration <= 0) {
-      this.resetCurrentLap(p.loc?.s);
-      return;
-    }
-    // Event lap terjadi di dalam fixed step; potong sampel yang melampaui
-    // garis finish lalu tambahkan frame finish pada waktu lap yang tepat.
-    while (this.currentLap.length > 1 && this.currentLap[this.currentLap.length - 1].t >= duration - 1e-7) {
-      this.currentLap.pop();
-    }
-    this.push(capture(p, duration));
-    const frames = this.currentLap;
-    if (frames.length > 1 && frames[frames.length - 1].t > frames[0].t) {
-      this.lastLap = { frames, lapTime: duration, duration };
-    }
-    // Event lap mereset lapStart LapTimer, sehingga kandidat berikutnya lagi
-    // selaras dengan timer. Salin state agar lap sebelumnya tetap utuh.
-    this.beginLap(capture(p, 0), true);
-  }
-
-  /**
-   * @param {object} p state BikePhysics
-   * @param {number} dt fixed timestep
-   * @param {object|null} event event LapTimer
-   */
-  update(p, dt, event = null) {
-    const s = p.loc?.s;
-    const previousS = this.lastS;
-    const rawDelta = Number.isFinite(s) && previousS !== null && previousS !== undefined ? s - previousS : 0;
-    const crossedLine = this.length > 0 && previousS !== null && previousS !== undefined
-      && Number.isFinite(s) && Math.abs(rawDelta) > this.length / 2;
-    this.lastS = s;
-
-    if (event?.type === 'start') {
-      this.beginLap(capture(p, 0), true);
-      return;
-    }
-    if (event?.type === 'lap') {
-      // Event start/lap dari LapTimer sudah membuktikan lap sah. Jika kandidat
-      // dimulai setelah lintasan tidak sah, checkpoint-nya harus lengkap juga.
-      const valid = this.lapActive && (this.timerTimed || this.nextCheckpoint >= CHECKPOINTS);
-      if (valid) this.finishLap(p, event, dt);
-      else {
-        this.resetCurrentLap(s);
-        // LapTimer tetap mereset lapStart pada event lap; kandidat berikutnya
-        // dapat langsung memakai timer kembali.
-        this.beginLap(capture(p, 0), true);
-      }
-      return;
-    }
-
-    // Lintasan finish tanpa event lap tidak boleh disimpan. Mulai kandidat
-    // pemulihan pada wrap maju agar lap sah berikutnya tetap bisa direkam.
-    if (crossedLine) {
-      this.resetCurrentLap(s);
-      if (rawDelta < -this.length / 2) this.beginLap(capture(p, 0), false);
-      return;
-    }
-    if (!this.lapActive) return;
-
-    this.processCheckpoints(previousS, s);
-    this.lapClock += dt;
-    if (this.lapClock + 1e-9 < this.nextSample) return;
-    this.push(capture(p, this.lapClock));
-    // dt fixed lebih kecil dari interval sampel, sehingga satu sampel sudah
-    // cukup; while tetap aman untuk pemakaian recorder di luar game loop.
-    while (this.nextSample <= this.lapClock + 1e-9) this.nextSample += SAMPLE_INTERVAL;
-  }
-
-  get canReplay() {
-    return Boolean(this.lastLap && this.lastLap.frames.length > 1);
-  }
-}
-
-/** Pemutar lap dengan waktu independen dari physics dan timer balapan. */
-export class ReplayPlayer {
-  constructor() {
-    this.lap = null;
+    // State pemutaran
+    this.activeLap = null;
     this.time = 0;
-    this.playing = false;
+    this.playing = true;
     this.speed = 1;
+    this.mode = 'tv';
+    this.hideHud = false;
+    this.camIndex = -1;
+    this.holdTimer = 0;
+    this.prevGear = 1;
+    this.justCut = true;
+
+    this.aimPos = new THREE.Vector3();
+    this.heliPos = new THREE.Vector3();
+    this.heliTarget = new THREE.Vector3();
+    this.gyroPos = new THREE.Vector3();
+    this.gyroLook = new THREE.Vector3();
+    this.fov = 40;
+    this.heliOrbit = 0.35;
+    this.heliYaw = 0;
+
+    this.sample = {
+      t: 0,
+      x: 0,
+      z: 0,
+      course: 0,
+      slip: 0,
+      v: 0,
+      speed: 0,
+      lean: 0,
+      steer: 0,
+      throttle: 0,
+      brake: 0,
+      brakeF: 0,
+      brakeR: 0,
+      suspF: 0,
+      suspR: 0,
+      wheelie: 0,
+      wheelF: 0,
+      wheelR: 0,
+      disc: 0,
+      discHeat: 0,
+      rpm: 4200,
+      gear: 1,
+      surface: 0,
+      latAccel: 0,
+      wheelspin: 0,
+      s: 0,
+      accel: 0,
+      yawRate: 0,
+      legWave: 0,
+      legSide: 0,
+      loc: { s: 0 },
+    };
+    this.audioMod = { doppler: 1, gain: 1 };
   }
 
-  load(lap) {
-    this.lap = lap && lap.frames?.length > 1 ? lap : null;
-    this.time = 0;
-    this.playing = Boolean(this.lap);
-    return Boolean(this.lap);
+  get hasReplay() {
+    return this.laps.length > 0;
   }
 
-  stop() {
-    this.playing = false;
-    this.time = 0;
-    this.lap = null;
+  startLap(lapNum) {
+    this.recording = true;
+    this.recCount = 0;
+    this.recTick = 0;
+    this.recLapNum = lapNum;
   }
 
-  update(dt) {
-    if (!this.lap) return null;
-    if (this.playing && this.lap.duration > 0) {
-      const next = this.time + Math.max(0, dt) * this.speed;
-      // Replay siaran terus berulang sampai user menjeda atau keluar.
-      // Modulo juga menjaga timeline tetap benar setelah frame yang lama.
-      this.time = next % this.lap.duration;
+  recordStep(physics, lapTime, force = false) {
+    if (!this.recording) return;
+    if (!force && this.recTick++ % 2 !== 0) return;
+    if (this.recCount >= MAX_SAMPLES) return;
+    const o = this.recCount * STRIDE;
+    const b = this.workBuf;
+    b[o] = lapTime;
+    b[o + 1] = physics.x;
+    b[o + 2] = physics.z;
+    b[o + 3] = physics.course;
+    b[o + 4] = physics.slip;
+    b[o + 5] = physics.v;
+    b[o + 6] = physics.lean;
+    b[o + 7] = physics.steer;
+    b[o + 8] = physics.throttle;
+    b[o + 9] = physics.brakeF;
+    b[o + 10] = physics.brakeR;
+    b[o + 11] = physics.suspF;
+    b[o + 12] = physics.suspR;
+    b[o + 13] = physics.wheelie;
+    b[o + 14] = physics.wheelF;
+    b[o + 15] = physics.wheelR;
+    b[o + 16] = physics.discHeat;
+    b[o + 17] = physics.rpm;
+    b[o + 18] = physics.gear;
+    b[o + 19] = physics.surface;
+    b[o + 20] = physics.latAccel;
+    b[o + 21] = physics.wheelspin;
+    b[o + 22] = physics.loc.s;
+    b[o + 23] = physics.accel;
+    b[o + 24] = physics.yawRate;
+    b[o + 25] = physics.legWave || 0;
+    b[o + 26] = physics.legSide || 0;
+    this.recCount++;
+  }
+
+  finishLap(physics, ev) {
+    if (this.recording && this.recCount > 10) {
+      this.recordStep(physics, ev.time, true);
+      const copy = this.workBuf.slice(0, this.recCount * STRIDE);
+      const entry = {
+        id: `${this.recLapNum}-${Math.round(ev.time * 1000)}`,
+        lapNumber: this.recLapNum,
+        duration: ev.time,
+        count: this.recCount,
+        data: copy,
+        isBest: false,
+      };
+      if (ev.best || !this.bestLapEntry || ev.time < this.bestLapEntry.duration) {
+        if (this.bestLapEntry) this.bestLapEntry.isBest = false;
+        entry.isBest = true;
+        this.bestLapEntry = entry;
+      }
+      this.laps.push(entry);
+      // Jaga jumlah rekaman di memori tetap ringan, namun jangan pernah buang Best Lap sesi ini.
+      while (this.laps.length > MAX_STORED_LAPS) {
+        const dropIdx = this.laps[0].isBest ? 1 : 0;
+        this.laps.splice(dropIdx, 1);
+      }
     }
-    return sampleReplay(this.lap.frames, this.time);
+    this.startLap(this.recLapNum + 1);
+    this.recordStep(physics, 0, true);
+  }
+
+  startPlayback(index = -1) {
+    if (!this.laps.length) return false;
+    const chosen = index >= 0 && index < this.laps.length ? this.laps[index] : this.laps[this.laps.length - 1];
+    this.activeLap = chosen;
+    this.time = 0;
+    this.playing = true;
+    this.speed = 1;
+    this.mode = 'tv';
+    this.hideHud = false;
+    this.camIndex = -1;
+    this.holdTimer = 0;
+    this.justCut = true;
+    this.evaluateAt(0);
+    this.prevGear = this.sample.gear;
+    return true;
+  }
+
+  selectLap(id) {
+    const found = this.laps.find((l) => l.id === id);
+    if (!found) return;
+    this.activeLap = found;
+    this.time = 0;
+    this.playing = true;
+    this.camIndex = -1;
+    this.holdTimer = 0;
+    this.justCut = true;
+    this.evaluateAt(0);
+    this.prevGear = this.sample.gear;
   }
 
   seek(time) {
-    if (!this.lap) return;
-    this.time = Math.max(0, Math.min(this.lap.duration, Number.isFinite(time) ? time : 0));
-    this.playing = false;
+    if (!this.activeLap) return;
+    this.time = clamp(time, 0, this.activeLap.duration);
+    this.holdTimer = 0;
+    this.justCut = true;
+    this.evaluateAt(this.time);
+    this.prevGear = this.sample.gear;
   }
 
-  toggle() {
-    if (!this.lap) return;
-    if (!this.playing && this.time >= this.lap.duration - 1e-6) this.time = 0;
-    this.playing = !this.playing;
+  cycleCamera(dir = 1) {
+    const idx = REPLAY_MODES.findIndex((m) => m.id === this.mode);
+    const next = (idx + dir + REPLAY_MODES.length) % REPLAY_MODES.length;
+    this.setCameraMode(REPLAY_MODES[next].id);
   }
 
-  restart() {
-    if (!this.lap) return;
-    this.time = 0;
-    this.playing = true;
+  setCameraMode(mode) {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.camIndex = -1;
+    this.holdTimer = 0;
+    this.justCut = true;
   }
 
-  get duration() {
-    return this.lap?.duration ?? 0;
+  get activeModeLabel() {
+    if (this.mode === 'tv' && this.camIndex >= 0 && this.tvCams[this.camIndex]) {
+      return `TV • ${this.tvCams[this.camIndex].kind}`;
+    }
+    return REPLAY_MODES.find((m) => m.id === this.mode)?.label ?? 'TV Broadcast';
+  }
+
+  /** Interpolasi halus sampel rekaman pada waktu `t` detik. */
+  evaluateAt(t) {
+    const lap = this.activeLap;
+    if (!lap) return this.sample;
+    const { data, count, duration } = lap;
+    const tc = clamp(t, 0, duration);
+
+    // Pencarian biner cepat pada kolom waktu (indeks 0 tiap STRIDE)
+    let lo = 0;
+    let hi = count - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (data[mid * STRIDE] <= tc) lo = mid;
+      else hi = mid;
+    }
+    const a = lo * STRIDE;
+    const b = hi * STRIDE;
+    const t0 = data[a];
+    const t1 = data[b];
+    const alpha = t1 > t0 ? clamp((tc - t0) / (t1 - t0), 0, 1) : 0;
+
+    const out = this.sample;
+    out.t = tc;
+    out.x = lerp(data[a + 1], data[b + 1], alpha);
+    out.z = lerp(data[a + 2], data[b + 2], alpha);
+
+    let dc = data[b + 3] - data[a + 3];
+    dc = Math.atan2(Math.sin(dc), Math.cos(dc));
+    out.course = data[a + 3] + dc * alpha;
+
+    out.slip = lerp(data[a + 4], data[b + 4], alpha);
+    out.v = lerp(data[a + 5], data[b + 5], alpha);
+    out.speed = out.v;
+    out.lean = lerp(data[a + 6], data[b + 6], alpha);
+    out.steer = lerp(data[a + 7], data[b + 7], alpha);
+    out.throttle = lerp(data[a + 8], data[b + 8], alpha);
+    out.brakeF = lerp(data[a + 9], data[b + 9], alpha);
+    out.brake = out.brakeF;
+    out.brakeR = lerp(data[a + 10], data[b + 10], alpha);
+    out.suspF = lerp(data[a + 11], data[b + 11], alpha);
+    out.suspR = lerp(data[a + 12], data[b + 12], alpha);
+    out.wheelie = lerp(data[a + 13], data[b + 13], alpha);
+    out.wheelF = lerp(data[a + 14], data[b + 14], alpha);
+    out.wheelR = lerp(data[a + 15], data[b + 15], alpha);
+    out.discHeat = lerp(data[a + 16], data[b + 16], alpha);
+    out.disc = out.discHeat;
+    out.rpm = lerp(data[a + 17], data[b + 17], alpha);
+    out.gear = Math.round(alpha < 0.5 ? data[a + 18] : data[b + 18]);
+    out.surface = Math.round(alpha < 0.5 ? data[a + 19] : data[b + 19]);
+    out.latAccel = lerp(data[a + 20], data[b + 20], alpha);
+    out.wheelspin = lerp(data[a + 21], data[b + 21], alpha);
+
+    const ds = arcDelta(data[a + 22], data[b + 22], this.track.length);
+    out.s = (((data[a + 22] + ds * alpha) % this.track.length) + this.track.length) % this.track.length;
+    out.loc.s = out.s;
+    out.accel = lerp(data[a + 23], data[b + 23], alpha);
+    out.yawRate = lerp(data[a + 24], data[b + 24], alpha);
+    out.legWave = lerp(data[a + 25], data[b + 25], alpha);
+    out.legSide = alpha < 0.5 ? data[a + 26] : data[b + 26];
+    return out;
+  }
+
+  /** Maju satu frame replay; mengembalikan event suara perpindahan gigi bila ada. */
+  stepPlayback(dt) {
+    if (!this.activeLap) return null;
+    let shiftEvent = null;
+    if (this.playing) {
+      this.time += dt * this.speed;
+      if (this.time >= this.activeLap.duration) {
+        this.time %= Math.max(0.001, this.activeLap.duration);
+        this.camIndex = -1;
+        this.holdTimer = 0;
+        this.justCut = true;
+      }
+    }
+    const s = this.evaluateAt(this.time);
+    if (this.playing && s.gear !== this.prevGear) {
+      if (!this.justCut) shiftEvent = { type: s.gear > this.prevGear ? 'up' : 'down' };
+      this.prevGear = s.gear;
+    }
+    return shiftEvent;
+  }
+
+  /**
+   * Perbarui posisi & arah kamera sesuai mode replay aktif.
+   * Mengembalikan `{ cut: boolean }` agar PostFX mematikan reprojection blur tepat 1 frame saat ganti kamera.
+   */
+  updateCamera(dt, camera, rig, bike, closeUp = false) {
+    const s = this.sample;
+    this.audioMod.doppler = 1;
+    this.audioMod.gain = 1;
+
+    if (this.mode === 'dolly') {
+      const cut = this.justCut;
+      const distance = dollyDistance(this.time * DOLLY_RATE);
+      riderFocus(this.aimPos, s);
+      if (closeUp) this.aimPos.y -= 0.14;
+      orbitCamera(camera, this.aimPos, s.course - 0.68, 0.14, distance, closeUp ? 3.5 : 3.85);
+      this.justCut = false;
+      return { cut };
+    }
+
+    if (this.mode === 'chase' || this.mode === 'first') {
+      const wantMode = this.mode;
+      const cut = this.justCut || rig.mode !== wantMode;
+      rig.mode = wantMode;
+      if (cut) rig.snap = true;
+      rig.update(dt, s, bike, closeUp);
+      this.justCut = false;
+      return { cut };
+    }
+
+    if (this.mode === 'gyro') {
+      const cut = this.justCut;
+      bike.chassis.updateWorldMatrix(true, false);
+      // Kamera gyro di belakang buntut motor menghadap ke depan, cakrawala tetap rata sementara motor rebah ekstrem.
+      this.gyroPos.set(0, 1.24, -1.32).applyMatrix4(bike.chassis.matrixWorld);
+      const fx = Math.sin(s.course);
+      const fz = Math.cos(s.course);
+      const rx = -fz;
+      const rz = fx;
+      const innerShift = s.lean * 0.48;
+      this.gyroLook.set(s.x + fx * 10 + rx * innerShift, 0.84, s.z + fz * 10 + rz * innerShift);
+      camera.position.copy(this.gyroPos);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(this.gyroLook);
+      const wantFov = lerp(58, 70, clamp(s.v / 90, 0, 1));
+      this.fov = cut ? wantFov : damp(this.fov, wantFov, 4, dt);
+      if (Math.abs(camera.fov - this.fov) > 0.01) {
+        camera.fov = this.fov;
+        camera.updateProjectionMatrix();
+      }
+      this.justCut = false;
+      return { cut };
+    }
+
+    if (this.mode === 'heli') {
+      const cut = this.justCut;
+      if (this.playing) this.heliOrbit += dt * 0.11;
+      const angle = s.course + Math.PI + Math.sin(this.heliOrbit) * 0.68 + 0.42;
+      if (closeUp) {
+        // Redam sudut terbang, bukan posisi subjek. Kamera tidak tertinggal pada 2x.
+        const turn = Math.atan2(Math.sin(angle - this.heliYaw), Math.cos(angle - this.heliYaw));
+        this.heliYaw = cut ? angle : this.heliYaw + turn * (1 - Math.exp(-dt * 3.5));
+        const radius = 16 + Math.cos(this.heliOrbit * 0.7);
+        camera.position.set(s.x + Math.sin(this.heliYaw) * radius, 21, s.z + Math.cos(this.heliYaw) * radius);
+        riderFocus(this.heliTarget, s, 0.3);
+        frameSubject(camera, this.heliTarget, 6.8);
+        this.audioMod.gain = 0.78;
+        this.justCut = false;
+        return { cut };
+      }
+      const distH = 22 + Math.cos(this.heliOrbit * 0.7) * 3;
+      const height = 13.5 + Math.sin(this.heliOrbit * 0.9) * 2;
+      const wantX = s.x + Math.sin(angle) * distH;
+      const wantZ = s.z + Math.cos(angle) * distH;
+      if (cut) {
+        this.heliPos.set(wantX, height, wantZ);
+        this.heliTarget.set(s.x, 0.78, s.z);
+        this.fov = 24;
+      } else {
+        this.heliPos.x = damp(this.heliPos.x, wantX, 2.6, dt);
+        this.heliPos.y = damp(this.heliPos.y, height, 2.6, dt);
+        this.heliPos.z = damp(this.heliPos.z, wantZ, 2.6, dt);
+        const fx = Math.sin(s.course);
+        const fz = Math.cos(s.course);
+        this.heliTarget.x = damp(this.heliTarget.x, s.x + fx * 2.5, 7, dt);
+        this.heliTarget.y = damp(this.heliTarget.y, 0.78, 7, dt);
+        this.heliTarget.z = damp(this.heliTarget.z, s.z + fz * 2.5, 7, dt);
+        this.fov = damp(this.fov, 23, 3, dt);
+      }
+      camera.position.copy(this.heliPos);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(this.heliTarget);
+      if (Math.abs(camera.fov - this.fov) > 0.01) {
+        camera.fov = this.fov;
+        camera.updateProjectionMatrix();
+      }
+      this.audioMod.gain = 0.78;
+      this.justCut = false;
+      return { cut };
+    }
+
+    // ---- Mode Default: TV Broadcast (Trackside Auto-Switching + Telephoto Zoom) ----
+    const cams = this.tvCams;
+    if (!cams.length) return { cut: false };
+
+    this.holdTimer -= dt;
+    // Pilih kamera yang sedikit di depan laju motor agar motor terekam mendekat lalu melintas (fly-by)
+    const lookS = (s.s + clamp(s.v * 0.65, 16, 56)) % this.track.length;
+    let bestIdx = 0;
+    let bestScore = Infinity;
+    for (let i = 0; i < cams.length; i++) {
+      const dArc = Math.abs(arcDelta(lookS, cams[i].s, this.track.length));
+      if (dArc < bestScore) {
+        bestScore = dArc;
+        bestIdx = i;
+      }
+    }
+
+    let cut = this.justCut || this.camIndex < 0;
+    if (!cut && bestIdx !== this.camIndex) {
+      const curCam = cams[this.camIndex];
+      const curDist = Math.hypot(s.x - curCam.x, s.z - curCam.z);
+      const curArc = Math.abs(arcDelta(s.s, curCam.s, this.track.length));
+      if (this.holdTimer <= 0 || curDist > 125 || curArc > 135) {
+        cut = true;
+      }
+    }
+
+    if (cut) {
+      this.camIndex = bestIdx;
+      this.holdTimer = 2.4;
+    }
+
+    const cam = cams[this.camIndex];
+    const dx = cam.x - s.x;
+    const dz = cam.z - s.z;
+    const horizDist = Math.hypot(dx, dz);
+    // Naikkan lensa di atas pembatas untuk bidikan jauh, lalu turun saat motor melintas.
+    const rise = closeUp ? smoothstep(horizDist, 16, 48) * (cam.kind === 'APEX CAM' ? 3.8 : 1.6) : 0;
+    const lift = horizDist < 2.6 ? (2.6 - horizDist) * 0.9 : 0;
+    camera.position.set(cam.x, cam.y + lift + rise, cam.z);
+
+    const fx = Math.sin(s.course);
+    const fz = Math.cos(s.course);
+    if (closeUp) {
+      // Lensa tele di HP: kunci subjek pada sampel terinterpolasi, termasuk saat fly-by.
+      riderFocus(this.aimPos, s, clamp(horizDist * 0.012, 0.12, 0.5));
+      const span = (4.65 + Math.min(1.5, horizDist * 0.013)) * cam.fovBias;
+      frameSubject(camera, this.aimPos, span);
+    } else {
+      const lead = clamp(horizDist * 0.03, 0.35, 1.8);
+      const tx = s.x + fx * lead;
+      const tz = s.z + fz * lead;
+      if (cut) {
+        this.aimPos.set(tx, 0.78, tz);
+      } else {
+        this.aimPos.x = damp(this.aimPos.x, tx, 15, dt);
+        this.aimPos.y = damp(this.aimPos.y, 0.78, 15, dt);
+        this.aimPos.z = damp(this.aimPos.z, tz, 15, dt);
+      }
+      camera.up.set(0, 1, 0);
+      camera.lookAt(this.aimPos);
+      const dist3d = Math.max(2.5, camera.position.distanceTo(this.aimPos));
+      const rawFov = Math.atan2(5.1, dist3d) * (180 / Math.PI) * 1.95 * cam.fovBias;
+      const targetFov = clamp(rawFov, 8.5, 48);
+      this.fov = cut ? targetFov : damp(this.fov, targetFov, 5.5, dt);
+      if (Math.abs(camera.fov - this.fov) > 0.01) {
+        camera.fov = this.fov;
+        camera.updateProjectionMatrix();
+      }
+    }
+
+    // Efek akustik Doppler & atenuasi jarak untuk mikrofon pinggir lintasan TV
+    const vx = fx * s.v * (this.playing ? this.speed : 0);
+    const vz = fz * s.v * (this.playing ? this.speed : 0);
+    const vRadial = (vx * dx + vz * dz) / Math.max(horizDist, 1);
+    this.audioMod.doppler = clamp(343 / (343 - clamp(vRadial, -95, 95)), 0.76, 1.3);
+    this.audioMod.gain = clamp(22 / (14 + horizDist * 0.34), 0.26, 1.12);
+
+    this.justCut = false;
+    return { cut };
   }
 }

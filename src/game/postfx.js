@@ -1,79 +1,6 @@
 import * as THREE from 'three';
 
 /**
- * Material transparan di dalam root motor/rider harus tetap memantulkan warna
- * seperti biasa, tetapi alpha-nya tidak boleh mengubah mask motion blur.
- * Alpha nol pada material opaque sudah cukup; material kaca/panel yang
- * transparan perlu blending RGB normal dengan faktor alpha nol.
- */
-function motionMaskMaterials(scene) {
-  const materials = new Set();
-  const visit = (object, inMaskRoot = false) => {
-    const masked = inMaskRoot || object.userData?.motionMaskRoot === true;
-    if (masked && object.isMesh) {
-      for (const material of [].concat(object.material || [])) {
-        if (material?.transparent) materials.add(material);
-      }
-    }
-    for (const child of object.children) visit(child, masked);
-  };
-  visit(scene);
-  return [...materials];
-}
-
-function renderWithMotionMask(renderer, scene, camera) {
-  const saved = [];
-  for (const material of motionMaskMaterials(scene)) {
-    const premultiplied = material.premultipliedAlpha;
-    let src;
-    let dst;
-    let equation = THREE.AddEquation;
-    if (material.blending === THREE.CustomBlending) {
-      src = material.blendSrc;
-      dst = material.blendDst;
-      equation = material.blendEquation;
-    } else if (material.blending === THREE.AdditiveBlending) {
-      src = premultiplied ? THREE.OneFactor : THREE.SrcAlphaFactor;
-      dst = THREE.OneFactor;
-    } else if (material.blending === THREE.NormalBlending) {
-      src = premultiplied ? THREE.OneFactor : THREE.SrcAlphaFactor;
-      dst = THREE.OneMinusSrcAlphaFactor;
-    } else continue;
-    saved.push({
-      material,
-      blending: material.blending,
-      blendEquation: material.blendEquation,
-      blendSrc: material.blendSrc,
-      blendDst: material.blendDst,
-      blendEquationAlpha: material.blendEquationAlpha,
-      blendSrcAlpha: material.blendSrcAlpha,
-      blendDstAlpha: material.blendDstAlpha,
-    });
-    material.blending = THREE.CustomBlending;
-    material.blendEquation = equation;
-    material.blendSrc = src;
-    material.blendDst = dst;
-    material.blendEquationAlpha = THREE.AddEquation;
-    material.blendSrcAlpha = THREE.ZeroFactor;
-    material.blendDstAlpha = THREE.ZeroFactor;
-  }
-  try {
-    renderer.render(scene, camera);
-  } finally {
-    for (const state of saved) {
-      const material = state.material;
-      material.blending = state.blending;
-      material.blendEquation = state.blendEquation;
-      material.blendSrc = state.blendSrc;
-      material.blendDst = state.blendDst;
-      material.blendEquationAlpha = state.blendEquationAlpha;
-      material.blendSrcAlpha = state.blendSrcAlpha;
-      material.blendDstAlpha = state.blendDstAlpha;
-    }
-  }
-}
-
-/**
  * Satu pass akhir: motion blur ringan berbasis reproyeksi kedalaman, tone mapping, vignette.
  * Piksel motor ditandai alpha 0 sehingga tidak ikut kabur dan tidak bocor ke aspal.
  */
@@ -95,16 +22,29 @@ export class PostFX {
         tDepth: { value: depth },
         reproject: { value: new THREE.Matrix4() },
         amount: { value: 0 },
+        lens: { value: new THREE.Vector4(0, 0, 0, 0) },
       },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: `
         varying vec2 vUv;
         uniform sampler2D tColor; uniform sampler2D tDepth;
         uniform mat4 reproject; uniform float amount;
+        uniform vec4 lens;
         void main(){
           vec4 base = texture2D(tColor, vUv);
           vec3 c = base.rgb;
-          if (amount > 0.001 && base.a > 0.5) {
+          if (lens.x > 0.) {
+            float blur = smoothstep(lens.x, lens.y, texture2D(tDepth, vUv).x);
+            if (blur > .005) {
+              vec2 dir = vec2(1.,0.);
+              for (int i = 0; i < 12; i++) {
+                dir = mat2(-.73737, .67549, -.67549, -.73737) * dir;
+                vec2 offset = lens.zw * dir * sqrt((float(i) + .5) / 12.) * blur;
+                c += texture2D(tColor, vUv + offset).rgb;
+              }
+              c /= 13.;
+            }
+          } else if (amount > 0.001 && base.a > 0.5) {
             float z = texture2D(tDepth, vUv).x;
             vec4 clip = vec4(vUv * 2. - 1., z * 2. - 1., 1.);
             vec4 p = reproject * clip;
@@ -134,23 +74,59 @@ export class PostFX {
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   }
 
-  setSize(w, h) {
+  setSize(w, h, scale = this.scale) {
     this.w = w;
     this.h = h;
-    this.rt.setSize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale)));
+    this.scale = scale;
+    this.rt.setSize(Math.max(2, Math.round(w * scale)), Math.max(2, Math.round(h * scale)));
   }
 
   setScale(s) {
-    this.scale = s;
-    this.setSize(this.w, this.h);
+    this.setSize(this.w, this.h, s);
   }
 
-  render(scene, camera, dt, blur, motionBlur = true) {
+  /** Render ulang dari scene 3D tanpa HUD atau motion blur, bukan memperbesar piksel pratinjau. */
+  capture(scene, camera) {
+    const r = this.renderer;
+    if (r.getContext().isContextLost()) throw new Error('WebGL tidak aktif');
+    const { x: w, y: h } = r.getSize(new THREE.Vector2());
+    const ratio = r.getPixelRatio();
+    const longEdge = Math.max(w, h);
+    const factor = Math.min(Math.max(ratio, 1920 / longEdge), 2560 / longEdge, Math.sqrt(2400000 / (w * h)));
+    const width = Math.round(w * factor);
+    const height = Math.round(h * factor);
+    const resized = width !== this.rt.width || height !== this.rt.height;
+    try {
+      if (resized) {
+        r.setDrawingBufferSize(width, height, 1);
+        this.rt.setSize(width, height);
+      }
+      this.render(scene, camera, 0, 0, camera.focus);
+      // Ambil salinan pada frame yang sama, tanpa menyalakan preserveDrawingBuffer.
+      return new Promise((resolve, reject) => {
+        r.domElement.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Gagal membuat PNG')), 'image/png');
+      });
+    } finally {
+      if (resized) {
+        r.setDrawingBufferSize(w, h, ratio);
+        this.setSize(this.w, this.h);
+        this.render(scene, camera, 0, 0, camera.focus);
+      }
+      this.valid = false;
+    }
+  }
+
+  render(scene, camera, dt, blur, focus = 0) {
     const r = this.renderer;
     camera.updateMatrixWorld();
     this.cur.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const u = this.material.uniforms;
-    if (motionBlur && this.valid && blur > 0) {
+    if (focus > 0) {
+      // Hanya latar foto yang dilembutkan. Seluruh motor berada di depan batas fokus.
+      const depth = (d) => (1 - camera.near / d) / (1 - camera.near / camera.far);
+      u.lens.value.set(depth(focus + 1.4), depth(focus + 12), 0.0045 / camera.aspect, 0.0045);
+    } else u.lens.value.x = 0;
+    if (this.valid && blur > 0) {
       u.reproject.value.multiplyMatrices(this.prev, this.inv.copy(this.cur).invert());
       // panjang blur mengikuti waktu rana tetap, bukan frame rate
       u.amount.value = (blur * 0.0105) / Math.max(dt, 0.004);
@@ -158,7 +134,7 @@ export class PostFX {
     this.prev.copy(this.cur);
     this.valid = true;
     r.setRenderTarget(this.rt);
-    renderWithMotionMask(r, scene, camera);
+    r.render(scene, camera);
     r.setRenderTarget(null);
     r.render(this.scene, this.cam);
   }

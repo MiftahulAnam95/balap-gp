@@ -10,6 +10,13 @@
 
 export const HALF_WIDTH = 7;
 export const CIRCUIT_NAME = 'Sirkuit Tanjung Angin';
+export const START_AFTER_LAST = 35;
+
+/** Titik grid time attack: sedikit setelah keluar tikungan terakhir. */
+export function startDistance(track) {
+  const last = track.corners[track.corners.length - 1];
+  return last ? (last.end * track.ds + START_AFTER_LAST) % track.length : 0;
+}
 
 // x, y (utara positif), radius
 const CORNERS = [
@@ -25,7 +32,45 @@ const CORNERS = [
   [-446, -425, 40], // T9 chicane kiri
   [-556, -345, 40], // T10 chicane kanan
 ];
-const START_X = -60;
+const PX_SCALE = 2.6; // meter per piksel pada gambar referensi
+const fromPx = (list, cu, cv) => list.map(([u, v, r]) => [(u - cu) * PX_SCALE, -(v - cv) * PX_SCALE, r * PX_SCALE]);
+// Samudra Raya: layout fiktif, diambil dari siluet referensi (u, v, radius dalam piksel).
+const SAMUDRA_PX = [
+  [152, 92, 22], [462, 92, 22], [480, 200, 12], [428, 222, 12], [415, 255, 12], [448, 318, 14],
+  [440, 398, 16], [362, 458, 18], [300, 455, 14], [236, 490, 14], [92, 520, 16], [112, 408, 18],
+  [200, 388, 16], [218, 250, 15], [160, 200, 14], [100, 110, 16], [128, 26, 12], [152, 40, 8],
+];
+const CU = 281;
+const CV = 275;
+export const LAYOUTS = {
+  tanjung: { name: 'Sirkuit Tanjung Angin', corners: CORNERS, start: [-60, 0] },
+  samudra: {
+    name: 'Sirkuit Samudra Raya',
+    corners: fromPx(SAMUDRA_PX, CU, CV),
+    start: [(300 - CU) * PX_SCALE, (92 - CV) * PX_SCALE],
+    // Pelebaran ekstra gravel sisi luar: [nomorTikungan, ekstraMeter, sebelumMeter, sesudahMeter]
+    wideGravel: [
+      [1, 42, 46, 110],
+      [2, 34, 105, 22],
+      [10, 44, 75, 78],
+      [15, 38, 62, 95],
+      [16, 44, 85, -16],
+    ],
+    // Run-off bermotif batik melengkung mengikuti sisi luar tikungan: [nomorTikungan, lebarMeter, sebelumMeter, sesudahMeter]
+    batikRunoff: [
+      [1, 10.2, -16, 48],
+      [10, 10.2, 42, 46],
+      [15, 10.0, 38, 42],
+      [16, 10.2, 44, -6],
+    ],
+    // Pagar terlihat dilepas di Tikungan 2; batas fisik tak terlihat tetap menjaga motor di area sirkuit.
+    wallOpen: [{ corner: 2, before: 120, after: 45, collisionExtra: 14 }],
+    // Pitlane di sisi kiri dengan jalan masuk setelah Tikungan 16 dan jalan keluar masuk ke Tikungan 1.
+    pitlane: { side: 0, startCorner: 17, endCorner: 1, startAfter: 34, endBefore: 102, entryCorner: 16, exitCorner: 1, buildings: 16 },
+    // Deretan tribun penonton di sisi kanan, dari selepas tikungan terakhir sampai mendekati tikungan pertama.
+    mainGrandstand: { side: 1, startCorner: 17, endCorner: 1, startAfter: 24, endBefore: 20, count: 7, rows: 14 },
+  },
+};
 
 export const SURFACE = {
   TRACK: 0,
@@ -37,7 +82,7 @@ export const SURFACE = {
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-function buildOutline() {
+function buildOutline(CORNERS) {
   const pts = [];
   const n = CORNERS.length;
   for (let i = 0; i < n; i++) {
@@ -130,8 +175,9 @@ function extremeLoop(arr, before, after, fn) {
   return out;
 }
 
-export function createTrack() {
-  let { pts } = resample(buildOutline(), 2);
+export function createTrack(id = 'tanjung') {
+  const layout = LAYOUTS[id] ?? LAYOUTS.tanjung;
+  let { pts } = resample(buildOutline(layout.corners), 2);
   // Haluskan sambungan lurus -> tikungan supaya kemiringan motor bisa berkembang natural.
   const sx = smoothLoop(pts.map((p) => p[0]), 11);
   const sz = smoothLoop(pts.map((p) => p[1]), 11);
@@ -141,7 +187,7 @@ export function createTrack() {
   let start = 0;
   let best = Infinity;
   pts.forEach((p, i) => {
-    const dist = Math.hypot(p[0] - START_X, p[1]);
+    const dist = Math.hypot(p[0] - layout.start[0], p[1] - layout.start[1]);
     if (dist < best) {
       best = dist;
       start = i;
@@ -183,6 +229,105 @@ export function createTrack() {
   }
   const k = smoothLoop(rawK, 3);
 
+  // ---- Daftar tikungan (dihitung lebih dulu agar penampang gravel per tikungan bisa menggunakannya) ----
+  const corners = [];
+  {
+    const th = 0.004;
+    let i0 = 0;
+    while (Math.abs(k[i0]) > th) i0++;
+    let cur = null;
+    for (let q = 0; q < N; q++) {
+      const i = (i0 + q) % N;
+      const sgn = k[i] > th ? 1 : k[i] < -th ? -1 : 0;
+      if (cur && sgn !== cur.dir) {
+        corners.push(cur);
+        cur = null;
+      }
+      if (!cur && sgn) cur = { start: i, end: i, dir: sgn, maxK: 0, apex: i };
+      if (cur) {
+        cur.end = i;
+        if (Math.abs(k[i]) > cur.maxK) {
+          cur.maxK = Math.abs(k[i]);
+          cur.apex = i;
+        }
+      }
+    }
+    if (cur) corners.push(cur);
+  }
+
+  // ---- Jalur pitlane (jalan masuk setelah T16 -> lorong pit -> jalan keluar masuk T1) ----
+  const ease = (x) => {
+    const u = clamp(x, 0, 1);
+    return 0.5 - 0.5 * Math.cos(Math.PI * u);
+  };
+  let pit = null;
+  if (layout.pitlane?.entryCorner && layout.pitlane?.exitCorner) {
+    const cfg = layout.pitlane;
+    const cEntry = corners[cfg.entryCorner - 1];
+    const cLast = corners[cfg.startCorner - 1];
+    const cExit = corners[cfg.exitCorner - 1];
+    if (cEntry && cLast && cExit) {
+      const sEntry0 = cEntry.end * ds - 6;
+      const sSplit = sEntry0 + 70;
+      const sWall0 = cLast.end * ds + 16;
+      const sGar0 = sWall0 + 18;
+      const sGar1 = cExit.start * ds + length - (cfg.endBefore ?? 102);
+      const sWall1 = sGar1 + 14;
+      const sMerge = sWall1 + 64;
+      const sExit1 = cExit.start * ds + length + 46;
+
+      const active = new Uint8Array(N);
+      const pitIn = new Float32Array(N);
+      const pitOut = new Float32Array(N);
+      const pitWall = new Uint8Array(N);
+      const garages = new Uint8Array(N);
+      const wallIn = new Float32Array(N);
+      const wallOut = new Float32Array(N);
+
+      const unwrap = (s) => (s < 1000 ? s + length : s);
+      for (let i = 0; i < N; i++) {
+        const s = unwrap(i * ds);
+        if (s < sEntry0 || s > sExit1) continue;
+        active[i] = 1;
+        let dIn = -6.95;
+        if (s > sSplit && s < sWall0) dIn = -6.95 + (-11.4 - -6.95) * ease((s - sSplit) / (sWall0 - sSplit));
+        else if (s >= sWall0 && s <= sWall1) dIn = -11.4;
+        else if (s > sWall1 && s < sMerge) dIn = -11.4 + (-6.95 - -11.4) * ease((s - sWall1) / (sMerge - sWall1));
+
+        let dOut = -21.4;
+        if (s < sEntry0 + 62) dOut = -7.0 + (-21.4 - -7.0) * ease((s - sEntry0) / 62);
+        else if (s > sWall1) dOut = -21.4 + (-7.0 - -21.4) * ease((s - sWall1) / (sExit1 - sWall1));
+
+        pitIn[i] = dIn;
+        pitOut[i] = dOut;
+        if (s >= sWall0 && s <= sWall1) {
+          pitWall[i] = 1;
+          wallIn[i] = -10.8;
+          wallOut[i] = -11.4;
+        }
+        if (s >= sGar0 - 4 && s <= sGar1 + 4) garages[i] = 1;
+      }
+      pit = {
+        active,
+        in: pitIn,
+        out: pitOut,
+        wall: pitWall,
+        garages,
+        wallIn,
+        wallOut,
+        sEntry0,
+        sSplit,
+        sWall0,
+        sGar0,
+        sGar1,
+        sWall1,
+        sMerge,
+        sExit1,
+        unwrap,
+      };
+    }
+  }
+
   // ---- Penampang melintang per sisi (0 = kiri, 1 = kanan) ----
   const m = (meters) => Math.round(meters / ds);
   const sides = [0, 1].map((side) => {
@@ -205,33 +350,135 @@ export function createTrack() {
     }
     const kerb = smoothLoop(kerbRaw, 4);
 
+    // Tambahan lebar gravel khusus pada tikungan yang ditentukan di konfigurasi layout.
+    const extraRaw = new Float32Array(N);
+    for (const [num, addM, beforeM, afterM] of layout.wideGravel ?? []) {
+      const c = corners[num - 1];
+      if (!c || c.dir * dir >= 0) continue; // hanya sisi luar tikungan
+      const span = (c.end - c.start + N) % N;
+      const bSteps = m(beforeM);
+      const aSteps = m(afterM);
+      for (let q = -bSteps; q <= span + aSteps; q++) {
+        const idx = (c.start + q + N * 4) % N;
+        if (addM > extraRaw[idx]) extraRaw[idx] = addM;
+      }
+    }
+    const extra = smoothLoop(extraRaw, m(28));
+
     const wall = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      let w = 13.5 + outWide[i] * 15;
+      let w = 13.5 + outWide[i] * 15 + extra[i];
+      if (pit && side === 0 && pit.active[i]) w = Math.max(w, Math.abs(pit.out[i]) + 1.1);
       const c = k[i] * dir;
       if (c > 0.002) w = Math.min(w, 0.66 / c);
       wall[i] = w;
     }
-    // Jangan sampai pagar menembus bagian lintasan lain.
+    // Jangan sampai pagar menembus bagian lintasan lain yang berada di sisi yang sama.
     for (let i = 0; i < N; i++) {
+      const nx = -tz[i] * dir;
+      const nz = tx[i] * dir;
       for (let j = 0; j < N; j += 4) {
         const gap = Math.min((i - j + N) % N, (j - i + N) % N) * ds;
         if (gap < 110) continue;
-        const dist = Math.hypot(px[i] - px[j], pz[i] - pz[j]);
-        if (dist < 64) wall[i] = Math.min(wall[i], Math.max(HALF_WIDTH + 3, dist / 2 - 2.5));
+        const dx = px[j] - px[i];
+        const dz = pz[j] - pz[i];
+        if (dx * nx + dz * nz <= 0) continue;
+        const dist = Math.hypot(dx, dz);
+        if (dist < wall[i] + 32) wall[i] = Math.min(wall[i], Math.max(HALF_WIDTH + 3, dist / 2 - 2.5));
       }
     }
     const wallMin = extremeLoop(wall, 5, 5, Math.min);
     const wallS = smoothLoop(wallMin, 9);
+    for (let i = 0; i < N; i++) {
+      const c = k[i] * dir;
+      if (c > 0.002) wallS[i] = Math.min(wallS[i], 0.68 / c);
+      if (pit && side === 0 && pit.active[i]) {
+        wallS[i] = Math.max(wallS[i], Math.abs(pit.out[i]) + 1.1);
+      }
+    }
+
+    // `visible` hanya untuk rendering; `collisionWall` tetap memberi batas keselamatan tak terlihat.
+    const visible = new Float32Array(N);
+    visible.fill(1);
+    const openExtra = new Float32Array(N);
+    for (const zone of layout.wallOpen ?? []) {
+      const c = corners[zone.corner - 1];
+      if (!c) continue;
+      const span = (c.end - c.start + N) % N;
+      for (let q = -m(zone.before ?? 60); q <= span + m(zone.after ?? 60); q++) {
+        const idx = (c.start + q + N * 4) % N;
+        visible[idx] = 0;
+        openExtra[idx] = Math.max(openExtra[idx], zone.collisionExtra ?? 0);
+      }
+    }
+    const collisionWall = new Float32Array(N);
+    const openSmooth = smoothLoop(openExtra, m(18));
+    for (let i = 0; i < N; i++) collisionWall[i] = wallS[i] + openSmooth[i];
+    if (pit && side === 0) {
+      // Di depan deretan gedung garasi pit, papan/pagar sisi luar ditiadakan agar pintu garasi menghadap langsung ke jalan pitlane.
+      for (let i = 0; i < N; i++) {
+        if (pit.garages[i]) visible[i] = 0;
+      }
+    }
+
+    // Lebar area run-off bermotif batik melengkung pada sisi luar tikungan tertentu.
+    const batik = new Float32Array(N);
+    let batikMax = 0;
+    const taperSteps = m(20);
+    for (const [num, widthM, beforeM, afterM] of layout.batikRunoff ?? []) {
+      const c = corners[num - 1];
+      if (!c || c.dir * dir >= 0) continue; // hanya sisi luar tikungan
+      batikMax = Math.max(batikMax, widthM);
+      const span = (c.end - c.start + N) % N;
+      const bSteps = m(beforeM);
+      const aSteps = m(afterM);
+      const total = bSteps + span + aSteps;
+      for (let kStep = 0; kStep <= total; kStep++) {
+        let env = 1;
+        if (kStep < taperSteps) env = 0.5 - 0.5 * Math.cos((Math.PI * kStep) / taperSteps);
+        else if (total - kStep < taperSteps) env = 0.5 - 0.5 * Math.cos((Math.PI * (total - kStep)) / taperSteps);
+        const idx = (c.start - bSteps + kStep + N * 4) % N;
+        const w = widthM * env;
+        if (w > batik[idx]) batik[idx] = w;
+      }
+    }
 
     const runoff = new Float32Array(N);
     const gravel = new Float32Array(N);
     for (let i = 0; i < N; i++) {
+      // Jangan taruh kerb penghalang di mulut masuk dan keluar jalan pitlane.
+      if (pit && side === 0 && pit.active[i]) {
+        const s = pit.unwrap(i * ds);
+        if ((s >= pit.sEntry0 - 6 && s <= pit.sSplit + 12) || (s >= pit.sMerge - 12 && s <= pit.sExit1 - 4)) {
+          kerb[i] = 0;
+        }
+      }
       const room = Math.max(0, wallS[i] - HALF_WIDTH - kerb[i] - 1);
-      runoff[i] = Math.min(room, outWide[i] * 8.5);
-      gravel[i] = Math.min(Math.max(0, room - runoff[i] - 2), outWide[i] * 9);
+      const boost = clamp(extra[i] / 18, 0, 1);
+      const baseRunoff = Math.max(outWide[i], boost * 0.7) * (8.5 - 3.5 * boost);
+      const needBatik = batik[i] > 0.02 ? batik[i] + 0.9 : 0;
+      runoff[i] = Math.min(room, Math.max(baseRunoff, needBatik));
+      if (batik[i] > 0 && runoff[i] < needBatik) batik[i] = Math.max(0, runoff[i] - 0.9);
+      const gravCap = Math.max(outWide[i] * 9, boost > 0.01 ? room : 0);
+      gravel[i] = Math.min(Math.max(0, room - runoff[i] - (2 - 0.6 * boost)), gravCap);
+      // Pastikan gravel T16 dan area belakang pitlane tidak menimpa jalan pit entry / pitlane / pit exit.
+      if (pit && side === 0) {
+        const s = pit.unwrap(i * ds);
+        if (s >= pit.sEntry0 - 16 && s <= pit.sWall1 - 6) {
+          if (s <= pit.sEntry0 + 22) {
+            gravel[i] *= 1 - ease((s - (pit.sEntry0 - 16)) / 36);
+          } else {
+            gravel[i] = 0;
+            runoff[i] = 0;
+          }
+        } else if (s > pit.sWall1 - 6 && s <= pit.sExit1) {
+          const outerSpace = Math.max(0, wallS[i] - Math.abs(pit.out[i]) - 1.5);
+          const fExit = ease((s - pit.sWall1) / 48);
+          gravel[i] = Math.min(gravel[i] * fExit, outerSpace);
+        }
+      }
     }
-    return { dir, kerb, wall: wallS, runoff, gravel };
+    return { dir, kerb, wall: wallS, collisionWall, visible, runoff, gravel, batik, batikMax };
   });
 
   // ---- Garis balap (minimum curvature) untuk jejak karet di aspal & papan jarak rem ----
@@ -300,33 +547,62 @@ export function createTrack() {
     }
   }
 
-  // ---- Daftar tikungan ----
-  const corners = [];
+  // Ruas lurus (radius > 285 m) sebagai daftar: dipakai untuk menaruh tribun, pagar, dan pit.
+  const flat = (i) => Math.abs(k[i]) < 0.0035;
+  const straights = [];
   {
-    const th = 0.004;
-    let i0 = 0;
-    while (Math.abs(k[i0]) > th) i0++;
-    let cur = null;
-    for (let q = 0; q < N; q++) {
-      const i = (i0 + q) % N;
-      const sgn = k[i] > th ? 1 : k[i] < -th ? -1 : 0;
-      if (cur && sgn !== cur.dir) {
-        corners.push(cur);
-        cur = null;
+    let st = -1;
+    for (let i = 0; i < N; i++)
+      if (!flat(i)) {
+        st = i;
+        break;
       }
-      if (!cur && sgn) cur = { start: i, end: i, dir: sgn, maxK: 0, apex: i };
-      if (cur) {
-        cur.end = i;
-        if (Math.abs(k[i]) > cur.maxK) {
-          cur.maxK = Math.abs(k[i]);
-          cur.apex = i;
+    if (st >= 0) {
+      let run = null;
+      for (let q = 1; q <= N; q++) {
+        const i = (st + q) % N;
+        const f = flat(i);
+        if (f && !run) run = { i0: i, count: 0 };
+        if (f) run.count++;
+        if (!f && run) {
+          const midI = (run.i0 + (run.count >> 1)) % N;
+          if (run.count * ds >= 60)
+            straights.push({ i0: run.i0, count: run.count, len: run.count * ds, midI, mid: midI * ds });
+          run = null;
         }
       }
     }
-    if (cur) corners.push(cur);
+  }
+  const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  for (let i = 0; i < N; i++) {
+    bounds.minX = Math.min(bounds.minX, px[i]);
+    bounds.maxX = Math.max(bounds.maxX, px[i]);
+    bounds.minZ = Math.min(bounds.minZ, pz[i]);
+    bounds.maxZ = Math.max(bounds.maxZ, pz[i]);
   }
 
+  // Rentang fasilitas yang boleh melintasi garis start/finish (0), disimpan sebagai start + panjang.
+  const spanBetweenCorners = (cfg) => {
+    if (!cfg) return null;
+    const first = corners[cfg.startCorner - 1];
+    const last = corners[cfg.endCorner - 1];
+    if (!first || !last) return null;
+    const start = first.end * ds + (cfg.startAfter ?? 20);
+    let end = last.start * ds - (cfg.endBefore ?? 45);
+    if (end <= start) end += length;
+    return { ...cfg, start, end, length: end - start, side: cfg.side ?? 0 };
+  };
+  const pitlane = spanBetweenCorners(layout.pitlane);
+  const mainGrandstand = spanBetweenCorners(layout.mainGrandstand);
+
   const track = {
+    id,
+    name: layout.name,
+    straights,
+    bounds,
+    pitlane,
+    pit,
+    mainGrandstand,
     N,
     ds,
     length,
@@ -397,12 +673,20 @@ export function createTrack() {
     },
 
     wallAt(i, d) {
-      return sides[d >= 0 ? 1 : 0].wall[i];
+      return sides[d >= 0 ? 1 : 0].collisionWall[i];
     },
 
     surfaceAt(i, d) {
       const a = Math.abs(d);
       if (a <= HALF_WIDTH) return SURFACE.TRACK;
+      if (pit && pit.active[i]) {
+        if (d <= pit.in[i] && d >= pit.out[i]) return SURFACE.TRACK;
+        if (d < pit.out[i]) {
+          const sd0 = sides[0];
+          const gOut = Math.max(HALF_WIDTH + sd0.kerb[i] + sd0.runoff[i], Math.abs(pit.out[i])) + sd0.gravel[i];
+          return sd0.gravel[i] > 0.1 && a <= gOut ? SURFACE.GRAVEL : SURFACE.GRASS;
+        }
+      }
       const sd = sides[d >= 0 ? 1 : 0];
       let e = HALF_WIDTH + sd.kerb[i];
       if (a <= e) return SURFACE.KERB;

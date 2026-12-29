@@ -100,6 +100,26 @@ export function asphaltBump() {
   );
 }
 
+/** Bayangan kontak untuk bidikan dekat, termasuk saat motor berada di bawah atap tribun. */
+export function contactShadow(frontZ, rearZ) {
+  const [c, x] = canvas(128, 256);
+  const shade = (z, w, h, alpha) => {
+    x.save();
+    x.translate(64, 128 + z * 100);
+    x.scale(w, h);
+    const fade = x.createRadialGradient(0, 0, 0, 0, 0, 1);
+    fade.addColorStop(0, `rgba(0,0,0,${alpha})`);
+    fade.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = fade;
+    x.fillRect(-1, -1, 2, 2);
+    x.restore();
+  };
+  shade(0, 62, 125, 0.42);
+  shade(frontZ, 17, 29, 0.82);
+  shade(rearZ, 19, 33, 0.82);
+  return toTexture(c, { repeat: false, srgb: false });
+}
+
 export function grassTexture() {
   return noiseTexture(
     512,
@@ -155,6 +175,61 @@ export function kerbTexture() {
     x.fillRect(rand() * 64, rand() * 256, 2 + rand() * 10, 2 + rand() * 4);
   }
   return toTexture(c, { aniso: 16 });
+}
+
+function isMeanderWhite(u12, vb) {
+  if (vb < 1) return u12 >= 1;
+  if (vb < 2) return (u12 >= 1 && u12 < 2) || u12 >= 11;
+  if (vb < 3) return (u12 >= 1 && u12 < 6) || u12 >= 7;
+  if (vb < 4) return (u12 >= 5 && u12 < 6) || (u12 >= 7 && u12 < 8);
+  return u12 < 6 || u12 >= 7;
+}
+
+function isBatikWhite(u48, v28) {
+  const u12 = ((u48 % 12) + 12) % 12;
+  if (v28 >= 1.5 && v28 < 6.5) return isMeanderWhite(u12, v28 - 1.5);
+  if ((v28 >= 7.5 && v28 < 8.5) || (v28 >= 9.5 && v28 < 10.5)) return true;
+  if (v28 >= 11.5 && v28 < 16.5) return isMeanderWhite(u12, v28 - 11.5);
+  if ((v28 >= 17.5 && v28 < 18.5) || (v28 >= 19.5 && v28 < 20.5)) return true;
+  if (v28 >= 21.5 && v28 < 26.5) return isMeanderWhite(u12, v28 - 21.5);
+  return false;
+}
+
+/** Tekstur run-off bermotif batik/tenun merah-putih (4 periode horizontal x 28 unit vertikal). */
+export function batikRunoffTexture() {
+  const W = 1024;
+  const H = 512;
+  const [c, ctx] = canvas(W, H);
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let wSum = 0;
+      for (let sy = 0.25; sy < 1; sy += 0.5) {
+        const v28 = ((y + sy) / H) * 28;
+        for (let sx = 0.25; sx < 1; sx += 0.5) {
+          const u48 = ((x + sx) / W) * 48;
+          if (isBatikWhite(u48, v28)) wSum += 0.25;
+        }
+      }
+      // Butiran halus cat di atas aspal supaya menyatu dengan permukaan sirkuit.
+      const h = (((x * 73856093) ^ (y * 19349663)) >>> 0) / 4294967296 - 0.5;
+      const grit = h * 11;
+      const r = 148 + (244 - 148) * wSum + grit;
+      const g = 22 + (242 - 22) * wSum + grit;
+      const b = 23 + (236 - 23) * wSum + grit;
+      const idx = (y * W + x) * 4;
+      d[idx] = r < 0 ? 0 : r > 255 ? 255 : r;
+      d[idx + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+      d[idx + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = toTexture(c, { repeat: false, aniso: 16 });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
 }
 
 export function checkerTexture() {
