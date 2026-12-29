@@ -12,6 +12,7 @@ import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
 import { ReplaySystem } from './replay.js';
 import { PhotoMode } from './photoMode.js';
+import { SurfaceFX, surfaceHeight } from './surfaceFx.js';
 
 const STEP = 1 / 120;
 const FIELDS = ['x', 'z', 'course', 'slip', 'v', 'lean', 'suspF', 'suspR', 'wheelie', 'wheelF', 'wheelR', 'accel', 'yawRate', 'legWave'];
@@ -56,6 +57,7 @@ export class Game {
 
     this.bike = new BikeModel();
     this.scene.add(this.bike.root);
+    this.fx = new SurfaceFX(this.scene, this.track); // kerikil, rumput, dan debu dari ban
     this.rig = new CameraRig(this.camera);
     this.post = new PostFX(renderer);
     this.audio = new GameAudio();
@@ -135,6 +137,7 @@ export class Game {
     if (this.kerbContact) this.kerbContact.track = this.track;
     this.env = buildEnvironment(this.track, this.renderer, this.scene);
     this.physics = new BikePhysics(this.track);
+    this.fx?.setTrack(this.track);
     this.timer = new LapTimer(this.track.length, id);
     if (this.replay) this.replay.setTrack(this.track);
     else this.replay = new ReplaySystem(this.track);
@@ -201,6 +204,7 @@ export class Game {
   newSession() {
     this.photo = null;
     this.savedLive = null;
+    this.fx.clear();
     this.placeOnGrid();
     this.timer.reset(this.physics.loc.s);
     this.replay.reset();
@@ -233,6 +237,7 @@ export class Game {
     this.audio.resume();
     this.replay.startPlayback();
     if (lapId) this.replay.selectLap(lapId);
+    this.fx.clear();
     this.post.valid = false;
     this.setPhase('replay');
     this.cb.onReplayChange?.();
@@ -271,6 +276,8 @@ export class Game {
     v.legSide = p.legSide;
     this.bike.root.position.set(v.x, 0, v.z);
     this.bike.root.rotation.y = v.course - v.slip;
+    this.fx.clear();
+    this.bike.groundY = surfaceHeight(p.surface);
     this.bike.update(0, v);
     const first = this.rig.mode === 'first';
     if (first !== this.wasFirst) {
@@ -468,6 +475,7 @@ export class Game {
     const { root } = this.bike;
     root.position.set(s.x, 0, s.z);
     root.rotation.y = s.course - s.slip;
+    this.bike.groundY = THREE.MathUtils.damp(this.bike.groundY, surfaceHeight(s.surface), 25, dt);
     this.bike.update(dt, s);
   }
 
@@ -496,6 +504,7 @@ export class Game {
       const s = this.replay.sample;
       const playbackDt = this.replay.playing ? dt * this.replay.speed : 0;
       if (playbackDt || this.replay.justCut) this.updateReplayBike(playbackDt || 1);
+      this.fx.update(playbackDt, s, Math.floor(s.s / this.track.ds) % this.track.N);
       const first = this.replay.mode === 'first';
       if (first !== this.wasFirst) {
         this.bike.setFirstPerson(first);
@@ -543,7 +552,11 @@ export class Game {
       const { root } = this.bike;
       root.position.set(v.x, 0, v.z);
       root.rotation.y = v.course - v.slip;
+      this.bike.groundY = THREE.MathUtils.damp(this.bike.groundY, surfaceHeight(p.surface), 25, dt);
       this.bike.update(dt, v);
+      v.wheelspin = p.wheelspin;
+      v.brakeR = p.brakeR;
+      this.fx.update(running ? dt : 0, v, p.loc.i);
       const first = this.rig.mode === 'first' && running;
       if (first !== this.wasFirst) {
         this.bike.setFirstPerson(first);
@@ -627,6 +640,7 @@ export class Game {
     this.input.dispose();
     this.audio.dispose();
     this.post.dispose();
+    this.fx.dispose();
     this.env.dispose();
     this.scene.traverse((o) => {
       o.geometry?.dispose();

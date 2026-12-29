@@ -31,6 +31,49 @@ function arcDelta(a, b, length) {
   return d;
 }
 
+/** Apakah motor di racing line pada jarak `s` terlihat dari kamera, tidak tertutup pembatas. */
+function clearView(track, cam, s) {
+  const { N, ds, sides, px, pz, tx, tz, line, pit } = track;
+  const target = track.pose(s, line[((Math.floor(s / ds) % N) + N) % N]);
+  const dx = target.x - cam.x;
+  const dz = target.z - cam.z;
+  const dist = Math.hypot(dx, dz);
+  const steps = Math.ceil(dist / 2.5);
+  for (let k = 1; k < steps; k++) {
+    const f = k / steps;
+    if (dist * f < 3) continue;
+    const x = cam.x + dx * f;
+    const z = cam.z + dz * f;
+    // Titik garis tengah terdekat di sekitar posisi sinar (jarak tak dibungkus, aman di garis start).
+    const guess = Math.round((cam.s + (s - cam.s) * f) / ds);
+    let best = Infinity;
+    let i = 0;
+    for (let j = guess - 30; j <= guess + 30; j++) {
+      const n = ((j % N) + N) % N;
+      const q = (x - px[n]) ** 2 + (z - pz[n]) ** 2;
+      if (q < best) {
+        best = q;
+        i = n;
+      }
+    }
+    const d = -(x - px[i]) * tz[i] + (z - pz[i]) * tx[i];
+    const side = sides[d >= 0 ? 1 : 0];
+    const beyond = Math.abs(d) - side.wall[i];
+    const height = cam.y + (0.75 - cam.y) * f;
+    // Papan pembatas 1,1 m; jauh di luar pembatas ada pepohonan.
+    if (beyond > -0.1 && ((side.visible[i] && height < 1.3) || beyond > 4)) return false;
+    if (pit && pit.wall[i] && Math.abs(d + 11.1) < 0.45 && height < 1.3) return false;
+  }
+  return true;
+}
+
+/** Panjang lintasan (m) sebelum (-1) / sesudah (+1) kamera yang terus terlihat tanpa halangan. */
+function sightRange(track, cam, direction, max) {
+  let reach = 0;
+  while (reach < max && clearView(track, cam, cam.s + direction * (reach + 8))) reach += 8;
+  return reach;
+}
+
 /**
  * Susun posisi kamera TV siaran balap di sepanjang sirkuit:
  * - Low-angle kerb cam di bagian dalam apex tikungan
@@ -98,8 +141,10 @@ function buildTvCameras(track) {
     for (let i = 0; i < cams.length; i++) {
       const a = cams[i];
       const b = cams[(i + 1) % cams.length];
-      let gap = b.s - a.s;
-      if (gap <= 0) gap += length;
+      // Hanya pasangan terakhir -> pertama yang melewati garis start. Dua kamera di s yang
+      // sama (apex & tower satu tikungan) bercelah 0, bukan satu lap penuh: dulu ini
+      // menebar puluhan kamera kembar di seluruh sirkuit (adegan terlihat dobel).
+      const gap = b.s - a.s + (i === cams.length - 1 ? length : 0);
       if (gap > 225) {
         const count = Math.floor(gap / 185);
         for (let q = 1; q <= count; q++) {
@@ -107,6 +152,8 @@ function buildTvCameras(track) {
           const k = Math.floor(s / ds) % N;
           let d;
           let y;
+          // Selang-seling kamera tinggi-lebar dan rendah-tele agar shot lurusan tidak seragam.
+          const high = extras.length % 2 === 1;
           if (pit && pit.wall[k] && q % 2 === 1) {
             // Kamera di atas menara pitwall menghadap trek lurus utama
             d = -11.1;
@@ -118,10 +165,10 @@ function buildTvCameras(track) {
             const sd = sides[sideIdx];
             const off = Math.min(sd.wall[k] - 1.6, 11.4);
             d = sd.dir * off;
-            y = 4.1 + (q % 2) * 0.7;
+            y = high ? 5.6 : 3.1;
           }
           const pose = track.pose(s, d);
-          extras.push({ s, x: pose.x, y, z: pose.z, d, kind: 'STRAIGHT TV', fovBias: 0.85 });
+          extras.push({ s, x: pose.x, y, z: pose.z, d, kind: 'STRAIGHT TV', fovBias: high ? 1.12 : 0.82 });
         }
       }
     }
@@ -129,7 +176,97 @@ function buildTvCameras(track) {
     cams.sort((a, b) => a.s - b.s);
   }
 
+  for (const cam of cams) {
+    cam.sightBack = sightRange(track, cam, -1, 240);
+    cam.sightAhead = sightRange(track, cam, 1, 160);
+  }
   return cams;
+}
+
+const TV_MIN_SHOT = 1.9; // detik; cut lebih rapat dari ini terasa terburu-buru
+const TV_TAIL = 0.55; // detik kamera masih mengikuti motor setelah lewat
+const TV_CHOICE = 0.9; // jendela memilih kamera paling bervariasi di antara kandidat
+
+/**
+ * Daftar cut kamera TV untuk satu lap, disusun dari data rekaman (posisi motor di "masa
+ * depan" sudah diketahui): urut sepanjang lintasan, tiap kamera paling banyak sekali,
+ * tiap shot minimal TV_MIN_SHOT, cut setelah motor melewati kamera dan kamera berikutnya
+ * sudah bisa melihatnya. Deterministik: pause, seek, dan 0,5x/2x memberi potongan sama.
+ */
+export function buildTvEdit(lap, cams, length) {
+  const { data, count } = lap;
+  // Jarak tempuh maju per sampel (tidak turun bila motor mundur atau di-reset).
+  const travelled = new Float32Array(count);
+  let prevS = data[22];
+  let position = prevS > length / 2 ? prevS - length : prevS;
+  let furthest = position;
+  for (let k = 0; k < count; k++) {
+    const s = data[k * STRIDE + 22];
+    position += arcDelta(prevS, s, length);
+    prevS = s;
+    furthest = Math.max(furthest, position);
+    travelled[k] = furthest;
+  }
+  const timeAt = (distance) => {
+    if (travelled[count - 1] < distance) return Infinity;
+    let lo = 0;
+    let hi = count - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (travelled[mid] < distance) lo = mid + 1;
+      else hi = mid;
+    }
+    return data[lo * STRIDE];
+  };
+  const list = cams
+    .map((cam, index) => ({
+      index,
+      cam,
+      pass: timeAt(cam.s) + TV_TAIL,
+      seeFrom: timeAt(cam.s - (cam.sightBack ?? 240)),
+      seeTo: timeAt(cam.s + (cam.sightAhead ?? 160)),
+    }))
+    .filter((c) => Number.isFinite(c.pass))
+    .sort((a, b) => a.pass - b.pass);
+  if (!list.length) return [{ from: 0, cam: 0 }];
+
+  // Utamakan kamera sebelumnya masih melihat motor saat cut, lalu kamera tikungan,
+  // lalu jenis & sisi yang berbeda dari shot sebelumnya.
+  const score = (next, cut, current) =>
+    (cut <= current.seeTo ? 4 : 0) +
+    (next.cam.kind === 'STRAIGHT TV' ? 0 : 2) +
+    (next.cam.kind !== current.cam.kind ? 1 : 0) +
+    (Math.sign(next.cam.d) !== Math.sign(current.cam.d) ? 0.5 : 0);
+
+  let current = list.find((c) => c.pass >= TV_MIN_SHOT && c.seeFrom <= 0) ?? list.find((c) => c.pass >= TV_MIN_SHOT) ?? list.at(-1);
+  let start = 0;
+  const shots = [];
+  for (let i = list.indexOf(current) + 1; i < list.length; ) {
+    const options = [];
+    for (let j = i; j < list.length; j++) {
+      const cut = Math.max(start + TV_MIN_SHOT, current.pass, list[j].seeFrom);
+      // Kamera baru harus sempat melihat motor mendekat, dan masih ada sisa lap untuknya.
+      if (cut <= list[j].pass - 0.4 && cut < lap.duration - 0.8) options.push({ j, cut });
+    }
+    if (!options.length) break;
+    const earliest = Math.min(...options.map((o) => o.cut));
+    let pick = null;
+    let best = -Infinity;
+    for (const { j, cut } of options) {
+      if (cut > earliest + TV_CHOICE) continue;
+      const value = score(list[j], cut, current);
+      if (value > best) {
+        best = value;
+        pick = { j, cut };
+      }
+    }
+    shots.push({ from: start, cam: current.index });
+    start = pick.cut;
+    current = list[pick.j];
+    i = pick.j + 1;
+  }
+  shots.push({ from: start, cam: current.index });
+  return shots;
 }
 
 export class ReplaySystem {
@@ -160,7 +297,7 @@ export class ReplaySystem {
     this.mode = 'tv';
     this.hideHud = false;
     this.camIndex = -1;
-    this.holdTimer = 0;
+    this.lead = 0.35;
     this.prevGear = 1;
     this.justCut = true;
 
@@ -222,6 +359,7 @@ export class ReplaySystem {
 
   recordStep(physics, lapTime, force = false) {
     if (!this.recording) return;
+    // Dipanggil tiap langkah fisika (120 Hz); simpan tiap langkah kedua = 60 Hz.
     if (!force && this.recTick++ % 2 !== 0) return;
     if (this.recCount >= MAX_SAMPLES) return;
     const o = this.recCount * STRIDE;
@@ -294,7 +432,6 @@ export class ReplaySystem {
     this.mode = 'tv';
     this.hideHud = false;
     this.camIndex = -1;
-    this.holdTimer = 0;
     this.justCut = true;
     this.evaluateAt(0);
     this.prevGear = this.sample.gear;
@@ -308,7 +445,6 @@ export class ReplaySystem {
     this.time = 0;
     this.playing = true;
     this.camIndex = -1;
-    this.holdTimer = 0;
     this.justCut = true;
     this.evaluateAt(0);
     this.prevGear = this.sample.gear;
@@ -317,7 +453,6 @@ export class ReplaySystem {
   seek(time) {
     if (!this.activeLap) return;
     this.time = clamp(time, 0, this.activeLap.duration);
-    this.holdTimer = 0;
     this.justCut = true;
     this.evaluateAt(this.time);
     this.prevGear = this.sample.gear;
@@ -333,7 +468,6 @@ export class ReplaySystem {
     if (this.mode === mode) return;
     this.mode = mode;
     this.camIndex = -1;
-    this.holdTimer = 0;
     this.justCut = true;
   }
 
@@ -415,7 +549,6 @@ export class ReplaySystem {
       if (this.time >= this.activeLap.duration) {
         this.time %= Math.max(0.001, this.activeLap.duration);
         this.camIndex = -1;
-        this.holdTimer = 0;
         this.justCut = true;
       }
     }
@@ -529,36 +662,23 @@ export class ReplaySystem {
 
     // ---- Mode Default: TV Broadcast (Trackside Auto-Switching + Telephoto Zoom) ----
     const cams = this.tvCams;
-    if (!cams.length) return { cut: false };
-
-    this.holdTimer -= dt;
-    // Pilih kamera yang sedikit di depan laju motor agar motor terekam mendekat lalu melintas (fly-by)
-    const lookS = (s.s + clamp(s.v * 0.65, 16, 56)) % this.track.length;
-    let bestIdx = 0;
-    let bestScore = Infinity;
-    for (let i = 0; i < cams.length; i++) {
-      const dArc = Math.abs(arcDelta(lookS, cams[i].s, this.track.length));
-      if (dArc < bestScore) {
-        bestScore = dArc;
-        bestIdx = i;
-      }
+    const lap = this.activeLap;
+    if (!cams.length || !lap) return { cut: false };
+    lap.tvEdit ??= buildTvEdit(lap, cams, this.track.length);
+    let shot = lap.tvEdit.length - 1;
+    while (shot > 0 && lap.tvEdit[shot].from > this.time) shot--;
+    let index = lap.tvEdit[shot].cam;
+    // Pengaman untuk lintasan tak wajar (mis. putar balik jauh): pakai kamera terdekat.
+    const range = (i) => Math.hypot(s.x - cams[i].x, s.z - cams[i].z);
+    if (range(index) > 450) {
+      index = this.camIndex >= 0 ? this.camIndex : index;
+      for (let i = 0; i < cams.length; i++) if (range(i) < range(index) - 40) index = i;
     }
+    const cut = this.justCut || index !== this.camIndex;
+    this.camIndex = index;
 
-    let cut = this.justCut || this.camIndex < 0;
-    if (!cut && bestIdx !== this.camIndex) {
-      const curCam = cams[this.camIndex];
-      const curDist = Math.hypot(s.x - curCam.x, s.z - curCam.z);
-      const curArc = Math.abs(arcDelta(s.s, curCam.s, this.track.length));
-      if (this.holdTimer <= 0 || curDist > 125 || curArc > 135) {
-        cut = true;
-      }
-    }
-
-    if (cut) {
-      this.camIndex = bestIdx;
-      this.holdTimer = 2.4;
-    }
-
+    const fx = Math.sin(s.course);
+    const fz = Math.cos(s.course);
     const cam = cams[this.camIndex];
     const dx = cam.x - s.x;
     const dz = cam.z - s.z;
@@ -568,30 +688,23 @@ export class ReplaySystem {
     const lift = horizDist < 2.6 ? (2.6 - horizDist) * 0.9 : 0;
     camera.position.set(cam.x, cam.y + lift + rise, cam.z);
 
-    const fx = Math.sin(s.course);
-    const fz = Math.cos(s.course);
     if (closeUp) {
       // Lensa tele di HP: kunci subjek pada sampel terinterpolasi, termasuk saat fly-by.
       riderFocus(this.aimPos, s, clamp(horizDist * 0.012, 0.12, 0.5));
       const span = (4.65 + Math.min(1.5, horizDist * 0.013)) * cam.fovBias;
       frameSubject(camera, this.aimPos, span);
     } else {
+      // Yang dihaluskan hanya jarak "lead" di depan motor, bukan titik bidiknya, sehingga
+      // subjek tidak pernah tertinggal lalu menyusul (sumber sentakan setelah cut).
       const lead = clamp(horizDist * 0.03, 0.35, 1.8);
-      const tx = s.x + fx * lead;
-      const tz = s.z + fz * lead;
-      if (cut) {
-        this.aimPos.set(tx, 0.78, tz);
-      } else {
-        this.aimPos.x = damp(this.aimPos.x, tx, 15, dt);
-        this.aimPos.y = damp(this.aimPos.y, 0.78, 15, dt);
-        this.aimPos.z = damp(this.aimPos.z, tz, 15, dt);
-      }
+      this.lead = cut ? lead : damp(this.lead, lead, 6, dt);
+      this.aimPos.set(s.x + fx * this.lead, 0.78, s.z + fz * this.lead);
       camera.up.set(0, 1, 0);
       camera.lookAt(this.aimPos);
+      // Zoom mengikuti jarak secara langsung (jaraknya sudah mulus), tanpa "memompa".
       const dist3d = Math.max(2.5, camera.position.distanceTo(this.aimPos));
       const rawFov = Math.atan2(5.1, dist3d) * (180 / Math.PI) * 1.95 * cam.fovBias;
-      const targetFov = clamp(rawFov, 8.5, 48);
-      this.fov = cut ? targetFov : damp(this.fov, targetFov, 5.5, dt);
+      this.fov = clamp(rawFov, 5.5, 48);
       if (Math.abs(camera.fov - this.fov) > 0.01) {
         camera.fov = this.fov;
         camera.updateProjectionMatrix();
