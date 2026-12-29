@@ -433,6 +433,8 @@ export async function loadRiderAssets() {
       applySpineDelta(spine03Bone, spineFlex * 0.08, hang * 0.045, hang * 0.012);
     }
 
+    // Titik kontak dalam ruang dunia; dipakai untuk umpan balik kerb.
+    const contacts = { elbows: [null, null], soles: [null, null], knees: [null, null] };
     for (let i = 0; i < 2; i++) {
       const suffix = i === 0 ? 'l' : 'r';
       const arm = arms[i];
@@ -467,6 +469,7 @@ export async function loadRiderAssets() {
         solve(shoulder, wrist, upperLength, lowerLength, directionToWorld(arm.pole), new THREE.Vector3()),
         ELBOW_CLEARANCE,
       );
+      contacts.elbows[i] = elbow.clone();
       aimBone(upper, lower, elbow, temporary);
       aimBone(lower, hand, wrist, temporary);
       aimBone(hand, hand.children.find((object) => object.name === `index_01_${suffix}`), toWorld(arm.hand), temporary);
@@ -510,12 +513,20 @@ export async function loadRiderAssets() {
       // Sol diukur dari mesh boots asli. Bila akan menembus aspal, pergelangan diangkat
       // searah sumbu tegak motor (bukan didorong menyamping ke dalam bodi).
       let lowest = Infinity;
-      for (const point of soles[i]) lowest = Math.min(lowest, probe.copy(point).multiplyScalar(lengthScale).applyQuaternion(footWorld).y);
+      const solePoint = new THREE.Vector3();
+      for (const point of soles[i]) {
+        probe.copy(point).multiplyScalar(lengthScale).applyQuaternion(footWorld);
+        if (probe.y < lowest) {
+          lowest = probe.y;
+          solePoint.copy(probe);
+        }
+      }
       const deficit = SOLE_CLEARANCE - (ankle.y + lowest);
       if (deficit > 0) {
         const bikeUp = new THREE.Vector3().setFromMatrixColumn(frame.matrixWorld, 1).normalize();
         ankle.addScaledVector(bikeUp, deficit / Math.max(0.35, bikeUp.y));
       }
+      contacts.soles[i] = solePoint.add(ankle); // sol terendah setelah koreksi ground clearance
 
       // Lutut membuka selebar mungkin sampai slider menyentuh aspal, tidak lebih rendah.
       const knee = liftAboveGround(
@@ -524,6 +535,7 @@ export async function loadRiderAssets() {
         solve(hip, ankle, thighLength, calfLength, directionToWorld(leg.pole), new THREE.Vector3()),
         KNEE_CLEARANCE,
       );
+      contacts.knees[i] = knee.clone();
       aimBone(thigh, calf, knee, temporary);
       aimBone(calf, foot, ankle, temporary);
       setWorldQuaternion(foot, footWorld, temporary);
@@ -622,9 +634,9 @@ export async function loadRiderAssets() {
         ? helmetAnchor.localToWorld(helmetCenter.clone())
         : headBone.getWorldPosition(new THREE.Vector3());
       const finalLocal = finalCenterWorld.applyMatrix4(frame.matrixWorld.clone().invert());
-      return { headPosition: finalLocal };
+      return { headPosition: finalLocal, contacts };
     }
-    return {};
+    return { contacts };
   };
 
   return {

@@ -7,6 +7,7 @@ import { BikeModel } from './bikeModel.js';
 import { CameraRig } from './cameraRig.js';
 import { PostFX } from './postfx.js';
 import { GameAudio } from './audio.js';
+import { KerbContact } from './kerbContact.js';
 import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
 import { ReplaySystem } from './replay.js';
@@ -58,6 +59,7 @@ export class Game {
     this.rig = new CameraRig(this.camera);
     this.post = new PostFX(renderer);
     this.audio = new GameAudio();
+    this.kerbContact = new KerbContact(this.track);
     this.kerbHaptics = new KerbHaptics();
     this.photo = null;
     this.input = new Input(
@@ -130,6 +132,7 @@ export class Game {
   buildTrack(id) {
     this.trackId = id;
     this.track = createTrack(id);
+    if (this.kerbContact) this.kerbContact.track = this.track;
     this.env = buildEnvironment(this.track, this.renderer, this.scene);
     this.physics = new BikePhysics(this.track);
     this.timer = new LapTimer(this.track.length, id);
@@ -436,7 +439,6 @@ export class Game {
     while (this.acc >= STEP) {
       for (const k of FIELDS) this.prev[k] = p[k];
       p.step(STEP, this.input.read());
-      this.kerbHaptics.update(p.surface, p.v, STEP);
       const ev = this.timer.update(STEP, p.loc.s);
       if (ev) {
         if (ev.type === 'start') {
@@ -504,10 +506,12 @@ export class Game {
       const ext = this.replay.mode === 'tv' || this.replay.mode === 'heli' || this.replay.mode === 'dolly';
       this.updateSun(s, ext ? 4 : 14);
       if (this.replay.playing) {
+        const kerb = this.kerbContact.read(this.bike, s);
         this.audio.update(s, {
           doppler: this.replay.audioMod.doppler,
           gain: this.replay.audioMod.gain,
           external: ext,
+          kerb: kerb.active,
         });
       }
       if (cut || this.wasPhase !== 'replay') this.post.valid = false;
@@ -555,7 +559,11 @@ export class Game {
       if (first) this.bike.updateDash(p.rpm, p.gear, v.speed * 3.6);
       this.updateSun(v, running ? 16 : 0);
     }
-    if (running) this.audio.update(p);
+    if (running) {
+      const kerb = this.kerbContact.read(this.bike, p);
+      this.kerbHaptics.update(kerb.active, p.v, dt);
+      this.audio.update(p, { kerb: kerb.active });
+    }
     const blur = running ? clamp((v.v - 12) / 45, 0, 1) : 0;
     if (this.wasPhase !== this.phase) this.post.valid = false;
     this.wasPhase = this.phase;
