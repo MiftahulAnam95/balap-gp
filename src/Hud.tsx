@@ -2,7 +2,7 @@ import { useMemo, useRef, useImperativeHandle, type Ref } from "react";
 import { Camera } from "lucide-react";
 import type { Game, GameMode } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
-import { RIVAL_COUNT } from "./game/race.js";
+import { classLabel } from "./game/classes.js";
 import { RaceSignals, RaceTower, type RaceHudHandle } from "./RaceHud";
 import { TapButton, useTouchDevice } from "./TouchControls";
 
@@ -18,9 +18,7 @@ function polar(frac: number, r: number) {
   return [100 + Math.cos(a) * r, 100 + Math.sin(a) * r];
 }
 
-const RIVAL_DOTS = Array.from({ length: RIVAL_COUNT }, (_, i) => i);
-
-function Minimap({ track, dot, rivals }: { track: Game["track"]; dot: Ref<SVGGElement>; rivals: Ref<SVGGElement> }) {
+function Minimap({ track, dot, rivals, rivalCount }: { track: Game["track"]; dot: Ref<SVGGElement>; rivals: Ref<SVGGElement>; rivalCount: number }) {
   const map = useMemo(() => {
     let d = "";
     let pitD = "";
@@ -59,7 +57,7 @@ function Minimap({ track, dot, rivals }: { track: Game["track"]; dot: Ref<SVGGEl
       <path d={`M${track.px[0]} ${track.pz[0] - 34}v68`} stroke="#ff3d14" strokeWidth={14} />
       {/* Lawan AI (Quick Race): warna titik = warna livery, digambar di bawah titik pemain. */}
       <g ref={rivals}>
-        {RIVAL_DOTS.map((i) => (
+        {Array.from({ length: rivalCount }, (_, i) => (
           <circle key={i} r={20} stroke="#0c0e13" strokeWidth={8} style={{ display: "none" }} />
         ))}
       </g>
@@ -168,7 +166,7 @@ export function Hud({
       }
       const kmh = p.v * 3.6;
       text(speed.current, String(Math.round(kmh)));
-      if (speedBar.current) speedBar.current.style.transform = `scaleX(${Math.min(1, kmh / 350).toFixed(3)})`;
+      if (speedBar.current) speedBar.current.style.transform = `scaleX(${Math.min(1, kmh / g.physics.topSpeedKmh).toFixed(3)})`;
       text(gear.current, String(p.gear));
       text(rpm.current, (Math.round(p.rpm / 100) * 100).toLocaleString("id-ID"));
       if (arc.current) {
@@ -217,10 +215,10 @@ export function Hud({
       {/* Kiri atas: lap */}
       <div className={`absolute left-[1.8em] top-[1.6em] ${paused || replaying ? "invisible" : ""}`}>
         <div className="slab w-[13em] px-[1.1em] pb-[0.9em] pt-[0.8em]">
-          <div className="wide text-[1.05em] font-extrabold leading-tight">{racing ? "Quick Race" : "Time Attack"}</div>
+          <div className="wide text-[1.05em] font-extrabold leading-tight">{racing ? "Quick Race" : "Time Attack"} · {classLabel(game.classId)}</div>
           <div className="text-[0.76em] text-mute">
             {game.track.name.replace("Sirkuit ", "").replace(" International Circuit", "")}
-            {racing && game.race ? ` · AI ${game.race.difficulty}%` : ""}
+            {racing && game.race ? (game.race.riders.length === 1 ? " · Solo" : ` · AI ${game.race.difficulty}%`) : ""}
           </div>
           <div className="mt-[0.6em] h-[2px] w-full bg-hot" />
           {racing ? (
@@ -228,8 +226,8 @@ export function Hud({
               <div>
                 <div className="text-[0.72em] font-semibold text-mute">POSISI</div>
                 <div className="wide tnum leading-[0.95]">
-                  <span ref={pos} className="text-[2.9em] font-extrabold">{game.race?.gridPos ?? RIVAL_COUNT + 1}</span>
-                  <span className="text-[1.1em] font-bold text-mute">/{RIVAL_COUNT + 1}</span>
+                  <span ref={pos} className="text-[2.9em] font-extrabold">{game.race?.gridPos ?? 1}</span>
+                  <span className="text-[1.1em] font-bold text-mute">/{game.race?.riders.length ?? 1}</span>
                 </div>
               </div>
               <div className="pb-[0.25em] text-right">
@@ -277,7 +275,7 @@ export function Hud({
           +0.000
         </div>
         {racing ? (
-          !replaying && <RaceTower ref={tower} />
+          !replaying && <RaceTower ref={tower} count={game.race?.riders.length ?? 1} />
         ) : (
           <div className="slab mt-[0.5em] w-full space-y-[0.25em] px-[1em] pb-[0.8em] pt-[0.7em]">
             <Row label="BEST LAP" valueRef={best} tone="text-hot" />
@@ -307,7 +305,7 @@ export function Hud({
             />
           </div>
         )}
-        <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} />
+        <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ? game.race.riders.length - 1 : 0} />
       </div>
 
       {/* Kanan bawah: kecepatan, gigi, RPM — di HP digeser ke atas tombol gas/rem & diperkecil */}

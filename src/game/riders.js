@@ -1,21 +1,29 @@
 import * as THREE from 'three';
+import { normalizeClass } from './classes.js';
 
 /**
- * Pilihan rider. Semua memakai motor dan fisika yang sama; yang berbeda hanya livery.
- * Di Quick Race, rider yang tidak dipilih pemain menjadi lawan AI (grid 6 motor).
- * `main` menggantikan merah dan `accent` menggantikan emas pada tekstur asli.
- * paint: false = tekstur asli tanpa perubahan.
+ * MotoGP memakai geometri Ducati & suit/helm Marc; paint mengubah warna livery
+ * rider fiksi. Moto3 memakai Honda, suit/boots shared, helm Arai, dan tekstur
+ * Veda sendiri tanpa recolor. Rival Quick Race selalu berasal dari kelas yang sama.
  */
 export const RIDERS = [
-  { id: 'marquez', name: 'Marc Márquez', number: 93, main: '#a50d08', accent: '#c0913a', paint: false },
-  { id: 'raka', name: 'Raka Pradana', number: 27, main: '#1746b8', accent: '#d5dae2', paint: true },
-  { id: 'dimas', name: 'Dimas Wiratama', number: 11, main: '#08704a', accent: '#e4e0cf', paint: true },
-  { id: 'bayu', name: 'Bayu Santoso', number: 58, main: '#24272e', accent: '#e8b90c', paint: true },
-  { id: 'arga', name: 'Arga Mahendra', number: 46, main: '#e3b505', accent: '#15171c', paint: true },
-  { id: 'kenzo', name: 'Kenzo Halim', number: 5, main: '#6a35c2', accent: '#e6e3ee', paint: true },
+  { id: 'marquez', name: 'Marc Márquez', number: 93, main: '#a50d08', accent: '#c0913a', paint: false, classId: 'motogp' },
+  { id: 'raka', name: 'Raka Pradana', number: 27, main: '#1746b8', accent: '#d5dae2', paint: true, classId: 'motogp' },
+  { id: 'dimas', name: 'Dimas Wiratama', number: 11, main: '#08704a', accent: '#e4e0cf', paint: true, classId: 'motogp' },
+  { id: 'bayu', name: 'Bayu Santoso', number: 58, main: '#24272e', accent: '#e8b90c', paint: true, classId: 'motogp' },
+  { id: 'arga', name: 'Arga Mahendra', number: 46, main: '#e3b505', accent: '#15171c', paint: true, classId: 'motogp' },
+  { id: 'kenzo', name: 'Kenzo Halim', number: 5, main: '#6a35c2', accent: '#e6e3ee', paint: true, classId: 'motogp' },
 ];
 
-export const findRider = (id) => RIDERS.find((r) => r.id === id) ?? RIDERS[0];
+export const MOTO3_RIDERS = [
+  { id: 'veda', name: 'Veda Ega Pratama', number: 9, main: '#b30716', accent: '#22529c', paint: false, classId: 'moto3' },
+];
+
+export const ridersForClass = (classId) => normalizeClass(classId) === 'moto3' ? MOTO3_RIDERS : RIDERS;
+export const findRider = (id, classId = 'motogp') => {
+  const riders = ridersForClass(classId);
+  return riders.find((r) => r.id === id) ?? riders[0];
+};
 
 // Area pada atlas asli yang memuat identitas rider: [u0, v0, u1, v1] (v ke bawah, flipY = false).
 const DECAL_RECT = {

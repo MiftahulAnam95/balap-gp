@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize2, RotateCw, Smartphone } from "lucide-react";
 import { Game, type GameMode, type LapEvent, type Phase, type RaceEvent } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
+import type { RacingClass } from "./game/classes.js";
 import { Hud, type HudHandle } from "./Hud";
 import { RaceResults } from "./RaceResults";
 import { RaceReplayOverlay } from "./RaceReplayOverlay";
@@ -81,7 +82,9 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   const [auto, setAuto] = useState(prefs.auto);
   const [muted, setMuted] = useState(prefs.muted);
   const [trackId, setTrackId] = useState(prefs.trackId);
-  const [riderId, setRiderId] = useState(prefs.riderId);
+  const [classId, setClassId] = useState<RacingClass>(prefs.classId);
+  const [riderIds, setRiderIds] = useState(prefs.riderIds);
+  const riderId = riderIds[classId];
   const [race, setRace] = useState(prefs.race);
   // Posisi finish pemain di Quick Race; selama terisi, panel hasil ditampilkan.
   const [finish, setFinish] = useState<number | null>(null);
@@ -156,7 +159,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
               e.type === "start" ? "Waktu berjalan" : e.record ? "Rekor baru" : e.best ? "Best lap" : `Lap ${(g?.timer.lap ?? 2) - 1} selesai`;
             showToast(title, time, e.best ? "hot" : "plain", e.type === "start" ? 1600 : 4200);
           },
-        }, { trackId: prefs.trackId, riderId: prefs.riderId });
+        }, { trackId: prefs.trackId, classId: prefs.classId, riderId: prefs.riderIds[prefs.classId] });
         g.setMuted(prefs.muted);
         gameInstance.current = g;
         if (location.hash === "#debug") (window as unknown as { game: Game }).game = g;
@@ -179,7 +182,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
 
   useEffect(() => game?.setAuto(auto), [game, auto]);
 
-  useEffect(() => savePrefs({ riderId, trackId, auto, muted, race }), [riderId, trackId, auto, muted, race]);
+  useEffect(() => savePrefs({ classId, riderIds, trackId, auto, muted, race }), [classId, riderIds, trackId, auto, muted, race]);
 
   // Membangun dunia 3D menahan main thread. Pilihan ditampilkan dulu, baru sirkuit dibangun.
   useEffect(() => {
@@ -192,8 +195,13 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
     return () => window.clearTimeout(timer);
   }, [game, trackId]);
 
+  const chooseClass = (next: RacingClass) => {
+    if (next === classId) return;
+    setClassId(next);
+    game?.setClass(next, riderIds[next]);
+  };
   const chooseRider = (id: string) => {
-    setRiderId(id);
+    setRiderIds((current) => ({ ...current, [classId]: id }));
     game?.setRider(id);
   };
   const begin = () => {
@@ -335,6 +343,8 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
 
       {game && phase === "menu" && (
         <MainMenu
+          classId={classId}
+          onClass={chooseClass}
           riderId={riderId}
           onRider={chooseRider}
           trackId={trackId}

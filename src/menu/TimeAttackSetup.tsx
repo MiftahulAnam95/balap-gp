@@ -1,9 +1,13 @@
 import { useMemo, type ReactNode } from "react";
 import { formatTime, loadRecord } from "../game/lapTimer.js";
-import { RIDERS } from "../game/riders.js";
+import { ridersForClass } from "../game/riders.js";
+import { RACING_CLASSES, classLabel, type RacingClass } from "../game/classes.js";
 import { TRACK_IDS, trackPreview } from "../game/trackPreview.js";
+import { Segmented } from "../ui";
 
 export type SetupProps = {
+  classId: RacingClass;
+  onClass: (id: RacingClass) => void;
   riderId: string;
   onRider: (id: string) => void;
   trackId: string;
@@ -21,6 +25,8 @@ const choice = (selected: boolean) =>
  * (mis. kesulitan AI) di bawah pilihan sirkuit.
  */
 export function TimeAttackSetup({
+  classId,
+  onClass,
   riderId,
   onRider,
   trackId,
@@ -30,20 +36,33 @@ export function TimeAttackSetup({
   extra,
   startLabel = "Mulai balapan",
 }: SetupProps & { extra?: ReactNode; startLabel?: string }) {
-  const tracks = useMemo(() => TRACK_IDS.map((id) => ({ ...trackPreview(id), record: loadRecord(id) })), []);
+  const tracks = useMemo(() => TRACK_IDS.map((id) => ({ ...trackPreview(id), record: loadRecord(id, classId) })), [classId]);
   const track = tracks.find((t) => t.id === trackId) ?? tracks[0];
+  const riders = ridersForClass(classId);
 
   return (
     <>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-4">
-        <section aria-labelledby="pick-rider">
+        <section aria-label="Pilih kelas motor">
+          <Segmented
+            label="Kelas motor"
+            options={RACING_CLASSES.map((id): [string, RacingClass] => [classLabel(id), id])}
+            value={classId}
+            onChange={onClass}
+          />
+          <p className="mt-2 text-[13px] text-mute short:hidden">
+            {classId === "moto3" ? "Honda Moto3 · sekitar 175 km/jam" : "MotoGP · sekitar 350 km/jam"}
+          </p>
+        </section>
+
+        <section aria-labelledby="pick-rider" className="mt-6 short:mt-3">
           <h3 id="pick-rider" className="mb-3 text-lg font-bold short:mb-1.5 short:text-sm">Pilih rider</h3>
-          <div className="grid grid-cols-3 gap-2 short:gap-1.5">
-            {RIDERS.map((r) => (
-              <button key={r.id} type="button" aria-pressed={r.id === riderId} onClick={() => onRider(r.id)} className={`flex items-center gap-2.5 p-2.5 short:flex-col short:items-start short:gap-1.5 short:p-2 ${choice(r.id === riderId)}`}>
+          <div className={`grid gap-2 short:gap-1.5 ${riders.length > 1 ? "grid-cols-3" : "grid-cols-1"}`}>
+            {riders.map((r) => (
+              <button key={r.id} type="button" aria-pressed={r.id === riderId} onClick={() => onRider(r.id)} className={`flex items-center gap-2.5 p-2.5 short:p-2 ${riders.length > 1 ? "short:flex-col short:items-start short:gap-1.5" : ""} ${choice(r.id === riderId)}`}>
                 <span
                   className="wide tnum grid size-10 shrink-0 place-items-center rounded-lg border border-paper/25 text-lg font-extrabold short:size-8 short:text-sm"
-                  style={{ background: r.main, color: r.id === "marquez" ? "#f4f2ec" : r.accent }}
+                  style={{ background: r.main, color: r.paint ? r.accent : "#f4f2ec" }}
                 >
                   {r.number}
                 </span>
@@ -51,7 +70,7 @@ export function TimeAttackSetup({
               </button>
             ))}
           </div>
-          <p className="mt-2.5 text-[13px] text-mute short:hidden">Semua rider memakai motor dengan performa yang sama.</p>
+          {classId === "motogp" && <p className="mt-2.5 text-[13px] text-mute short:hidden">Semua rider MotoGP memakai motor dengan performa yang sama.</p>}
         </section>
 
         <section aria-labelledby="pick-track" className="mt-7 short:mt-3">

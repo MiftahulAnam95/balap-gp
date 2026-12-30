@@ -4,11 +4,11 @@ import { resolveBikes } from './bikeContact.js';
 import { AIDriver, difficultyProfile } from './ai.js';
 
 /**
- * Quick Race: pemain melawan AI. Tanpa ketergantungan ke Three.js (lihat test/ai-race.test.mjs).
+ * Quick Race: MotoGP melawan AI, Moto3 solo sampai tersedia rider lain.
+ * Tanpa ketergantungan ke Three.js (lihat test/ai-race.test.mjs).
  *
- * Race memiliki fisika motor AI, sedangkan fisika pemain tetap milik Game. Satu panggilan
- * step() = satu langkah fisika untuk seluruh motor, lalu kontak antar-motor, slipstream,
- * dan penghitungan lap.
+ * Race memiliki fisika lawan bila ada, sedangkan fisika pemain tetap milik Game.
+ * Satu step() melangkahkan seluruh peserta, lalu kontak, slipstream, dan lap.
  */
 
 export const RIVAL_COUNT = 5;
@@ -77,7 +77,7 @@ export class Race {
       [pace[i], pace[j]] = [pace[j], pace[i]];
     }
     rivals.forEach((info, i) => {
-      const r = make(info, new BikePhysics(track), false);
+      const r = make(info, new BikePhysics(track, playerPhysics.classId), false);
       const spread = n > 1 ? 1 - (2 * pace[i]) / (n - 1) : 0; // +1 (tercepat) .. -1
       r.driver = new AIDriver(track, r.physics, {
         percent: this.difficulty,

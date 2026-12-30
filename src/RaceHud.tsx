@@ -1,10 +1,9 @@
 import { useImperativeHandle, useRef, type Ref } from "react";
 import type { Game } from "./game/game.js";
-import { RIVAL_COUNT, type RaceRider } from "./game/race.js";
+import type { RaceRider } from "./game/race.js";
 
 export type RaceHudHandle = { update: (g: Game) => void };
 
-const ROWS = Array.from({ length: RIVAL_COUNT + 1 }, (_, i) => i);
 const LIGHTS = [0, 1, 2, 3, 4];
 
 /** Kode tiga huruf ala papan waktu: "Marc Márquez" -> "MÁR". */
@@ -17,7 +16,7 @@ function gapText(r: RaceRider, leader: RaceRider) {
 }
 
 /** Klasemen langsung (menggantikan kotak statistik lap di kanan atas saat Quick Race). */
-export function RaceTower({ ref }: { ref: Ref<RaceHudHandle> }) {
+export function RaceTower({ ref, count }: { ref: Ref<RaceHudHandle>; count: number }) {
   const rows = useRef<(HTMLDivElement | null)[]>([]);
   const bars = useRef<(HTMLSpanElement | null)[]>([]);
   const names = useRef<(HTMLSpanElement | null)[]>([]);
@@ -49,7 +48,7 @@ export function RaceTower({ ref }: { ref: Ref<RaceHudHandle> }) {
 
   return (
     <ol className="slab mt-[0.5em] w-full space-y-[0.12em] px-[0.6em] pb-[0.8em] pt-[0.55em] short:space-y-0 short:pb-[0.7em] short:pt-[0.35em]" aria-label="Klasemen balapan">
-      {ROWS.map((i) => (
+      {Array.from({ length: count }, (_, i) => (
         <li key={i}>
           <div
             ref={(el) => { rows.current[i] = el; }}

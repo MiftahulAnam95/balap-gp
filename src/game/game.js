@@ -13,7 +13,8 @@ import { Input } from './input.js';
 import { RaceReplaySystem } from './raceReplay.js';
 import { Sightline } from './sightline.js';
 import { PhotoMode } from './photoMode.js';
-import { RIDERS, findRider } from './riders.js';
+import { findRider, ridersForClass } from './riders.js';
+import { normalizeClass } from './classes.js';
 import { Race, RIVAL_COUNT } from './race.js';
 import { SurfaceFX, surfaceHeight } from './surfaceFx.js';
 
@@ -34,9 +35,9 @@ export class Game {
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {{onPhase:(p:Phase)=>void, onLap:(e:object)=>void, onMute:(m:boolean)=>void, onHud:(d:object)=>void}} cb
-   * @param {{trackId?:string, riderId?:string}} [initial]
+   * @param {{trackId?:string, riderId?:string, classId?:string}} [initial]
    */
-  constructor(canvas, cb, { trackId = 'tanjung', riderId } = {}) {
+  constructor(canvas, cb, { trackId = 'tanjung', riderId, classId = 'motogp' } = {}) {
     this.canvas = canvas;
     this.cb = cb;
     this.phase = 'menu';
@@ -44,7 +45,8 @@ export class Game {
     this.mode = 'timeattack';
     this.race = null; // Quick Race yang sedang berjalan (lihat race.js)
     this.rivals = []; // model 3D motor AI: dibuat saat Quick Race pertama, lalu dipakai ulang
-    this.riderId = findRider(riderId).id;
+    this.classId = normalizeClass(classId);
+    this.riderId = findRider(riderId, this.classId).id;
     const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
@@ -64,8 +66,7 @@ export class Game {
     this.scene.add(sun, sun.target);
     this.scene.add(new THREE.HemisphereLight(0xbcd6f0, 0x6b7152, 0.55));
 
-    this.bike = new BikeModel();
-    this.bike.setRider(findRider(riderId));
+    this.bike = new BikeModel(findRider(this.riderId, this.classId));
     this.scene.add(this.bike.root);
     this.fx = new SurfaceFX(this.scene, this.track); // kerikil, rumput, dan debu dari ban
     this.rig = new CameraRig(this.camera);
@@ -146,12 +147,12 @@ export class Game {
     this.track = createTrack(id);
     if (this.kerbContact) this.kerbContact.track = this.track;
     this.env = buildEnvironment(this.track, this.renderer, this.scene);
-    this.physics = new BikePhysics(this.track);
+    this.physics = new BikePhysics(this.track, this.classId);
     // Fisika baru selalu mulai dengan transmisi otomatis: pasang lagi pilihan pemain.
     this.physics.auto = this.autoShift ?? true;
     this.lampState = undefined;
     this.fx?.setTrack(this.track);
-    this.timer = new LapTimer(this.track.length, id);
+    this.timer = new LapTimer(this.track.length, id, this.classId);
     if (this.replay) this.replay.setTrack(this.track);
     else this.replay = new RaceReplaySystem(this.track);
     // Uji pandang kamera terhadap tembok, tribun, dan gedung sirkuit ini.
@@ -170,8 +171,22 @@ export class Game {
     this.rig.snap = true;
   }
 
+  setClass(classId, riderId) {
+    if (this.phase !== 'menu') return;
+    const next = normalizeClass(classId);
+    if (next === this.classId) return this.setRider(riderId);
+    this.classId = next;
+    this.physics.setClass(next);
+    this.timer.setClass(next, this.physics.loc.s);
+    this.replay.reset();
+    this.setRider(riderId);
+    this.placeOnGrid();
+    this.rig.snap = true;
+  }
+
   setRider(id) {
-    const rider = findRider(id);
+    if (this.phase !== 'menu') return;
+    const rider = findRider(id, this.classId);
     this.riderId = rider.id;
     this.bike.setRider(rider);
   }
@@ -200,16 +215,16 @@ export class Game {
   }
 
   /**
-   * Mulai Quick Race: pemain + 5 AI dari grid, lampu start, lalu balapan `laps` lap.
+   * Quick Race MotoGP: pemain + 5 AI. Moto3: Veda solo sampai ada rider lain.
    * @param {{difficulty?:number, laps?:number, gridPos?:number}} [options] difficulty 0..100 (%)
    */
   startRace(options = {}) {
     this.audio.start();
     this.endRace();
-    const player = findRider(this.riderId);
-    const rivals = RIDERS.filter((r) => r.id !== player.id).slice(0, RIVAL_COUNT);
+    const player = findRider(this.riderId, this.classId);
+    const rivals = ridersForClass(this.classId).filter((r) => r.id !== player.id).slice(0, RIVAL_COUNT);
     this.mode = 'race';
-    this.race = new Race(this.track, this.physics, { ...options, player, rivals, seed: (Math.random() * 1e9) | 0 });
+    this.race = new Race(this.track, this.physics, { ...options, gridPos: rivals.length ? options.gridPos : 1, player, rivals, seed: (Math.random() * 1e9) | 0 });
     this.ensureRivals(rivals);
     this.newSession();
     this.setPhase('running');
@@ -232,7 +247,7 @@ export class Game {
 
   ensureRivals(riders) {
     while (this.rivals.length < riders.length) {
-      const model = new BikeModel();
+      const model = new BikeModel(riders[this.rivals.length]);
       this.scene.add(model.root);
       this.rivals.push({ model, prev: {}, view: {}, fresh: true, dt: 0 });
     }
@@ -628,7 +643,7 @@ export class Game {
     return index <= 0 ? this.bike : this.rivals[index - 1]?.model ?? this.bike;
   }
 
-  /** Pasang keenam motor pada sampel replay balapan. Kamera mengikuti motor fokus. */
+  /** Pasang seluruh motor pada sampel replay balapan. Kamera mengikuti motor fokus. */
   updateRaceReplay(dt, force = false) {
     const rp = this.replay;
     const cam = this.camera.position;
