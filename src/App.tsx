@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize2, RotateCw, Smartphone } from "lucide-react";
 import { Game, type GameMode, type LapEvent, type Phase, type RaceEvent } from "./game/game.js";
+import { createPhotoFullscreenRecovery } from "./photoFullscreenRecovery.js";
 import { formatTime } from "./game/lapTimer.js";
 import type { RacingClass } from "./game/classes.js";
 import { Hud, type HudHandle } from "./Hud";
@@ -93,11 +94,28 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
   const [fullscreenActive, setFullscreenActive] = useState(() => Boolean(document.fullscreenElement));
+  const photoFullscreenRecovery = useRef<ReturnType<typeof createPhotoFullscreenRecovery> | null>(null);
+  if (!photoFullscreenRecovery.current) {
+    photoFullscreenRecovery.current = createPhotoFullscreenRecovery({
+      doc: document,
+      requestFullscreen: requestGameFullscreen,
+      isLandscape: () => !isMobilePortrait(),
+    });
+  }
 
   useEffect(() => {
-    const syncFullscreen = () => setFullscreenActive(Boolean(document.fullscreenElement));
+    const syncFullscreen = () => {
+      setFullscreenActive(Boolean(document.fullscreenElement));
+      photoFullscreenRecovery.current?.onChange();
+    };
     document.addEventListener("fullscreenchange", syncFullscreen);
-    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+    // Some Android download sheets hide the tab until the user dismisses them.
+    document.addEventListener("visibilitychange", syncFullscreen);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+      document.removeEventListener("visibilitychange", syncFullscreen);
+      photoFullscreenRecovery.current?.cancel();
+    };
   }, []);
 
   // Game tetap hidup setelah pertama kali terbuka, termasuk bila perangkat
@@ -242,6 +260,8 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   }, [game, phase, blocked, onFullscreenGesture]);
 
   const fullscreen = () => {
+    // Tombol keluar adalah pilihan pemain: jangan otomatis masuk lagi setelahnya.
+    photoFullscreenRecovery.current?.cancel();
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     else onFullscreenGesture(true);
   };
@@ -305,7 +325,15 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
       )}
 
       {game && phase === "replay" && (
-        game.photo ? <PhotoOverlay game={game} photo={game.photo} ref={replayOverlay} /> :
+        game.photo ? <PhotoOverlay
+          game={game}
+          photo={game.photo}
+          ref={replayOverlay}
+          fullscreenAvailable={document.fullscreenEnabled}
+          fullscreenActive={fullscreenActive}
+          onToggleFullscreen={fullscreen}
+          onPhotoDownload={() => photoFullscreenRecovery.current?.markDownload()}
+        /> :
           game.replay.isRaceReplay ? <RaceReplayOverlay game={game} ref={replayOverlay} /> :
             <ReplayOverlay game={game} ref={replayOverlay} />
       )}
@@ -357,6 +385,9 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
           active={!blocked}
           muted={muted}
           onToggleMute={() => game.setMuted(!muted)}
+          fullscreenAvailable={document.fullscreenEnabled}
+          fullscreenActive={fullscreenActive}
+          onToggleFullscreen={fullscreen}
           settings={settings}
         />
       )}

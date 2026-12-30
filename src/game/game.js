@@ -737,7 +737,6 @@ export class Game {
         this.wasFirst = first;
       }
       const { cut } = rp.updateCamera(playbackDt, this.camera, this.rig, focusModel, this.mobileLandscape);
-      if (first) focusModel.updateDash(s.rpm, s.gear, s.v * 3.6);
       const ext = rp.mode === 'tv' || rp.mode === 'heli' || rp.mode === 'dolly';
       this.updateSun(s, ext ? 4 : 14);
       if (rp.playing) {
@@ -798,7 +797,6 @@ export class Game {
         this.rig.setLook(null);
         this.rig.showcase(dt, v);
       }
-      if (first) this.bike.updateDash(p.rpm, p.gear, v.speed * 3.6);
       this.updateSun(v, running ? 16 : 0);
       if (this.race) this.updateRivals(dt, a);
       this.updateStartLamp();

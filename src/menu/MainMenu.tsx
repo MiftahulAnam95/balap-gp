@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Flag, SlidersHorizontal, Timer, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, ArrowRight, Flag, Maximize2, Minimize2, SlidersHorizontal, Timer, Volume2, VolumeX } from "lucide-react";
 import { formatTime, loadRecord } from "../game/lapTimer.js";
 import { findRider } from "../game/riders.js";
 import { RACING_CLASSES, classLabel } from "../game/classes.js";
@@ -16,6 +16,9 @@ type MainMenuProps = SetupProps & {
   active: boolean;
   muted: boolean;
   onToggleMute: () => void;
+  fullscreenAvailable: boolean;
+  fullscreenActive: boolean;
+  onToggleFullscreen: () => void;
   settings: ReactNode;
   race: RaceOptions;
   onRaceOptions: (race: RaceOptions) => void;
@@ -47,7 +50,7 @@ function ScreenHeader({
   );
 }
 
-export function MainMenu({ active, muted, onToggleMute, settings, race, onRaceOptions, onStartRace, ...setup }: MainMenuProps) {
+export function MainMenu({ active, muted, onToggleMute, fullscreenAvailable, fullscreenActive, onToggleFullscreen, settings, race, onRaceOptions, onStartRace, ...setup }: MainMenuProps) {
   const [screen, setScreen] = useState<Screen>("home");
   const panel = useRef<HTMLElement>(null);
   const lastScreen = useRef<Screen>("home");
@@ -131,6 +134,18 @@ export function MainMenu({ active, muted, onToggleMute, settings, race, onRaceOp
                 <SlidersHorizontal size={18} strokeWidth={2} aria-hidden="true" />
                 <span>Pengaturan</span>
               </button>
+              {fullscreenAvailable && (
+                <button
+                  type="button"
+                  onClick={onToggleFullscreen}
+                  aria-label={fullscreenActive ? "Keluar layar penuh" : "Aktifkan layar penuh"}
+                  aria-pressed={fullscreenActive}
+                  title={fullscreenActive ? "Keluar layar penuh" : "Aktifkan layar penuh"}
+                  className="menu-icon-button"
+                >
+                  {fullscreenActive ? <Minimize2 size={19} strokeWidth={2} aria-hidden="true" /> : <Maximize2 size={19} strokeWidth={2} aria-hidden="true" />}
+                </button>
+              )}
             </div>
           </header>
 

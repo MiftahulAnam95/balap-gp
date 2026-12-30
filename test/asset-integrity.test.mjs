@@ -101,6 +101,19 @@ test('Moto3 Honda, Veda, Arai, and shared suit/boots come from their correct fol
   assert.ok(names.has('mat_livery001'), 'Honda fairing needs Veda livery');
 });
 
+test('MotoGP and Moto3 cockpit speedometers stay hidden without removing the fairing', () => {
+  for (const model of ['bahan 3d/motogp/bikes/ducati/ducati.gltf', 'bahan 3d/moto3/bikes/honda/chassis301.gltf']) {
+    const gltf = JSON.parse(readFileSync(resolve(root, model), 'utf8'));
+    assert.ok(gltf.materials.some((material) => material.name === 'mat_gauge001'), `${model} has a separate gauge mesh`);
+  }
+  const loader = readFileSync(resolve(root, 'src/game/bikeAssetLoader.js'), 'utf8');
+  assert.match(loader, /materialName === 'mat_gauge001'[\s\S]*?object\.visible = false/, 'hide only the native gauge mesh in both bike assets');
+  const bike = readFileSync(resolve(root, 'src/game/bikeModel.js'), 'utf8');
+  const game = readFileSync(resolve(root, 'src/game/game.js'), 'utf8');
+  assert.doesNotMatch(bike, /dashMesh|dashTex|updateDash/, 'do not recreate the procedural gear/speed panel');
+  assert.doesNotMatch(game, /updateDash/, 'live and replay first-person cameras must not update the removed panel');
+});
+
 test('Honda livery UV 1..2 uses repeat wrapping, not a single clamped grey pixel', () => {
   const hondaPath = resolve(root, 'bahan 3d/moto3/bikes/honda/chassis301.gltf');
   const document = JSON.parse(readFileSync(hondaPath, 'utf8'));

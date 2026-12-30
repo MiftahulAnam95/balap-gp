@@ -448,11 +448,11 @@ export class BikeModel {
     this.firstPerson = false;
     this.disposed = false;
     this.lastState = null;
-    // Motor procedural disembunyikan setelah aset siap; pembalap dan dash tetap dipakai.
+    // Motor procedural disembunyikan setelah aset siap; pembalap tetap dipakai.
     this.legacyMotorObjects = [
       // chassis adalah induk pembalap, jadi tidak boleh ikut disembunyikan.
       ...this.body.children.filter((o) => o !== this.chassis),
-      ...this.chassis.children.filter((o) => o !== this.rider && o !== this.dashMesh),
+      ...this.chassis.children.filter((o) => o !== this.rider),
     ];
     this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0 };
     // Animasi kaki kiri menginjak tuas gigi (waktu sejak perpindahan terakhir).
@@ -470,7 +470,7 @@ export class BikeModel {
         asset.dispose(); // class diganti saat permintaan lama masih berjalan
         return;
       }
-      // Pembalap dan dashboard procedural tetap dipakai; hanya motor diganti.
+      // Pembalap procedural tetap dipakai; motor diganti aset kelas yang aktif.
       this.chassis.visible = true;
       this.rider.visible = true;
       for (const object of this.legacyMotorObjects) object.visible = false;
@@ -482,7 +482,7 @@ export class BikeModel {
       asset.pose(0, 0, 0);
       try {
         // Peta kontak identik untuk semua motor dalam satu kelas: hitung sekali.
-        if (!assetTopSurfaces.has(classId)) assetTopSurfaces.set(classId, buildTopSurface(asset.root, this.body));
+        if (!assetTopSurfaces.has(classId)) assetTopSurfaces.set(classId, buildTopSurface(asset.root, this.body, (mesh) => mesh.visible));
         this.topSurface = assetTopSurfaces.get(classId);
         this.surfaceProbe.maxHeight = this.topSurface.maxHeight;
       } catch (error) {
@@ -752,16 +752,6 @@ export class BikeModel {
     this.add(this.bars, merge(top), M.alloy);
     this.add(this.bars, merge(grip), M.black);
     this.grip = [V(0.265, 0.873, -0.052), V(-0.265, 0.873, -0.052)];
-    // panel instrumen
-    this.add(chassis, new THREE.BoxGeometry(0.17, 0.1, 0.012).rotateX(0.55).translate(0, 0.985, 0.56), M.black);
-    this.dash = document.createElement('canvas');
-    this.dash.width = 256;
-    this.dash.height = 144;
-    this.dashCtx = this.dash.getContext('2d');
-    this.dashTex = new THREE.CanvasTexture(this.dash);
-    this.dashTex.colorSpace = THREE.SRGBColorSpace;
-    M.dash = new THREE.MeshBasicMaterial({ map: this.dashTex, blending: THREE.NoBlending, opacity: 0, fog: false });
-    this.dashMesh = this.add(chassis, new THREE.PlaneGeometry(0.156, 0.088).rotateY(Math.PI).rotateX(0.55).translate(0, 0.9887, 0.554), M.dash);
   }
 
   buildRider() {
@@ -956,33 +946,6 @@ export class BikeModel {
       this.lean.position.y -= minY - this.groundY + 0.004; // 4 mm kompresi ban
       this.root.updateWorldMatrix(true, true);
     }
-  }
-
-  /** Layar instrumen, hanya diperbarui saat kamera first-person. */
-  updateDash(rpm, gear, kmh) {
-    const key = `${Math.round(rpm / 250)}|${gear}|${Math.round(kmh)}`;
-    if (key === this.dashKey) return;
-    this.dashKey = key;
-    const x = this.dashCtx;
-    x.fillStyle = '#0a0d12';
-    x.fillRect(0, 0, 256, 144);
-    const n = Math.round(clamp(rpm / 18000, 0, 1) * 16);
-    for (let i = 0; i < 16; i++) {
-      x.fillStyle = i < n ? (i > 13 ? '#ff3d14' : '#f4f2ec') : '#232831';
-      x.fillRect(12 + i * 14.6, 12, 11, 22);
-    }
-    x.fillStyle = '#f4f2ec';
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    x.font = '800 86px "Archivo Variable", sans-serif';
-    x.fillText(String(gear), 64, 94);
-    x.textAlign = 'right';
-    x.font = '700 50px "Archivo Variable", sans-serif';
-    x.fillText(String(Math.round(kmh)), 240, 88);
-    x.fillStyle = '#a9adb6';
-    x.font = '600 18px "Archivo Variable", sans-serif';
-    x.fillText('km/h', 240, 124);
-    this.dashTex.needsUpdate = true;
   }
 
   /** @param s keadaan motor hasil interpolasi fisika */
