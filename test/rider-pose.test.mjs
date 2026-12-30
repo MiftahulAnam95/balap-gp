@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection } from '../src/game/riderPose.js';
+import { classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection } from '../src/game/riderPose.js';
+
+test('helm Moto3 menunduk saat idle dan lebih dalam saat tuck; pengereman tegak, MotoGP tetap', () => {
+  assert.deepEqual(classPoseOffset('motogp', 0, 0), { torsoPitch: 0, headPitch: 0 });
+  assert.deepEqual(classPoseOffset('motogp', 1, 0), { torsoPitch: 0, headPitch: 0 });
+  const idle = classPoseOffset('moto3', 0, 0);
+  const halfway = classPoseOffset('moto3', 0.5, 0);
+  const tuck = classPoseOffset('moto3', 1, 0);
+  assert.ok(idle.headPitch > 0.1 && idle.torsoPitch === 0);
+  assert.ok(tuck.headPitch > halfway.headPitch && halfway.headPitch > idle.headPitch);
+  assert.ok(tuck.torsoPitch > halfway.torsoPitch && halfway.torsoPitch > idle.torsoPitch);
+  assert.equal(classPoseOffset('moto3', 0, 1).headPitch, 0, 'helm kembali naik saat mengerem');
+});
 
 test('leg wave opens the knee before the foot leaves the peg', () => {
   const phases = [0, 0.2, 0.5, 0.6, 0.8, 1].map((w) => ({ w, ...legWavePhases(w) }));

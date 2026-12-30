@@ -9,6 +9,17 @@ const smooth = (x, a, b) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Perbedaan pose Honda Moto3; MotoGP tetap memakai sudut aslinya. */
+export function classPoseOffset(classId, tuck, brake) {
+  if (classId !== 'moto3') return { torsoPitch: 0, headPitch: 0 };
+  return {
+    torsoPitch: 0.12 * tuck,
+    // Helm menunduk sejak di grid, lebih dalam saat tucked-in; kembali
+    // menghadap ke depan saat pengereman agar rider tidak menatap tangki.
+    headPitch: (0.18 + 0.12 * tuck) * (1 - brake),
+  };
+}
+
 /** Jarak vertikal pusat pinggul ke titik terendah panggul, mengecil saat badan menunduk. */
 export function seatButtDrop(torsoPitch) {
   // Dibatasi: saat badan tegak (mengerem) bokong menggantung tepat di bawah

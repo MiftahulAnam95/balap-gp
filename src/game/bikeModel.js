@@ -6,7 +6,7 @@ import { loadDucatiAsset } from './ducatiModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection } from './riderPose.js';
+import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection } from './riderPose.js';
 
 /**
  * Ducati MotoGP / Honda Moto3 + rider dari aset glTF di folder "bahan 3d",
@@ -1113,7 +1113,8 @@ export class BikeModel {
     // Badan membungkuk dalam sejak start (dada mendekati tangki), rebah penuh di atas tangki
     // saat tuck, lalu bangun tegap saat mengerem. Pitch dipakai juga oleh solver kontak jok.
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
-    const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch - brake * BRAKE_POSE.torsoPitch + ah * 0.03 - this.torsoRelief * (1 - brake);
+    const classPitch = classPoseOffset(this.classId, tuck, brake);
+    const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch + classPitch.torsoPitch - brake * BRAKE_POSE.torsoPitch + ah * 0.03 - this.torsoRelief * (1 - brake);
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const hipTarget = V(
       seatBase.x - hang * 0.14,
@@ -1166,7 +1167,7 @@ export class BikeModel {
     this.head.rotation.set(
       // positif = helm menunduk (dagu ke arah tangki), mata tetap ke lintasan.
       // Saat tuck dagu helm turun sampai menempel tangki (dibatasi solver kontak).
-       0.3 + tuck * TUCK_POSE.headPitch + ah * 0.04 - brake * BRAKE_POSE.headPitch + straight * 0.11,
+      0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch + ah * 0.04 - brake * BRAKE_POSE.headPitch + straight * 0.11,
       clamp(-hang * 0.48 - s.steer * 0.1 - look * 0.08, -0.66, 0.66),
       -hang * 0.46,
     );

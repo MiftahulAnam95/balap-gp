@@ -60,14 +60,17 @@ function torqueCurve(rpm) {
 }
 const PEAK_TORQUE = PEAK_POWER / ((RPM_LIMIT * 0.92 * Math.PI) / 30) / torqueCurve(RPM_LIMIT * 0.92);
 
-// Rasio gigi Moto3 setengah MotoGP (puncak ~175 vs 350 km/jam), dengan tenaga
-// ~46 kW, massa lebih ringan dan ban lebih kecil. Profil MotoGP tidak berubah.
+// Moto3: gigi bawah sedikit lebih panjang agar tidak langsung beruntun naik
+// dari 1 ke 6; gigi enam tetap ~175 km/jam. Tenaga dorong efektif pada roda dan
+// drag disetel agar RPM tinggi dicapai bertahap, bukan seketika setelah start.
+// Profil MotoGP tidak berubah.
+const MOTO3_GEAR_TOP = [0, 70, 96, 120, 141, 160, 175].map((k) => k / 3.6);
 export const TOP_SPEED_KMH = Object.freeze({ motogp: 350, moto3: 175 });
 const PROFILES = {
   motogp: { mass: MASS, rearRadius: REAR_RADIUS, gearTop: GEAR_TOP, torque: PEAK_TORQUE, drag: DRAG, maxLean: MAX_LEAN },
   moto3: {
-    mass: 160, rearRadius: 0.297, gearTop: GEAR_TOP.map((v) => v * 0.5),
-    torque: PEAK_TORQUE * (46000 / PEAK_POWER), drag: 0.196, maxLean: (58 * Math.PI) / 180,
+    mass: 160, rearRadius: 0.297, gearTop: MOTO3_GEAR_TOP,
+    torque: PEAK_TORQUE * (32000 / PEAK_POWER), drag: DRAG * 1.15, maxLean: (58 * Math.PI) / 180,
   },
 };
 
