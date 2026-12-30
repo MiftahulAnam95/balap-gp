@@ -35,7 +35,7 @@ test('kerb haptics only pulse while moving on kerb, with a capped rate and an im
 });
 
 test('wheel, elbow, and leg trigger only when physically low over a real kerb', () => {
-  for (const id of ['tanjung', 'samudra']) {
+  for (const id of ['tanjung', 'samudra', 'sentul']) {
     const track = createTrack(id);
     const contact = new KerbContact(track);
     const corner = track.corners.find((c) => track.sides[c.dir > 0 ? 1 : 0].kerb[c.apex] > 1);

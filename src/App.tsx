@@ -29,6 +29,7 @@ const CONTROLS: [string[], string][] = [
 const TRACKS: [string, string][] = [
   ["Tanjung Angin", "tanjung"],
   ["Samudra Raya", "samudra"],
+  ["Sentul", "sentul"],
 ];
 
 type Toast = { id: number; title: string; time?: string; tone: "hot" | "plain" };
@@ -160,9 +161,9 @@ function Segmented<T extends string | boolean>({
   onChange: (v: T) => void;
 }) {
   return (
-    <fieldset className="flex items-center justify-between gap-4 text-sm">
+    <fieldset className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
       <legend className="float-left font-semibold">{label}</legend>
-      <div className="flex">
+      <div className="flex flex-wrap justify-end">
         {options.map(([text, v]) => (
           <button
             key={text}
@@ -415,6 +416,20 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
             {game.track.name}, {(game.track.length / 1000).toFixed(2).replace(".", ",")} km dengan {game.track.corners.length} tikungan.{" "}
             <span className="whitespace-nowrap">Replay TV</span> dan Mode Foto terbuka setelah 1 lap.
           </p>
+          {trackId === "sentul" && (
+            <p className="mt-2 text-[11px] text-mute">
+              Layout referensi:{" "}
+              <a
+                href="https://commons.wikimedia.org/wiki/File:Sental_International_Circuit.svg"
+                target="_blank"
+                rel="noreferrer"
+                className="underline decoration-paper/30 underline-offset-2 hover:decoration-paper"
+              >
+                Will Pittenger
+              </a>{" "}
+              · CC BY-SA 3.0
+            </p>
+          )}
           {game.timer.record !== null && (
             <p className="mt-4 flex items-baseline gap-3">
               <span className="text-sm text-mute">Rekormu</span>

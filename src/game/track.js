@@ -42,6 +42,47 @@ const SAMUDRA_PX = [
 ];
 const CU = 281;
 const CV = 275;
+// Sentul International Circuit — centerline resmi dari SVG publik Will Pittenger
+// (CC BY-SA 3.0), https://commons.wikimedia.org/wiki/File:Sental_International_Circuit.svg
+// Path diekstrak lalu diskalakan agar panjang total 3.965 m. Koordinat game: +x timur,
+// +z selatan; titik pertama adalah garis start/finish di lurus utama, arah balap ke kiri.
+const SENTUL_PATH_START = [73.072, 372.048];
+const SENTUL_PATH_CURVES = [
+  [-19.609,371.944,-109.593,369.017,-201.889,369.996], [-243.258,370.438,-270.52,331.924,-271.142,299.461], [-272.329,237.045,-272.433,189.224,-273.45,125.558],
+  [-273.998,91.294,-302.595,71.421,-332.187,48.867], [-397.585,-0.977,-466.205,-46.95,-533.278,-94.769], [-611.551,-150.574,-684.866,-202.16,-761.813,-258.925],
+  [-782.968,-274.531,-779.939,-291.519,-772.073,-313.301], [-765.278,-332.117,-760.151,-345.091,-750.784,-358.701], [-739.851,-374.584,-713.221,-376.92,-699.229,-363.061],
+  [-614.947,-279.582,-542.641,-191.854,-459.408,-107.081], [-452.799,-100.35,-440.529,-89.384,-432.476,-84.51], [-349.559,-34.323,-273.061,11.026,-192.142,59.383],
+  [-174.667,69.826,-177.31,87.316,-185.986,101.191], [-193.486,113.185,-207.81,141.885,-173.931,142.23], [-34.56,143.66,117.482,154.874,262.877,157.375],
+  [280.942,157.681,292.547,172.506,297.247,184.295], [309.354,214.666,317.072,249.649,330.334,279.454], [336.478,293.263,354.812,300.815,367.269,298.691],
+  [491.392,277.532,612.103,252.658,736.619,224.821], [744.383,223.085,751.837,223.015,757.395,228.412], [766.803,237.546,772.74,250.237,777.145,262.526],
+  [779.238,268.362,777.212,280.029,774.324,285.866], [761.138,312.518,746.868,335.248,730.72,358.71], [725.864,365.766,712.397,370.433,703.532,370.509],
+  [492.581,372.324,284.42,372.286,73.072,372.048],
+];
+
+/** Sample kurva Bézier kubik tertutup menjadi polyline (meter, langkah ~2 m). */
+function sampleBezierLoop(start, curves, step = 2) {
+  const pts = [start.slice()];
+  let from = start;
+  for (const c of curves) {
+    const p1 = [c[0], c[1]];
+    const p2 = [c[2], c[3]];
+    const to = [c[4], c[5]];
+    const approx = Math.hypot(p1[0] - from[0], p1[1] - from[1]) +
+      Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) + Math.hypot(to[0] - p2[0], to[1] - p2[1]);
+    const count = Math.max(3, Math.ceil(approx / step));
+    for (let k = 1; k <= count; k++) {
+      const t = k / count;
+      const u = 1 - t;
+      pts.push([
+        u * u * u * from[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * to[0],
+        u * u * u * from[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * to[1],
+      ]);
+    }
+    from = to;
+  }
+  return pts;
+}
+
 export const LAYOUTS = {
   tanjung: { name: 'Sirkuit Tanjung Angin', corners: CORNERS, start: [-60, 0] },
   samudra: {
@@ -69,6 +110,23 @@ export const LAYOUTS = {
     pitlane: { side: 0, startCorner: 17, endCorner: 1, startAfter: 34, endBefore: 102, entryCorner: 16, exitCorner: 1, buildings: 16 },
     // Deretan tribun penonton di sisi kanan, dari selepas tikungan terakhir sampai mendekati tikungan pertama.
     mainGrandstand: { side: 1, startCorner: 17, endCorner: 1, startAfter: 24, endBefore: 20, count: 7, rows: 14 },
+  },
+  sentul: {
+    name: 'Sentul International Circuit',
+    centerline: sampleBezierLoop(SENTUL_PATH_START, SENTUL_PATH_CURVES),
+    start: SENTUL_PATH_START,
+    smoothRadius: 2, // path SVG sudah halus; jangan rounded berlebihan seperti poligon lama
+    // Perkerasan run-off & gravel di sisi luar tikungan: [nomorTikungan, ekstraMeter, sebelumMeter, sesudahMeter]
+    wideGravel: [
+      [1, 30, 45, 70],   // T1 — ujung lurus utama
+      [3, 30, 60, 30],   // T3/T4 — hairpin Recovery
+      [6, 22, 45, 35],   // T6/T7 — belokan teknis
+      [10, 30, 55, 45],  // T10/T11 — hairpin kanan
+    ],
+    // Pitlane di sisi selatan lurus utama (sebelah kiri arah balap), masuk setelah T11.
+    pitlane: { side: 0, startCorner: 11, endCorner: 1, startAfter: 26, endBefore: 90, entryCorner: 11, exitCorner: 1, buildings: 16 },
+    // Tribun utama di sisi seberang pit, sepanjang lurus utama.
+    mainGrandstand: { side: 1, startCorner: 11, endCorner: 1, startAfter: 26, endBefore: 60, count: 7, rows: 14 },
   },
 };
 
@@ -177,10 +235,12 @@ function extremeLoop(arr, before, after, fn) {
 
 export function createTrack(id = 'tanjung') {
   const layout = LAYOUTS[id] ?? LAYOUTS.tanjung;
-  let { pts } = resample(buildOutline(layout.corners), 2);
+  const outline = layout.centerline ?? buildOutline(layout.corners);
+  let { pts } = resample(outline, 2);
   // Haluskan sambungan lurus -> tikungan supaya kemiringan motor bisa berkembang natural.
-  const sx = smoothLoop(pts.map((p) => p[0]), 11);
-  const sz = smoothLoop(pts.map((p) => p[1]), 11);
+  const radius = layout.smoothRadius ?? 11;
+  const sx = smoothLoop(pts.map((p) => p[0]), radius);
+  const sz = smoothLoop(pts.map((p) => p[1]), radius);
   pts = Array.from(sx, (x, i) => [x, sz[i]]);
 
   // Titik nol = garis start di trek lurus utama.
@@ -269,7 +329,8 @@ export function createTrack(id = 'tanjung') {
     if (cEntry && cLast && cExit) {
       const sEntry0 = cEntry.end * ds - 6;
       const sSplit = sEntry0 + 70;
-      const sWall0 = cLast.end * ds + 16;
+      // Jaga jarak entry -> pitwall walau entryCorner == startCorner (mis. Sentul).
+      const sWall0 = Math.max(cLast.end * ds + 16, sEntry0 + 90);
       const sGar0 = sWall0 + 18;
       const sGar1 = cExit.start * ds + length - (cfg.endBefore ?? 102);
       const sWall1 = sGar1 + 14;

@@ -266,6 +266,8 @@ export function buildTvEdit(lap, cams, length) {
     i = pick.j + 1;
   }
   shots.push({ from: start, cam: current.index });
+  // Jangan akhiri lap dengan shot super pendek: pertahankan kamera sebelumnya sampai finish.
+  if (shots.length > 1 && lap.duration - shots[shots.length - 1].from < TV_MIN_SHOT) shots.pop();
   return shots;
 }
 

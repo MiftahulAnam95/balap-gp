@@ -159,6 +159,28 @@ function setWorldQuaternion(bone, world, temporary) {
   bone.updateMatrixWorld(true);
 }
 
+/**
+ * aimBone() hanya memutar tulang ke arah target (busur terpendek), sehingga roll
+ * mengelilingi sumbu tulang tidak terkontrol: paha bisa terputar puluhan derajat ke
+ * dalam dan knee slider menghadap ke bodi motor. Fungsi ini memutar bone mengelilingi
+ * sumbunya sendiri sampai arah "depan" anatomisnya (tempat tempurung lutut & slider
+ * menghadap) sejajar dengan arah tekuk lutut. Sumbu sendi tidak berubah.
+ * @returns {number} sudut putar (rad)
+ */
+function twistToFront(bone, axis, want, frontLocal, temporary) {
+  if (!bone || !frontLocal) return 0;
+  const world = bone.getWorldQuaternion(new THREE.Quaternion());
+  const front = frontLocal.clone().applyQuaternion(world);
+  front.addScaledVector(axis, -front.dot(axis));
+  const target = want.clone().addScaledVector(axis, -want.dot(axis));
+  if (front.lengthSq() < 1e-6 || target.lengthSq() < 1e-6) return 0;
+  front.normalize();
+  target.normalize();
+  const angle = Math.atan2(new THREE.Vector3().crossVectors(front, target).dot(axis), front.dot(target));
+  setWorldQuaternion(bone, world.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, angle)), temporary);
+  return angle;
+}
+
 // Jarak minimum (m) pusat sendi ke aspal: tebal siku & pelindung lutut pada mesh suit.
 const ELBOW_CLEARANCE = 0.085;
 const KNEE_CLEARANCE = 0.105;
@@ -261,6 +283,14 @@ export async function loadRiderAssets() {
   // Capture suit sebelum helm dipasang agar bone helm aset tidak ikut di-reset
   // sebagai bagian dari skeleton suit.
   const suitRest = captureRest(suit.scene);
+  // Arah "depan" anatomis tiap tulang kaki dalam ruang lokal tulang: pada bind pose
+  // karakter menghadap +z, dan di sanalah tempurung lutut serta knee slider menghadap.
+  const legFront = new Map();
+  for (const name of ['thigh_l', 'calf_l', 'thigh_r', 'calf_r']) {
+    const bone = suit.scene.getObjectByName(name);
+    const rest = suitRest.rest.get(bone);
+    if (bone && rest) legFront.set(bone, new THREE.Vector3(0, 0, 1).applyQuaternion(rest.worldQuaternion.clone().invert()));
+  }
   const root = new THREE.Group();
   root.name = 'AssetRider';
   root.scale.setScalar(ASSET_SCALE);
@@ -699,8 +729,17 @@ export async function loadRiderAssets() {
         KNEE_CLEARANCE,
       );
       contacts.knees[i] = knee.clone();
+      // Arah tekuk lutut: dari garis pinggul-pergelangan menuju lutut. Inilah arah hadap
+      // tempurung lutut; knee slider (di sisi depan-samping lutut) ikut berputar ke luar.
+      const bend = knee.clone().sub(hip);
+      const hipAnkle = ankle.clone().sub(hip).normalize();
+      bend.addScaledVector(hipAnkle, -bend.dot(hipAnkle));
+      if (bend.lengthSq() < 1e-4) bend.copy(directionToWorld(leg.pole)); // kaki lurus: pakai pole
+      bend.normalize();
       aimBone(thigh, calf, knee, temporary);
+      twistToFront(thigh, knee.clone().sub(hip).normalize(), bend, legFront.get(thigh), temporary);
       aimBone(calf, foot, ankle, temporary);
+      twistToFront(calf, ankle.clone().sub(knee).normalize(), bend, legFront.get(calf), temporary);
       setWorldQuaternion(foot, footWorld, temporary);
 
       // Ujung boot (bone ball) menekan tuas: lipat ke bawah lalu kembali. Diredam saat

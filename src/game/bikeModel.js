@@ -1028,7 +1028,7 @@ export class BikeModel {
     const waveSide = s.legSide || 0;
     if (dt > 0) {
       if (waveTarget > 0.02 && waveSide !== 0) pose.legSide = waveSide;
-      pose.legWave = damp(pose.legWave, waveTarget, 18, dt);
+      pose.legWave = damp(pose.legWave, waveTarget, 12, dt);
     } else {
       pose.legWave = waveTarget;
       if (waveSide !== 0) pose.legSide = waveSide;
@@ -1108,7 +1108,9 @@ export class BikeModel {
       // kaki
       const hp = V(0, 0, 0).copy(this.hip[i]).applyMatrix4(torso.matrix);
       // legSide: +1 = kaki kanan (sisi -x), -1 = kaki kiri (sisi +x)
-      const wave = pose.legWave * (side === -pose.legSide ? 1 : 0);
+      // Smoothstep: kaki turun & naik dengan akselerasi/deselerasi halus, bukan linear kaku.
+      const waveRaw = pose.legWave * (side === -pose.legSide ? 1 : 0);
+      const wave = waveRaw * waveRaw * (3 - 2 * waveRaw);
 
       // Saat idle/start, kedua kaki turun dari footpeg. Begitu motor melaju, kaki kembali
       // ke posisi balap di footpeg.
@@ -1127,9 +1129,10 @@ export class BikeModel {
         0.95 - inner * 0.3,
       );
       if (wave > 0.001 && idle < 0.5) {
-        // Hanya kaki dalam yang menjulur saat hard braking / hairpin.
-        ankle.lerp(ankleRide.clone().add(V(side * 0.245, -0.345, -0.09)), wave);
-        pole = pole.lerp(V(side * 1.0, 0.1, 0.35), wave);
+        // Hanya kaki dalam yang menjulur saat hard braking / hairpin. Kaki menggantung
+        // bebas di bawah-belakang pijakan (seperti foto referensi), bukan menendang keluar.
+        ankle.lerp(ankleRide.clone().add(V(side * 0.13, -0.28, -0.08)), wave);
+        pole = pole.lerp(V(side * 0.4, 0.05, 0.6), wave);
       }
 
       const boot = this.boots[i];
@@ -1155,7 +1158,7 @@ export class BikeModel {
         if (wave > 0.001) {
           // Ujung sepatu diarahkan ke bawah dan sedikit keluar seperti menggantung.
           const shinDir = V(0, 0, 0).subVectors(kn, ankle).normalize();
-          const toe = V(side * 0.32, -0.92, 0.24).normalize();
+          const toe = V(side * 0.1, -0.96, -0.26).normalize();
           const zAxis = toe.addScaledVector(shinDir, -toe.dot(shinDir)).normalize();
           const xAxis = V(0, 0, 0).crossVectors(shinDir, zAxis).normalize();
           const qWave = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, shinDir, zAxis));
@@ -1198,12 +1201,6 @@ export class BikeModel {
           this.root.updateWorldMatrix(true, true);
           continue;
         } else break;
-        // Pada leg wave ekstrem, tarik ujung kaki sedikit ke dalam bila mengangkat
-        // sendi saja belum cukup (mencegah kaki menjulur menembus aspal).
-        if (pass === 1 && wave > 0.001 && bootMinY() < 0.004) {
-          ankle.x *= 0.82;
-          ankle.z += 0.035;
-        }
         placeLeg();
       }
       assetLegs[i] = { ankle: ankle.clone(), pole: pole.clone(), bootQuaternion: boot.quaternion.clone() };
