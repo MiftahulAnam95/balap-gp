@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { HALF_WIDTH } from './track.js';
+import { HALF_WIDTH, GRID_BOXES, gridBox } from './track.js';
 import * as TX from './textures.js';
 import { createTreeGeometry, createTreeTexture, TREE_VARIANTS } from './trees.js';
 
@@ -716,13 +716,11 @@ export function buildEnvironment(track, renderer, scene) {
     // Grid start dibuat di trek lurus utama, di belakang garis start/finish (s negatif =
     // sebelum garis). Titik start Time Attack pembalap tetap di tikungan terakhir
     // (lihat startDistance) dan tidak lagi dibawa serta oleh tanda grid ini.
-    for (let r = 0; r < 7; r++)
-      for (let q = 0; q < 3; q++) {
-        const s = -9 - r * 11 - q * 3;
-        const d = -4 + q * 4;
-        far.add(paint, new THREE.PlaneGeometry(1.5, 0.14).rotateX(-Math.PI / 2), m(s, d));
-        for (const e of [-1, 1]) far.add(paint, new THREE.PlaneGeometry(0.12, 1.4).rotateX(-Math.PI / 2).translate(e * 0.72, 0, 0.7), m(s, d));
-      }
+    for (let k = 0; k < GRID_BOXES; k++) {
+      const { s, d } = gridBox(k);
+      far.add(paint, new THREE.PlaneGeometry(1.5, 0.14).rotateX(-Math.PI / 2), m(s, d));
+      for (const e of [-1, 1]) far.add(paint, new THREE.PlaneGeometry(0.12, 1.4).rotateX(-Math.PI / 2).translate(e * 0.72, 0, 0.7), m(s, d));
+    }
   }
   const lampRed = new THREE.MeshStandardMaterial({ color: 0x14060a, emissive: 0x20e070, emissiveIntensity: 1.6 });
   function gantry(s, banner, lights) {
@@ -902,10 +900,11 @@ export function buildEnvironment(track, renderer, scene) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    mesh(g, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }), false);
+    mesh(g, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }), false).userData.noSight = true; // bukit di cakrawala
   }
 
   return {
+    startLamp: lampRed, // material lampu gantry start (dikendalikan Game saat Quick Race)
     root,
     dispose() {
       disposables.forEach((d) => d.dispose());

@@ -10,9 +10,11 @@ import { GameAudio } from './audio.js';
 import { KerbContact } from './kerbContact.js';
 import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
-import { ReplaySystem } from './replay.js';
+import { RaceReplaySystem } from './raceReplay.js';
+import { Sightline } from './sightline.js';
 import { PhotoMode } from './photoMode.js';
-import { findRider } from './riders.js';
+import { RIDERS, findRider } from './riders.js';
+import { Race, RIVAL_COUNT } from './race.js';
 import { SurfaceFX, surfaceHeight } from './surfaceFx.js';
 
 const STEP = 1 / 120;
@@ -38,6 +40,11 @@ export class Game {
     this.canvas = canvas;
     this.cb = cb;
     this.phase = 'menu';
+    /** @type {'timeattack'|'race'} */
+    this.mode = 'timeattack';
+    this.race = null; // Quick Race yang sedang berjalan (lihat race.js)
+    this.rivals = []; // model 3D motor AI: dibuat saat Quick Race pertama, lalu dipakai ulang
+    this.riderId = findRider(riderId).id;
     const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
@@ -140,10 +147,16 @@ export class Game {
     if (this.kerbContact) this.kerbContact.track = this.track;
     this.env = buildEnvironment(this.track, this.renderer, this.scene);
     this.physics = new BikePhysics(this.track);
+    // Fisika baru selalu mulai dengan transmisi otomatis: pasang lagi pilihan pemain.
+    this.physics.auto = this.autoShift ?? true;
+    this.lampState = undefined;
     this.fx?.setTrack(this.track);
     this.timer = new LapTimer(this.track.length, id);
     if (this.replay) this.replay.setTrack(this.track);
-    else this.replay = new ReplaySystem(this.track);
+    else this.replay = new RaceReplaySystem(this.track);
+    // Uji pandang kamera terhadap tembok, tribun, dan gedung sirkuit ini.
+    this.sight = new Sightline(this.env.root);
+    this.replay.sight = this.sight;
   }
 
   /** Ganti sirkuit saat di menu: dunia lama dibuang lalu dibangun ulang. */
@@ -158,7 +171,9 @@ export class Game {
   }
 
   setRider(id) {
-    this.bike.setRider(findRider(id));
+    const rider = findRider(id);
+    this.riderId = rider.id;
+    this.bike.setRider(rider);
   }
 
   // ---------------------------------------------------------------- Alur permainan
@@ -176,10 +191,55 @@ export class Game {
     this.cb.onPhase(p);
   }
 
+  /** Mulai Time Attack. */
   start() {
     this.audio.start();
+    this.endRace();
     this.newSession();
     this.setPhase('running');
+  }
+
+  /**
+   * Mulai Quick Race: pemain + 5 AI dari grid, lampu start, lalu balapan `laps` lap.
+   * @param {{difficulty?:number, laps?:number, gridPos?:number}} [options] difficulty 0..100 (%)
+   */
+  startRace(options = {}) {
+    this.audio.start();
+    this.endRace();
+    const player = findRider(this.riderId);
+    const rivals = RIDERS.filter((r) => r.id !== player.id).slice(0, RIVAL_COUNT);
+    this.mode = 'race';
+    this.race = new Race(this.track, this.physics, { ...options, player, rivals, seed: (Math.random() * 1e9) | 0 });
+    this.ensureRivals(rivals);
+    this.newSession();
+    this.setPhase('running');
+  }
+
+  /** Tinggalkan mode balapan: lawan disembunyikan, motor pemain kembali ke kendali penuh pemain. */
+  endRace() {
+    this.mode = 'timeattack';
+    this.race = null;
+    // Autopilot lap pendinginan memakai bantuan & transmisi sendiri: kembalikan milik pemain.
+    this.physics.assist = true;
+    this.physics.auto = this.autoShift ?? true;
+    this.physics.draft = 0;
+    this.audio.updateRival(null);
+    for (const rival of this.rivals) {
+      rival.model.root.visible = false;
+      rival.model.setFirstPerson(false);
+    }
+  }
+
+  ensureRivals(riders) {
+    while (this.rivals.length < riders.length) {
+      const model = new BikeModel();
+      this.scene.add(model.root);
+      this.rivals.push({ model, prev: {}, view: {}, fresh: true, dt: 0 });
+    }
+    this.rivals.forEach((rival, i) => {
+      rival.model.root.visible = i < riders.length;
+      if (riders[i]) rival.model.setRider(riders[i]);
+    });
   }
 
   pause() {
@@ -199,22 +259,30 @@ export class Game {
   toMenu() {
     this.input.clear();
     this.audio.suspend();
+    this.endRace();
     this.newSession();
     this.setPhase('menu');
   }
 
   get hasReplay() {
-    return this.replay.hasReplay;
+    return this.race ? this.replay.hasRaceReplay : this.replay.hasReplay;
   }
 
-  /** Mulai sesi Time Attack dari awal: posisi, lap, best lap, rekaman replay, dan total waktu. */
+  /** Mulai sesi dari awal: posisi (grid balapan atau titik Time Attack), lap, best lap, replay, waktu. */
   newSession() {
     this.photo = null;
     this.savedLive = null;
     this.fx.clear();
-    this.placeOnGrid();
+    if (this.race) {
+      this.kerbHaptics.stop();
+      this.race.reset();
+      this.physics.auto = this.autoShift ?? true;
+      this.snapshot();
+    } else this.placeOnGrid();
+    this.timer.persist = !this.race;
     this.timer.reset(this.physics.loc.s);
     this.replay.reset();
+    if (this.race) this.replay.startRaceRecording(this.race);
     this.input.clear();
     this.rig.snap = true;
     this.rig.setLook(null);
@@ -231,7 +299,11 @@ export class Game {
 
   // ---------------------------------------------------------------- Replay TV Mode
   enterReplay(lapId) {
-    if (!this.replay.hasReplay || this.phase === 'replay' || this.phase === 'menu') return false;
+    if (this.phase === 'replay' || this.phase === 'menu') return false;
+    if (this.race) {
+      // Replay balapan baru dibuka setelah pemain finish dan seluruh klip selesai direkam.
+      if (!this.race.player.finished || !this.replay.hasRaceReplay) return false;
+    } else if (!this.replay.hasReplay) return false;
     this.returnPhase = this.phase;
     const p = this.physics;
     const snap = { loc: { ...p.loc }, prev: { ...this.prev }, acc: this.acc, camMode: this.rig.mode, pose: { ...this.bike.pose } };
@@ -242,8 +314,12 @@ export class Game {
     this.rig.setLook(null);
     this.audio.start();
     this.audio.resume();
-    this.replay.startPlayback();
-    if (lapId) this.replay.selectLap(lapId);
+    if (this.race) this.replay.startRacePlayback();
+    else {
+      this.replay.startPlayback();
+      if (lapId) this.replay.selectLap(lapId);
+    }
+    this.replayFocusDirty = true;
     this.fx.clear();
     this.post.valid = false;
     this.setPhase('replay');
@@ -293,6 +369,7 @@ export class Game {
       this.bike.setFirstPerson(first);
       this.wasFirst = first;
     }
+    for (const rival of this.rivals) rival.model.setFirstPerson(false);
     this.rig.update(STEP, v, this.bike);
     this.updateSun(v, 16);
 
@@ -307,6 +384,8 @@ export class Game {
 
   setReplayPlaying(playing) {
     if (this.phase !== 'replay' || this.photo) return;
+    const rp = this.replay;
+    if (playing && rp.isRaceReplay && rp.activeLap && rp.time >= rp.activeLap.duration - 0.02) rp.seek(0);
     this.replay.playing = playing;
     if (playing) this.audio.resume();
     else this.audio.suspend();
@@ -338,7 +417,19 @@ export class Game {
 
   seekReplay(time) {
     this.replay.seek(time);
+    this.replayFocusDirty = true;
     this.post.valid = false;
+  }
+
+  /** Quick Race: pilih motor yang diikuti kamera replay. */
+  setReplayFocus(index) {
+    if (!this.replay.isRaceReplay) return;
+    this.replay.setRaceFocus(index);
+    this.rig.snap = true;
+    this.replayFocusDirty = true;
+    this.fx.clear();
+    this.post.valid = false;
+    this.cb.onReplayChange?.();
   }
 
   toggleReplayHud() {
@@ -355,9 +446,16 @@ export class Game {
     this.audio.suspend();
     this.input.clear();
     // Jika baru menggeser timeline, pasang sampel pilihan sebelum membekukan pose.
-    if (rp.justCut) this.updateReplayBike(1);
+    if (rp.justCut) {
+      if (rp.isRaceReplay) this.updateRaceReplay(1, true);
+      else this.updateReplayBike(1);
+    }
     this.updateSun(rp.sample, 2);
-    if (this.wasFirst) {
+    if (rp.isRaceReplay) {
+      this.bike.setFirstPerson(false);
+      for (const rival of this.rivals) rival.model.setFirstPerson(false);
+      this.wasFirst = false;
+    } else if (this.wasFirst) {
       this.bike.setFirstPerson(false);
       this.wasFirst = false;
     }
@@ -397,6 +495,8 @@ export class Game {
 
   /** R: kembalikan motor ke tengah lintasan di titik terdekat. Waktu lap terus berjalan. */
   resetBike() {
+    const { race } = this;
+    if (race && (!race.racing || race.player.finished)) return; // lampu start / sudah finish
     this.kerbHaptics.stop();
     const { s } = this.physics.loc;
     this.physics.placeAt(s, 0);
@@ -407,7 +507,9 @@ export class Game {
   }
 
   setAuto(auto) {
-    this.physics.auto = auto;
+    this.autoShift = auto;
+    // Autopilot lap pendinginan tetap otomatis; pilihan pemain dipasang lagi di sesi berikutnya.
+    if (!this.race?.player.driver) this.physics.auto = auto;
   }
 
   setMuted(m) {
@@ -419,8 +521,9 @@ export class Game {
     if (this.phase === 'replay') {
       if (a === 'photo') return this.photo ? this.exitPhotoMode() : this.enterPhotoMode();
       if (this.photo) return;
-      if (a === 'pause') return this.exitReplay(false);
-      if (a === 'replayExit') return this.exitReplay(this.returnPhase === 'running');
+      const backToRace = Boolean(this.race?.player.finished) || this.returnPhase === 'running';
+      if (a === 'pause') return this.exitReplay(backToRace);
+      if (a === 'replayExit') return this.exitReplay(backToRace);
       if (a === 'replayTogglePlay') return this.setReplayPlaying(!this.replay.playing);
       if (a === 'camera') return this.cycleReplayCamera();
       if (a === 'replayBack') return this.seekReplay(this.replay.time - 3);
@@ -438,7 +541,7 @@ export class Game {
     else if (a === 'down') this.physics.shift(-1, true);
     else if (a === 'camera') this.rig.toggle();
     else if (a === 'replay') {
-      if (!this.enterReplay()) this.cb.onReplayLocked?.();
+      if (!this.enterReplay()) this.cb.onReplayLocked?.(this.mode);
     } else if (a === 'reset') this.resetBike();
     else if (a === 'mute') this.setMuted(!this.audio.muted);
   }
@@ -446,17 +549,36 @@ export class Game {
   // ---------------------------------------------------------------- Loop
   snapshot() {
     for (const k of FIELDS) this.prev[k] = this.physics[k];
+    if (this.race) {
+      this.rivals.forEach((rival, i) => {
+        const q = this.race.riders[i + 1]?.physics;
+        if (q) for (const k of FIELDS) rival.prev[k] = q[k];
+        rival.fresh = true; // pose langsung diperbarui pada frame berikutnya
+      });
+    }
     this.acc = 0;
   }
 
   simulate(dt) {
     this.acc += dt;
     const p = this.physics;
+    const { race } = this;
     while (this.acc >= STEP) {
       for (const k of FIELDS) this.prev[k] = p[k];
-      p.step(STEP, this.input.read());
+      if (race) {
+        for (let i = 0; i < this.rivals.length; i++) {
+          const q = race.riders[i + 1]?.physics;
+          if (q) for (const k of FIELDS) this.rivals[i].prev[k] = q[k];
+        }
+        // Race melangkahkan semua motor: pemain (input diabaikan selama lampu start dan
+        // setelah finish) serta AI, lalu kontak antar-motor dan slipstream.
+        race.step(STEP, this.input.read());
+        if (race.state === 'racing') this.replay.recordRaceStep(race);
+      } else p.step(STEP, this.input.read());
       const ev = this.timer.update(STEP, p.loc.s);
-      if (ev) {
+      if (race) {
+        if (ev) this.cb.onLap(ev);
+      } else if (ev) {
         if (ev.type === 'start') {
           this.replay.startLap(1);
           this.replay.recordStep(p, this.timer.lapTime, true);
@@ -470,6 +592,29 @@ export class Game {
       }
       this.acc -= STEP;
     }
+    if (race) {
+      for (const e of race.events) {
+        this.replay.markRaceEvent(e, race.clock, race);
+        if (e.type === 'go') this.cb.onRace?.({ type: 'go' });
+        else if (e.type === 'finish' && e.rider.isPlayer) {
+          this.input.clear();
+          this.rig.setLook(null);
+          this.cb.onRace?.({ type: 'finish', position: e.position });
+        }
+      }
+      race.events.length = 0;
+      if (race.done && !this.replay.hasRaceReplay) {
+        this.replay.finishRaceRecording(race);
+        this.cb.onReplayChange?.();
+      }
+      this.rivals.forEach((rival, i) => {
+        const r = race.riders[i + 1];
+        if (r?.shift) {
+          rival.model.gearShift(r.shift);
+          r.shift = 0;
+        }
+      });
+    }
     let shift = null;
     for (const e of p.events) {
       this.audio.event(e);
@@ -477,6 +622,43 @@ export class Game {
     }
     if (shift) this.bike.gearShift(shift.type === 'up' ? 1 : -1);
     p.events.length = 0;
+  }
+
+  replayModelFor(index) {
+    return index <= 0 ? this.bike : this.rivals[index - 1]?.model ?? this.bike;
+  }
+
+  /** Pasang keenam motor pada sampel replay balapan. Kamera mengikuti motor fokus. */
+  updateRaceReplay(dt, force = false) {
+    const rp = this.replay;
+    const cam = this.camera.position;
+    const fwd = this.camera.getWorldDirection(R1);
+    this.frameNo = (this.frameNo ?? 0) + 1;
+    for (let i = 0; i < rp.samples.length; i++) {
+      const model = this.replayModelFor(i);
+      const smp = rp.samples[i];
+      const { root } = model;
+      const dx = smp.x - cam.x;
+      const dz = smp.z - cam.z;
+      const dist = Math.hypot(dx, dz);
+      const ahead = dx * fwd.x + dz * fwd.z;
+      const focus = i === rp.focusIndex;
+      root.visible = force || focus || dist < 30 || (dist < 450 && ahead > -4);
+      if (!root.visible) continue;
+      root.position.set(smp.x, 0, smp.z);
+      root.rotation.y = smp.course - smp.slip;
+      if (model.root.userData.replayGear !== smp.gear) {
+        if (model.root.userData.replayGear !== undefined && !force) model.gearShift(smp.gear > model.root.userData.replayGear ? 1 : -1);
+        model.root.userData.replayGear = smp.gear;
+      }
+      model.groundY = THREE.MathUtils.damp(model.groundY, surfaceHeight(smp.surface), 25, dt);
+      const rival = i > 0 ? this.rivals[i - 1] : null;
+      const fresh = force || Boolean(rival?.fresh);
+      const every = focus ? 1 : smp.v < 1 || ahead < -0.5 ? 4 : dist < 16 ? 1 : dist < 60 ? 2 : dist < 160 ? 3 : 5;
+      if (!fresh && (this.frameNo + i) % every !== 0) continue;
+      if (rival) rival.fresh = false;
+      model.update(dt, smp);
+    }
   }
 
   updateReplayBike(dt) {
@@ -504,38 +686,58 @@ export class Game {
     }
 
     if (this.phase === 'replay') {
-      if (this.replay.playing) this.adaptQuality(raw);
-      const shiftEv = this.replay.stepPlayback(dt);
+      const rp = this.replay;
+      const wasPlaying = rp.playing;
+      if (rp.playing) this.adaptQuality(raw);
+      const shiftEv = rp.stepPlayback(dt);
+      if (wasPlaying && !rp.playing) {
+        this.audio.suspend();
+        this.cb.onReplayChange?.();
+      }
+      const s = rp.sample;
+      const playbackDt = rp.playing ? dt * rp.speed : 0;
+      const raceReplay = rp.isRaceReplay;
+      const focusIndex = raceReplay ? rp.focusIndex : 0;
+      const focusModel = raceReplay ? this.replayModelFor(focusIndex) : this.bike;
       if (shiftEv) {
         this.audio.event(shiftEv);
-        if (shiftEv.type === 'up' || shiftEv.type === 'down') this.bike.gearShift(shiftEv.type === 'up' ? 1 : -1);
+        if (shiftEv.type === 'up' || shiftEv.type === 'down') focusModel.gearShift(shiftEv.type === 'up' ? 1 : -1);
       }
-      const s = this.replay.sample;
-      const playbackDt = this.replay.playing ? dt * this.replay.speed : 0;
-      if (playbackDt || this.replay.justCut) this.updateReplayBike(playbackDt || 1);
+      const force = Boolean(this.replayFocusDirty || rp.justCut);
+      if (raceReplay) {
+        if (playbackDt || force) this.updateRaceReplay(playbackDt || 1, force);
+      } else if (playbackDt || rp.justCut) this.updateReplayBike(playbackDt || 1);
+      this.replayFocusDirty = false;
       this.fx.update(playbackDt, s, Math.floor(s.s / this.track.ds) % this.track.N);
-      const first = this.replay.mode === 'first';
-      if (first !== this.wasFirst) {
+      const first = rp.mode === 'first';
+      if (raceReplay) {
+        for (let i = 0; i < rp.samples.length; i++) {
+          const model = this.replayModelFor(i);
+          const want = first && i === focusIndex;
+          if (model.firstPerson !== want) model.setFirstPerson(want);
+        }
+        this.wasFirst = first && focusIndex === 0;
+      } else if (first !== this.wasFirst) {
         this.bike.setFirstPerson(first);
         this.wasFirst = first;
       }
-      const { cut } = this.replay.updateCamera(playbackDt, this.camera, this.rig, this.bike, this.mobileLandscape);
-      if (first) this.bike.updateDash(s.rpm, s.gear, s.v * 3.6);
-      const ext = this.replay.mode === 'tv' || this.replay.mode === 'heli' || this.replay.mode === 'dolly';
+      const { cut } = rp.updateCamera(playbackDt, this.camera, this.rig, focusModel, this.mobileLandscape);
+      if (first) focusModel.updateDash(s.rpm, s.gear, s.v * 3.6);
+      const ext = rp.mode === 'tv' || rp.mode === 'heli' || rp.mode === 'dolly';
       this.updateSun(s, ext ? 4 : 14);
-      if (this.replay.playing) {
-        const kerb = this.kerbContact.read(this.bike, s);
+      if (rp.playing) {
+        const kerb = this.kerbContact.read(focusModel, s);
         this.audio.update(s, {
-          doppler: this.replay.audioMod.doppler,
-          gain: this.replay.audioMod.gain,
+          doppler: rp.audioMod.doppler,
+          gain: rp.audioMod.gain,
           external: ext,
           kerb: kerb.active,
         });
       }
       if (cut || this.wasPhase !== 'replay') this.post.valid = false;
       this.wasPhase = 'replay';
-      const blur = playbackDt && !cut && !this.mobileLandscape && this.replay.mode !== 'dolly'
-        ? clamp((s.v * this.replay.speed - 12) / 45, 0, 1) : 0;
+      const blur = playbackDt && !cut && !this.mobileLandscape && rp.mode !== 'dolly'
+        ? clamp((s.v * rp.speed - 12) / 45, 0, 1) : 0;
       this.post.render(this.scene, this.camera, dt, blur);
       this.cb.onHud(this);
       return;
@@ -583,17 +785,101 @@ export class Game {
       }
       if (first) this.bike.updateDash(p.rpm, p.gear, v.speed * 3.6);
       this.updateSun(v, running ? 16 : 0);
+      if (this.race) this.updateRivals(dt, a);
+      this.updateStartLamp();
     }
     if (running) {
       const kerb = this.kerbContact.read(this.bike, p);
       this.kerbHaptics.update(kerb.active, p.v, dt);
       this.audio.update(p, { kerb: kerb.active });
+      if (this.race) this.updateRivalAudio();
     }
     const blur = running ? clamp((v.v - 12) / 45, 0, 1) : 0;
     if (this.wasPhase !== this.phase) this.post.valid = false;
     this.wasPhase = this.phase;
     this.post.render(this.scene, this.camera, dt, blur);
     this.cb.onHud(this);
+  }
+
+  /** Suara mesin lawan terdekat: makin dekat makin keras, nadanya bergeser saat saling mendahului. */
+  updateRivalAudio() {
+    const p = this.physics;
+    let near = null;
+    let dist = 60;
+    for (let i = 1; i < this.race.riders.length; i++) {
+      const q = this.race.riders[i].physics;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < dist) {
+        dist = d;
+        near = q;
+      }
+    }
+    if (!near) return this.audio.updateRival(null);
+    // Laju menjauh = selisih kecepatan diproyeksikan ke garis penghubung kedua motor.
+    const inv = 1 / Math.max(dist, 0.5);
+    const away =
+      (Math.sin(near.course) * near.v - Math.sin(p.course) * p.v) * (near.x - p.x) * inv +
+      (Math.cos(near.course) * near.v - Math.cos(p.course) * p.v) * (near.z - p.z) * inv;
+    this.audio.updateRival(near, dist, -away);
+  }
+
+  /** Lampu gantry start ikut prosedur start: merah makin terang saat hitung mundur, lalu hijau. */
+  updateStartLamp() {
+    const lamp = this.env.startLamp;
+    const lights = this.race?.state === 'countdown' ? this.race.lights : -1;
+    if (!lamp || lights === this.lampState) return;
+    this.lampState = lights;
+    lamp.emissive.setHex(lights < 0 ? 0x20e070 : 0xff1a0a);
+    lamp.emissiveIntensity = lights < 0 ? 1.6 : lights ? 0.5 + 0.4 * lights : 0.02;
+  }
+
+  /** Pasang model motor AI pada keadaan fisikanya (diinterpolasi seperti motor pemain). */
+  updateRivals(dt, a) {
+    const cam = this.camera.position;
+    const fwd = this.camera.getWorldDirection(R1);
+    this.frameNo = (this.frameNo ?? 0) + 1;
+    for (let i = 0; i < this.rivals.length; i++) {
+      const rival = this.rivals[i];
+      const q = this.race.riders[i + 1]?.physics;
+      const { root } = rival.model;
+      if (!q) {
+        root.visible = false;
+        continue;
+      }
+      const v = rival.view;
+      for (const k of FIELDS) v[k] = lerp(rival.prev[k], q[k], a);
+      const dx = v.x - cam.x;
+      const dz = v.z - cam.z;
+      const dist = Math.hypot(dx, dz);
+      // Mesh motor tidak di-frustum-cull (skinned), jadi yang jauh di belakang kamera atau
+      // terlalu jauh disembunyikan di sini supaya tidak ikut digambar & masuk peta bayangan.
+      const ahead = dx * fwd.x + dz * fwd.z; // < 0 = di belakang bidang kamera
+      root.visible = dist < 30 || (dist < 450 && ahead > -4);
+      if (!root.visible) continue;
+      root.position.set(v.x, 0, v.z);
+      root.rotation.y = v.course - v.slip;
+      // Pose pembalap (IK + kontak tangki/jok) adalah bagian termahal: ±1 ms per motor.
+      // Posisi & arah di atas selalu diperbarui tiap frame; pose hanya penuh untuk motor yang
+      // sedang bertarung di dekat pemain. Motor lain bergiliran (indeks menggeser jadwalnya),
+      // sehingga biaya per frame tidak menumpuk saat rombongan rapat, mis. di grid start.
+      rival.dt += dt;
+      // Motor di belakang kamera tetap ada (bayangan, dan siap muncul saat menyusul atau saat
+      // pemain menoleh), tetapi posenya tidak perlu halus.
+      const every = v.v < 1 || ahead < -0.5 ? 4 : dist < 16 ? 1 : dist < 60 ? 2 : dist < 160 ? 3 : 5;
+      if (!rival.fresh && (this.frameNo + i) % every !== 0) continue;
+      rival.fresh = false;
+      v.speed = v.v;
+      v.steer = q.steer;
+      v.throttle = q.throttle;
+      v.brake = q.brakeF;
+      v.disc = q.discHeat;
+      v.legSide = q.legSide;
+      v.surface = q.surface;
+      v.slide = q.rearSlide;
+      rival.model.groundY = surfaceHeight(q.surface);
+      rival.model.update(rival.dt, v);
+      rival.dt = 0;
+    }
   }
 
   updateSun(v, ahead) {
@@ -651,6 +937,7 @@ export class Game {
     document.removeEventListener('fullscreenchange', this.onFs);
     this.input.dispose();
     this.audio.dispose();
+    for (const rival of this.rivals) rival.model.paint.dispose();
     this.post.dispose();
     this.fx.dispose();
     this.env.dispose();

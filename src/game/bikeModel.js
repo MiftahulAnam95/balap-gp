@@ -342,6 +342,8 @@ function discGeometry(rOut, rIn, x) {
   return ring.rotateZ(Math.PI / 2).translate(x, 0, 0);
 }
 
+let ducatiTopSurface = null;
+
 export class BikeModel {
   constructor() {
     this.paint = new RiderPaint();
@@ -477,7 +479,8 @@ export class BikeModel {
       this.ducatiSockets = asset.sockets;
       this.ducati.pose(0, 0, 0);
       try {
-        this.topSurface = buildTopSurface(asset.root, this.body);
+        // Peta kontak identik untuk semua motor: dihitung sekali, dipakai bersama.
+        this.topSurface = ducatiTopSurface ??= buildTopSurface(asset.root, this.body);
         this.surfaceProbe.maxHeight = this.topSurface.maxHeight;
       } catch (error) {
         // Tanpa peta permukaan, pose tetap jalan hanya tanpa solver kontak tangki.

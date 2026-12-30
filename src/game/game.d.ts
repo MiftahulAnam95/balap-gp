@@ -1,8 +1,11 @@
 import type { ReplayModeId, ReplaySystem } from './replay.js';
 import type { PhotoMode } from './photoMode.js';
+import type { Race, RaceOptions } from './race.js';
 
 export type Phase = 'menu' | 'running' | 'paused' | 'replay';
 export type LapEvent = { type: 'start' | 'lap'; time?: number; best?: boolean; record?: boolean };
+export type GameMode = 'timeattack' | 'race';
+export type RaceEvent = { type: 'go' } | { type: 'finish'; position: number };
 
 export class Game {
   constructor(
@@ -13,12 +16,16 @@ export class Game {
       onMute: (m: boolean) => void;
       onHud: (g: Game) => void;
       onReplayChange?: () => void;
-      onReplayLocked?: () => void;
+      onReplayLocked?: (mode: GameMode) => void;
+      onRace?: (e: RaceEvent) => void;
     },
     initial?: { trackId?: string; riderId?: string },
   );
   phase: Phase;
   returnPhase: Phase;
+  mode: GameMode;
+  /** Quick Race yang sedang berjalan; null di Time Attack dan menu. */
+  race: Race | null;
   input: {
     setTouch(action: 'left' | 'right' | 'throttle' | 'brake' | 'rearBrake', pressed: boolean): void;
     tap(action: string): void;
@@ -50,6 +57,8 @@ export class Game {
     lean: number;
     x: number;
     z: number;
+    /** 0..1 slipstream dari motor di depan (hanya di Quick Race). */
+    draft: number;
     loc: { s: number };
   };
   track: {
@@ -95,6 +104,7 @@ export class Game {
     };
   };
   start(): void;
+  startRace(options?: Partial<RaceOptions>): void;
   pause(): void;
   resume(): void;
   restart(): void;
@@ -108,6 +118,7 @@ export class Game {
   setReplayPlaying(playing: boolean): void;
   setReplaySpeed(speed: number): void;
   setReplayCamera(mode: ReplayModeId): void;
+  setReplayFocus(index: number): void;
   cycleReplayCamera(): void;
   selectReplayLap(id: string): void;
   seekReplay(time: number): void;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Pilihan rider. Semua memakai motor dan fisika yang sama; yang berbeda hanya livery.
+ * Di Quick Race, rider yang tidak dipilih pemain menjadi lawan AI (grid 6 motor).
  * `main` menggantikan merah dan `accent` menggantikan emas pada tekstur asli.
  * paint: false = tekstur asli tanpa perubahan.
  */
@@ -10,6 +11,8 @@ export const RIDERS = [
   { id: 'raka', name: 'Raka Pradana', number: 27, main: '#1746b8', accent: '#d5dae2', paint: true },
   { id: 'dimas', name: 'Dimas Wiratama', number: 11, main: '#08704a', accent: '#e4e0cf', paint: true },
   { id: 'bayu', name: 'Bayu Santoso', number: 58, main: '#24272e', accent: '#e8b90c', paint: true },
+  { id: 'arga', name: 'Arga Mahendra', number: 46, main: '#e3b505', accent: '#15171c', paint: true },
+  { id: 'kenzo', name: 'Kenzo Halim', number: 5, main: '#6a35c2', accent: '#e6e3ee', paint: true },
 ];
 
 export const findRider = (id) => RIDERS.find((r) => r.id === id) ?? RIDERS[0];

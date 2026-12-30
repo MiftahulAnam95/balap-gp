@@ -21,6 +21,8 @@ export class LapTimer {
     this.length = length;
     this.trackId = trackId;
     this.record = loadRecord(trackId);
+    // Quick Race mematikan ini: lap balapan (ada slipstream) tidak menjadi rekor Time Attack.
+    this.persist = true;
     this.reset(0);
   }
 
@@ -105,7 +107,7 @@ export class LapTimer {
       this.best = time;
       this.bestSplits = this.splits;
     }
-    const record = this.record === null || time < this.record;
+    const record = this.persist && (this.record === null || time < this.record);
     if (record) {
       this.record = time;
       try {

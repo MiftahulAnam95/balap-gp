@@ -4,9 +4,11 @@ import { formatTime, loadRecord } from "../game/lapTimer.js";
 import { findRider } from "../game/riders.js";
 import { trackPreview } from "../game/trackPreview.js";
 import { Controls } from "../ui";
+import type { RaceOptions } from "../game/race.js";
+import { RaceOptionsForm, difficultyLevel } from "./QuickRaceSetup";
 import { TimeAttackSetup, type SetupProps } from "./TimeAttackSetup";
 
-type Screen = "home" | "timeattack" | "settings";
+type Screen = "home" | "timeattack" | "quickrace" | "settings";
 
 type MainMenuProps = SetupProps & {
   active: boolean;
@@ -14,6 +16,9 @@ type MainMenuProps = SetupProps & {
   muted: boolean;
   onToggleMute: () => void;
   settings: ReactNode;
+  race: RaceOptions;
+  onRaceOptions: (race: RaceOptions) => void;
+  onStartRace: () => void;
 };
 
 function ScreenHeader({ title, onBack }: { title: string; onBack: () => void }) {
@@ -71,7 +76,7 @@ function StatusPill({
   );
 }
 
-export function MainMenu({ active, auto, muted, onToggleMute, settings, ...setup }: MainMenuProps) {
+export function MainMenu({ active, auto, muted, onToggleMute, settings, race, onRaceOptions, onStartRace, ...setup }: MainMenuProps) {
   const [screen, setScreen] = useState<Screen>("home");
   const panel = useRef<HTMLElement>(null);
   const lastScreen = useRef<Screen>("home");
@@ -103,11 +108,12 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, ...setup
       } else if (e.code === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) {
         if (screen === "home") open("timeattack");
         else if (screen === "timeattack") onStart();
+        else if (screen === "quickrace") onStartRace();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, screen, onStart]);
+  }, [active, screen, onStart, onStartRace]);
 
   const moveFocus = (e: ReactKeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
@@ -152,26 +158,38 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, ...setup
             className="mx-auto my-auto flex min-h-0 w-full max-w-[70rem] flex-1 items-center justify-center py-4 short:py-2"
           >
             <div className="grid h-[clamp(20rem,56vh,29rem)] w-full grid-cols-[0.95fr_1.22fr_1.25fr] gap-3.5 sm:gap-4 short:h-full short:gap-2.5">
-              {/* Kolom 1: Quick Race (Coming soon) */}
+              {/* Kolom 1: Quick Race melawan 5 AI */}
               <button
                 type="button"
-                disabled
-                aria-label="Quick Race — Coming soon"
-                className="flex h-full min-h-0 cursor-not-allowed flex-col justify-between rounded-2xl bg-[#d8d9de] p-5 text-left text-ink/80 sm:rounded-3xl sm:p-6 short:p-3.5"
+                data-screen="quickrace"
+                onClick={() => open("quickrace")}
+                className="group flex h-full min-h-0 flex-col justify-between rounded-2xl bg-paper p-5 text-left text-ink outline-none transition hover:bg-white active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper sm:rounded-3xl sm:p-6 short:p-3.5"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="inline-flex items-center rounded-full bg-ink/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-ink/65 short:px-2 short:py-0.5 short:text-[10px]">
-                    Coming soon
+                  <span className="tnum inline-flex items-center rounded-full bg-ink px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-paper short:px-2 short:py-0.5 short:text-[10px]">
+                    5 AI · {race.difficulty}%
                   </span>
-                  <Flag className="size-5 shrink-0 text-ink/35 short:size-4" strokeWidth={2} aria-hidden="true" />
+                  <Flag className="size-5 shrink-0 text-ink/60 short:size-4" strokeWidth={2.2} aria-hidden="true" />
                 </div>
-                <div>
-                  <span className="wide block text-2xl font-extrabold leading-tight tracking-tight text-ink/75 sm:text-[1.7rem] short:text-base">
-                    Quick Race
-                  </span>
-                  <span className="mt-1.5 block text-sm font-medium text-ink/55 short:hidden">
-                    Balapan grid cepat melawan AI di sirkuit pilihan.
-                  </span>
+                <div className="min-w-0">
+                  <p className="tnum truncate text-xs font-bold text-ink/65 sm:text-sm short:text-[11px]">
+                    {difficultyLevel(race.difficulty).name} · {race.laps} lap · start P{race.gridPos}
+                  </p>
+                  <div className="mt-2 flex items-end justify-between gap-3 short:mt-1">
+                    <div>
+                      <span className="wide block text-2xl font-extrabold leading-none tracking-tight sm:text-[1.7rem] short:text-base">
+                        Quick Race
+                      </span>
+                      <span className="mt-1.5 block text-sm font-medium text-ink/65 short:hidden">
+                        Balapan dari grid melawan AI.
+                      </span>
+                    </div>
+                    <ArrowRight
+                      className="size-5 shrink-0 text-ink/70 transition-transform group-hover:translate-x-0.5 short:size-4"
+                      strokeWidth={2.25}
+                      aria-hidden="true"
+                    />
+                  </div>
                 </div>
               </button>
 
@@ -292,7 +310,7 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, ...setup
               <StatusPill dotClass="bg-paper/70" label="Enter Buka" />
             </div>
             <div className="hidden items-center gap-2 [@media(pointer:coarse)]:flex">
-              <StatusPill dotClass="bg-lime" label="4 Rider" />
+              <StatusPill dotClass="bg-lime" label="6 Rider" />
               <StatusPill dotClass="bg-paper/70" label="3 Sirkuit" />
             </div>
             {record !== null && (
@@ -319,6 +337,18 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, ...setup
           <>
             <ScreenHeader title="Time Attack" onBack={() => open("home")} />
             <TimeAttackSetup {...setup} />
+          </>
+        )}
+
+        {screen === "quickrace" && (
+          <>
+            <ScreenHeader title="Quick Race" onBack={() => open("home")} />
+            <TimeAttackSetup
+              {...setup}
+              onStart={onStartRace}
+              startLabel="Ke grid start"
+              extra={<RaceOptionsForm value={race} onChange={onRaceOptions} />}
+            />
           </>
         )}
 

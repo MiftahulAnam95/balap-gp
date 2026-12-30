@@ -12,6 +12,19 @@ export const HALF_WIDTH = 7;
 export const CIRCUIT_NAME = 'Sirkuit Tanjung Angin';
 export const START_AFTER_LAST = 35;
 
+export const GRID_BOXES = 21;
+
+/**
+ * Kotak grid ke-k (0 = pole) di belakang garis start/finish: baris berisi 3 motor berjenjang.
+ * `s` relatif terhadap garis (negatif = sebelum garis) dan menunjuk garis depan kotak.
+ * Dipakai untuk marka di aspal (environment.js) dan posisi start Quick Race (race.js).
+ */
+export function gridBox(k) {
+  const row = Math.floor(k / 3);
+  const col = k % 3;
+  return { s: -9 - row * 11 - col * 3, d: -4 + col * 4 };
+}
+
 /** Titik grid time attack: sedikit setelah keluar tikungan terakhir. */
 export function startDistance(track) {
   const last = track.corners[track.corners.length - 1];
@@ -674,6 +687,7 @@ export function createTrack(id = 'tanjung') {
     k,
     sides,
     line,
+    lineK: lineKs, // kelengkungan garis balap (positif = kanan); dipakai AI
     lineSpeed: speed,
     corners,
 

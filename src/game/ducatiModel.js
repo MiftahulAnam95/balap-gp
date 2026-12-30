@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { cloneSkinned } from './assetClone.js';
 import modelUrl from '../../bahan 3d/motor/ducati/ducati.gltf?url';
 import binaryUrl from '../../bahan 3d/motor/ducati/chassis104.bin?url';
 import liveryUrl from '../../bahan 3d/motor/ducati/texture/livery001_d.png?url';
@@ -142,7 +143,22 @@ function boneWithRest(scene, name, extra = {}) {
  * Muat model Ducati asli beserta texture livery, brake, cockpit, dan chain.
  * Koordinat aset: +x depan, +y atas, sumbu roda = z. Game: +z depan, +y atas.
  */
-export async function loadDucatiAsset() {
+let shared = null;
+
+/**
+ * glTF (8,5 MB) dan tekstur (livery 4096 px) dimuat & di-decode SATU kali untuk seluruh
+ * motor di lintasan. Tiap motor hanya meng-clone hierarki + skeleton; geometri dan tekstur
+ * dipakai bersama. Tanpa ini enam motor berarti enam salinan tekstur di VRAM.
+ */
+function loadShared() {
+  shared ??= loadSharedOnce().catch((error) => {
+    shared = null; // kegagalan jaringan boleh dicoba lagi oleh motor berikutnya
+    throw error;
+  });
+  return shared;
+}
+
+async function loadSharedOnce() {
   const manager = new THREE.LoadingManager();
   // glTF tidak memuat URI texture secara otomatis; BIN tetap dirujuk dari gltf.
   manager.setURLModifier((url) => {
@@ -169,6 +185,13 @@ export async function loadDucatiAsset() {
     texture.anisotropy = 8;
     texture.needsUpdate = true;
   }
+  return { template: gltf.scene, textures };
+}
+
+export async function loadDucatiAsset() {
+  const { template, textures } = await loadShared();
+  // Skeleton (roda, setir) harus milik motor ini sendiri, jadi clone lewat SkeletonUtils.
+  const gltf = { scene: cloneSkinned(template) };
 
   const root = new THREE.Group();
   root.name = 'DucatiMotor';
@@ -260,15 +283,8 @@ export async function loadDucatiAsset() {
       }
     },
     dispose() {
-      const geometries = new Set();
-      const textures = new Set();
-      root.traverse((object) => object.geometry && geometries.add(object.geometry));
-      for (const geometry of geometries) geometry.dispose();
-      for (const material of materials.values()) {
-        if (material.map) textures.add(material.map);
-        material.dispose();
-      }
-      for (const texture of textures) texture.dispose();
+      // Geometri & tekstur milik bersama (lihat loadShared); hanya material milik motor ini.
+      for (const material of materials.values()) material.dispose();
     },
   };
 }

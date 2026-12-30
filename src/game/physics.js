@@ -59,10 +59,39 @@ function torqueCurve(rpm) {
 }
 const PEAK_TORQUE = PEAK_POWER / ((RPM_LIMIT * 0.92 * Math.PI) / 30) / torqueCurve(RPM_LIMIT * 0.92);
 
+// ---- Model ringkas untuk AI (lihat ai.js) -------------------------------------------------
+// AI memakai fisika yang sama dengan pemain, jadi ia perlu tahu kemampuan motornya untuk
+// menentukan titik rem dan kecepatan tikungan. Rumus di bawah HARUS tetap sinkron dengan
+// step(); test/ai-race.test.mjs membandingkannya dengan simulasi sungguhan.
+
+/** Gaya lateral maksimum di aspal kering (m/s^2). */
+export const LAT_MAX = Math.tan(MAX_LEAN) * G * 1.02;
+/** Pengurangan hambatan angin maksimum saat menempel di belakang motor lain (slipstream). */
+export const DRAFT_GAIN = 0.2;
+
+/** Sudut rebah maksimum di aspal untuk tekanan rem & bukaan gas tertentu. */
+export function leanLimit(brake = 0, throttle = 0) {
+  return MAX_LEAN * (1 - 0.13 * brake - 0.03 * throttle);
+}
+
+/** Perlambatan (m/s^2) dari rem depan + hambatan angin di aspal; gripUse = porsi grip lateral 0..1. */
+export function brakeDecel(v, brake, gripUse = 0) {
+  const gripLeft = Math.sqrt(1 - 0.86 * gripUse * gripUse);
+  return brake * 10.2 * (0.45 + 0.55 * gripLeft) + (DRAG * (1 + 0.55 * brake) * v * v) / MASS;
+}
+
+/** Kebalikan kurva respons setir di step(): nilai setir agar target rebah = frac * rebah maksimum. */
+export function steerForLean(frac) {
+  const q = Math.min(1, Math.abs(frac));
+  return Math.sign(frac) * ((-0.72 + Math.sqrt(0.5184 + 1.12 * q)) / 0.56);
+}
+
 export class BikePhysics {
   constructor(track) {
     this.track = track;
     this.auto = true;
+    // Bantuan kemudi untuk input on/off (keyboard & sentuh). AI menyetir analog dan mematikannya.
+    this.assist = true;
     this.loc = { i: 0, s: 0, d: 0, tx: 1, tz: 0, k: 0 };
     this._pose = {};
     this.time = 0;
@@ -122,6 +151,8 @@ export class BikePhysics {
     this.offLean = 0;
     this.offLeanCap = OFF_TRACK_LEAN_CAP[SURFACE.GRASS];
     this.wallTouch = 0;
+    this.draft = 0; // 0..1 slipstream dari motor di depan; diisi Race, selalu 0 di Time Attack
+    this.maxLean = 0; // batas rebah pada langkah terakhir (dibaca AI)
     this.legWave = 0; // 0 = kaki di pijakan, 1 = kaki menjulur (leg wave)
     this.legSide = 0; // +1 = kaki kanan keluar, -1 = kaki kiri keluar
     this.legHold = 0;
@@ -210,6 +241,7 @@ export class BikePhysics {
       const cappedLean = Math.min(maxLean, this.offLeanCap);
       maxLean = maxLean + (cappedLean - maxLean) * this.offLean;
     }
+    this.maxLean = maxLean;
     // Respons sedikit progresif: ketukan pendek = koreksi halus.
     const shaped = this.steer * (0.72 + 0.28 * Math.abs(this.steer));
     let target = shaped * maxLean;
@@ -217,7 +249,7 @@ export class BikePhysics {
     // Keyboard hanya on/off, jadi saat tombol ditahan motor direbahkan secukupnya untuk
     // mengikuti lengkung lintasan + sedikit ke arah dalam, bukan selalu rebah maksimum.
     // Bantuan ini hanya MENGURANGI rebah: masuk terlalu cepat tetap membuat motor melebar.
-    if (input.steer !== 0 && v > 3) {
+    if (this.assist && input.steer !== 0 && v > 3) {
       const dir = Math.sign(input.steer);
       const err = this.headingError();
       if (dir * this.steer > 0 && Math.abs(err) < 1) {
@@ -234,7 +266,7 @@ export class BikePhysics {
     }
 
     // Bantuan halus saat setir dilepas: motor merapikan arah agar sejajar lintasan lurus.
-    if (input.steer === 0 && v > 12 && this.surface <= SURFACE.KERB) {
+    if (this.assist && input.steer === 0 && v > 12 && this.surface <= SURFACE.KERB) {
       const err = this.headingError();
       if (Math.abs(err) < 0.4) {
         const fade = 1 - Math.abs(err) / 0.4;
@@ -304,7 +336,7 @@ export class BikePhysics {
     const closed = 1 - this.throttle;
     const engineBrake = closed * (0.5 + 2.4 * clamp(wheelRpm / RPM_LIMIT, 0, 1)) * (1.25 - 0.1 * this.gear);
     const upright = 1 + 0.55 * brakeLoad; // pembalap bangun saat mengerem = rem angin
-    const aero = (DRAG * upright * v * v) / MASS;
+    const aero = (DRAG * upright * v * v * (1 - DRAFT_GAIN * this.draft)) / MASS;
     const rolling = 0.18 + v * 0.002;
     const scrub = 0.6 * gripUse * gripUse;
     // Rem depan (tombol rem utama ikut memberi sedikit rem belakang) + rem belakang.

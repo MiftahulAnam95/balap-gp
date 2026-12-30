@@ -79,7 +79,7 @@ export function Controls() {
   );
 }
 
-export function Segmented<T extends string | boolean>({
+export function Segmented<T extends string | boolean | number>({
   label,
   options,
   value,

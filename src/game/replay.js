@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DOLLY_RATE, dollyDistance, frameSubject, orbitCamera, riderFocus } from './photoMode.js';
+import { keepRiderVisible } from './tvDirector.js';
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 
@@ -11,7 +12,8 @@ const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
  *  20:latAccel  21:wheelspin  22:s  23:accel  24:yawRate  25:legWave  26:legSide
  *  27:rearSlide (selip ban belakang saat hard braking)
  */
-const STRIDE = 28;
+export const REPLAY_STRIDE = 28;
+const STRIDE = REPLAY_STRIDE;
 const MAX_SECONDS_PER_LAP = 360; // kapasitas aman hingga 6 menit per lap pada 60 Hz
 const MAX_SAMPLES = 60 * MAX_SECONDS_PER_LAP;
 const MAX_STORED_LAPS = 6;
@@ -190,7 +192,7 @@ const TV_CHOICE = 0.9; // jendela memilih kamera paling bervariasi di antara kan
 
 /**
  * Daftar cut kamera TV untuk satu lap, disusun dari data rekaman (posisi motor di "masa
- * depan" sudah diketahui): urut sepanjang lintasan, tiap kamera paling banyak sekali,
+ * depan" sudah diketahui): urut sepanjang lintasan, tiap kamera paling banyak sekali per lap,
  * tiap shot minimal TV_MIN_SHOT, cut setelah motor melewati kamera dan kamera berikutnya
  * sudah bisa melihatnya. Deterministik: pause, seek, dan 0,5x/2x memberi potongan sama.
  */
@@ -219,16 +221,27 @@ export function buildTvEdit(lap, cams, length) {
     }
     return data[lo * STRIDE];
   };
-  const list = cams
-    .map((cam, index) => ({
-      index,
-      cam,
-      pass: timeAt(cam.s) + TV_TAIL,
-      seeFrom: timeAt(cam.s - (cam.sightBack ?? 240)),
-      seeTo: timeAt(cam.s + (cam.sightAhead ?? 160)),
-    }))
-    .filter((c) => Number.isFinite(c.pass))
-    .sort((a, b) => a.pass - b.pass);
+  // Satu lintasan kamera per lap yang ada di rekaman. Tanpa ini replay balapan hanya
+  // berpindah kamera di lap 1, lalu kamera tertinggal di balik pembatas.
+  const firstLap = Math.floor(travelled[0] / length);
+  const lastLap = Math.floor(travelled[count - 1] / length);
+  const list = [];
+  cams.forEach((cam, index) => {
+    for (let n = firstLap; n <= lastLap; n++) {
+      const at = cam.s + n * length;
+      if (at < travelled[0] - (cam.sightAhead ?? 160)) continue;
+      const pass = timeAt(at) + TV_TAIL;
+      if (!Number.isFinite(pass)) continue;
+      list.push({
+        index,
+        cam,
+        pass,
+        seeFrom: timeAt(at - (cam.sightBack ?? 240)),
+        seeTo: timeAt(at + (cam.sightAhead ?? 160)),
+      });
+    }
+  });
+  list.sort((a, b) => a.pass - b.pass);
   if (!list.length) return [{ from: 0, cam: 0 }];
 
   // Utamakan kamera sebelumnya masih melihat motor saat cut, lalu kamera tikungan,
@@ -272,8 +285,65 @@ export function buildTvEdit(lap, cams, length) {
   return shots;
 }
 
+export function writeReplaySample(b, o, physics, t) {
+  b[o] = t;
+  b[o + 1] = physics.x;
+  b[o + 2] = physics.z;
+  b[o + 3] = physics.course;
+  b[o + 4] = physics.slip;
+  b[o + 5] = physics.v;
+  b[o + 6] = physics.lean;
+  b[o + 7] = physics.steer;
+  b[o + 8] = physics.throttle;
+  b[o + 9] = physics.brakeF;
+  b[o + 10] = physics.brakeR;
+  b[o + 11] = physics.suspF;
+  b[o + 12] = physics.suspR;
+  b[o + 13] = physics.wheelie;
+  b[o + 14] = physics.wheelF;
+  b[o + 15] = physics.wheelR;
+  b[o + 16] = physics.discHeat;
+  b[o + 17] = physics.rpm;
+  b[o + 18] = physics.gear;
+  b[o + 19] = physics.surface;
+  b[o + 20] = physics.latAccel;
+  b[o + 21] = physics.wheelspin;
+  b[o + 22] = physics.loc.s;
+  b[o + 23] = physics.accel;
+  b[o + 24] = physics.yawRate;
+  b[o + 25] = physics.legWave || 0;
+  b[o + 26] = physics.legSide || 0;
+  b[o + 27] = physics.rearSlide || 0;
+}
+
+export function createReplaySample() {
+  return {
+    t: 0, x: 0, z: 0, course: 0, slip: 0, v: 0, speed: 0, lean: 0, steer: 0,
+    throttle: 0, brake: 0, brakeF: 0, brakeR: 0, suspF: 0, suspR: 0, wheelie: 0,
+    wheelF: 0, wheelR: 0, disc: 0, discHeat: 0, rpm: 4200, gear: 1, surface: 0,
+    slide: 0, latAccel: 0, wheelspin: 0, s: 0, accel: 0, yawRate: 0, legWave: 0,
+    legSide: 0, loc: { s: 0 }, prog: 0,
+  };
+}
+
+/** Posisi motor pada waktu `t` dari rekaman satu lap / satu motor. */
+function recordedPosition({ data, count }, t) {
+  let lo = 0;
+  let hi = count - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (data[mid * STRIDE] <= t) lo = mid;
+    else hi = mid;
+  }
+  const a = lo * STRIDE;
+  const b = hi * STRIDE;
+  const alpha = data[b] > data[a] ? clamp((t - data[a]) / (data[b] - data[a]), 0, 1) : 0;
+  return { x: lerp(data[a + 1], data[b + 1], alpha), z: lerp(data[a + 2], data[b + 2], alpha) };
+}
+
 export class ReplaySystem {
   constructor(track) {
+    this.sight = null; // Sightline sirkuit (dipasang Game); null = tanpa pemeriksaan pandangan
     this.setTrack(track);
   }
 
@@ -300,6 +370,9 @@ export class ReplaySystem {
     this.mode = 'tv';
     this.hideHud = false;
     this.camIndex = -1;
+    this.shotIndex = -1;
+    this.viewKind = null;
+    this.crane = 0;
     this.lead = 0.35;
     this.prevGear = 1;
     this.justCut = true;
@@ -313,45 +386,26 @@ export class ReplaySystem {
     this.heliOrbit = 0.35;
     this.heliYaw = 0;
 
-    this.sample = {
-      t: 0,
-      x: 0,
-      z: 0,
-      course: 0,
-      slip: 0,
-      v: 0,
-      speed: 0,
-      lean: 0,
-      steer: 0,
-      throttle: 0,
-      brake: 0,
-      brakeF: 0,
-      brakeR: 0,
-      suspF: 0,
-      suspR: 0,
-      wheelie: 0,
-      wheelF: 0,
-      wheelR: 0,
-      disc: 0,
-      discHeat: 0,
-      rpm: 4200,
-      gear: 1,
-      surface: 0,
-      slide: 0,
-      latAccel: 0,
-      wheelspin: 0,
-      s: 0,
-      accel: 0,
-      yawRate: 0,
-      legWave: 0,
-      legSide: 0,
-      loc: { s: 0 },
-    };
+    this.sample = createReplaySample();
+    this.samples = [this.sample];
+    this.focusIndex = 0;
     this.audioMod = { doppler: 1, gain: 1 };
   }
 
   get hasReplay() {
     return this.laps.length > 0;
+  }
+
+  get isRaceReplay() {
+    return this.activeLap?.kind === 'race';
+  }
+
+  get hasRaceReplay() {
+    return false;
+  }
+
+  get raceOrder() {
+    return [];
   }
 
   startLap(lapNum) {
@@ -366,36 +420,7 @@ export class ReplaySystem {
     // Dipanggil tiap langkah fisika (120 Hz); simpan tiap langkah kedua = 60 Hz.
     if (!force && this.recTick++ % 2 !== 0) return;
     if (this.recCount >= MAX_SAMPLES) return;
-    const o = this.recCount * STRIDE;
-    const b = this.workBuf;
-    b[o] = lapTime;
-    b[o + 1] = physics.x;
-    b[o + 2] = physics.z;
-    b[o + 3] = physics.course;
-    b[o + 4] = physics.slip;
-    b[o + 5] = physics.v;
-    b[o + 6] = physics.lean;
-    b[o + 7] = physics.steer;
-    b[o + 8] = physics.throttle;
-    b[o + 9] = physics.brakeF;
-    b[o + 10] = physics.brakeR;
-    b[o + 11] = physics.suspF;
-    b[o + 12] = physics.suspR;
-    b[o + 13] = physics.wheelie;
-    b[o + 14] = physics.wheelF;
-    b[o + 15] = physics.wheelR;
-    b[o + 16] = physics.discHeat;
-    b[o + 17] = physics.rpm;
-    b[o + 18] = physics.gear;
-    b[o + 19] = physics.surface;
-    b[o + 20] = physics.latAccel;
-    b[o + 21] = physics.wheelspin;
-    b[o + 22] = physics.loc.s;
-    b[o + 23] = physics.accel;
-    b[o + 24] = physics.yawRate;
-    b[o + 25] = physics.legWave || 0;
-    b[o + 26] = physics.legSide || 0;
-    b[o + 27] = physics.rearSlide || 0;
+    writeReplaySample(this.workBuf, this.recCount * STRIDE, physics, lapTime);
     this.recCount++;
   }
 
@@ -477,16 +502,18 @@ export class ReplaySystem {
   }
 
   get activeModeLabel() {
-    if (this.mode === 'tv' && this.camIndex >= 0 && this.tvCams[this.camIndex]) {
-      return `TV • ${this.tvCams[this.camIndex].kind}`;
-    }
+    if (this.mode === 'tv' && this.viewKind) return `TV • ${this.viewKind}`;
     return REPLAY_MODES.find((m) => m.id === this.mode)?.label ?? 'TV Broadcast';
   }
 
   /** Interpolasi halus sampel rekaman pada waktu `t` detik. */
   evaluateAt(t) {
-    const lap = this.activeLap;
-    if (!lap) return this.sample;
+    return this.evaluateEntry(this.activeLap, t, this.sample);
+  }
+
+  /** Decoder bersama: satu lap Time Attack atau satu motor dalam rekaman Quick Race. */
+  evaluateEntry(lap, t, out) {
+    if (!lap) return out;
     const { data, count, duration } = lap;
     const tc = clamp(t, 0, duration);
 
@@ -504,7 +531,6 @@ export class ReplaySystem {
     const t1 = data[b];
     const alpha = t1 > t0 ? clamp((tc - t0) / (t1 - t0), 0, 1) : 0;
 
-    const out = this.sample;
     out.t = tc;
     out.x = lerp(data[a + 1], data[b + 1], alpha);
     out.z = lerp(data[a + 2], data[b + 2], alpha);
@@ -538,6 +564,7 @@ export class ReplaySystem {
     const ds = arcDelta(data[a + 22], data[b + 22], this.track.length);
     out.s = (((data[a + 22] + ds * alpha) % this.track.length) + this.track.length) % this.track.length;
     out.loc.s = out.s;
+    if (lap.progress) out.prog = lerp(lap.progress[lo], lap.progress[hi], alpha);
     out.accel = lerp(data[a + 23], data[b + 23], alpha);
     out.yawRate = lerp(data[a + 24], data[b + 24], alpha);
     out.legWave = lerp(data[a + 25], data[b + 25], alpha);
@@ -564,6 +591,43 @@ export class ReplaySystem {
       this.prevGear = s.gear;
     }
     return shiftEvent;
+  }
+
+  /** Daftar cut TV untuk satu rekaman, sudah dipastikan rider tidak tertutup pembatas. */
+  editLap(lap) {
+    const shots = buildTvEdit(lap, this.tvCams, this.track.length);
+    if (!this.sight) return shots;
+    return keepRiderVisible({
+      shots,
+      cams: this.tvCams,
+      duration: lap.duration,
+      positionAt: (t) => recordedPosition(lap, t),
+      sight: this.sight,
+    });
+  }
+
+  /**
+   * Heli: bila atap tribun/gedung menutupi rider, kamera naik dan merapat (seperti crane),
+   * lalu turun pelan setelah pandangan lega. Posisi rider setengah detik ke depan ikut
+   * diperiksa agar kamera sudah bergerak sebelum tertutup.
+   */
+  craneUp(camera, s, dt, cut) {
+    if (!this.sight) return;
+    const p = camera.position;
+    const { x, y, z } = p;
+    const ax = s.x + Math.sin(s.course) * s.v * 0.5;
+    const az = s.z + Math.cos(s.course) * s.v * 0.5;
+    const place = (u) => p.set(s.x + (x - s.x) * (1 - 0.7 * u), y + Math.max(0, 24 - y) * u, s.z + (z - s.z) * (1 - 0.7 * u));
+    const clearAt = (u, ahead) => {
+      place(u);
+      return this.sight.sees(p.x, p.y, p.z, s.x, s.z) && (!ahead || this.sight.sees(p.x, p.y, p.z, ax, az));
+    };
+    const steps = [0, 0.3, 0.6, 0.85, 1];
+    const want = steps.find((u) => clearAt(u, true)) ?? steps.find((u) => clearAt(u, false)) ?? 1;
+    this.crane = cut ? want : damp(this.crane, want, want > this.crane ? 6 : 1.4, dt);
+    // Halusnya gerakan tidak boleh mengalahkan keterlihatan: bila masih tertutup, langsung naik.
+    if (this.crane < want && !clearAt(this.crane, false)) this.crane = want;
+    place(this.crane);
   }
 
   /**
@@ -629,6 +693,7 @@ export class ReplaySystem {
         this.heliYaw = cut ? angle : this.heliYaw + turn * (1 - Math.exp(-dt * 3.5));
         const radius = 16 + Math.cos(this.heliOrbit * 0.7);
         camera.position.set(s.x + Math.sin(this.heliYaw) * radius, 21, s.z + Math.cos(this.heliYaw) * radius);
+        this.craneUp(camera, s, dt, cut);
         riderFocus(this.heliTarget, s, 0.3);
         frameSubject(camera, this.heliTarget, 6.8);
         this.audioMod.gain = 0.78;
@@ -655,6 +720,7 @@ export class ReplaySystem {
         this.fov = damp(this.fov, 23, 3, dt);
       }
       camera.position.copy(this.heliPos);
+      this.craneUp(camera, s, dt, cut);
       camera.up.set(0, 1, 0);
       camera.lookAt(this.heliTarget);
       if (Math.abs(camera.fov - this.fov) > 0.01) {
@@ -670,29 +736,38 @@ export class ReplaySystem {
     const cams = this.tvCams;
     const lap = this.activeLap;
     if (!cams.length || !lap) return { cut: false };
-    lap.tvEdit ??= buildTvEdit(lap, cams, this.track.length);
+    lap.tvEdit ??= this.editLap(lap);
     let shot = lap.tvEdit.length - 1;
     while (shot > 0 && lap.tvEdit[shot].from > this.time) shot--;
-    let index = lap.tvEdit[shot].cam;
+    const entry = lap.tvEdit[shot];
+    let index = entry.cam;
+    let cam = entry.view ?? cams[index];
+    let extra = entry.lift ?? 0;
     // Pengaman untuk lintasan tak wajar (mis. putar balik jauh): pakai kamera terdekat.
-    const range = (i) => Math.hypot(s.x - cams[i].x, s.z - cams[i].z);
-    if (range(index) > 450) {
-      index = this.camIndex >= 0 ? this.camIndex : index;
-      for (let i = 0; i < cams.length; i++) if (range(i) < range(index) - 40) index = i;
+    const range = (c) => Math.hypot(s.x - c.x, s.z - c.z);
+    if (range(cam) > 450) {
+      for (let i = 0; i < cams.length; i++) {
+        if (range(cams[i]) < range(cam) - 40) {
+          index = i;
+          cam = cams[i];
+          extra = 0;
+        }
+      }
     }
-    const cut = this.justCut || index !== this.camIndex;
+    const cut = this.justCut || index !== this.camIndex || shot !== this.shotIndex;
     this.camIndex = index;
+    this.shotIndex = shot;
+    this.viewKind = cam.kind;
 
     const fx = Math.sin(s.course);
     const fz = Math.cos(s.course);
-    const cam = cams[this.camIndex];
     const dx = cam.x - s.x;
     const dz = cam.z - s.z;
     const horizDist = Math.hypot(dx, dz);
     // Naikkan lensa di atas pembatas untuk bidikan jauh, lalu turun saat motor melintas.
     const rise = closeUp ? smoothstep(horizDist, 16, 48) * (cam.kind === 'APEX CAM' ? 3.8 : 1.6) : 0;
     const lift = horizDist < 2.6 ? (2.6 - horizDist) * 0.9 : 0;
-    camera.position.set(cam.x, cam.y + lift + rise, cam.z);
+    camera.position.set(cam.x, cam.y + extra + lift + rise, cam.z);
 
     if (closeUp) {
       // Lensa tele di HP: kunci subjek pada sampel terinterpolasi, termasuk saat fly-by.

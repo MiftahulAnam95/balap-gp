@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { cloneSkinned } from './assetClone.js';
 import suitModelUrl from '../../bahan 3d/suit/suit001_male.gltf?url';
 import suitBinaryUrl from '../../bahan 3d/suit/suit001_male.bin?url';
 import suitTextureUrl from '../../bahan 3d/suit/texture/BASE_suit hand - Default Texture.png?url';
@@ -248,7 +249,18 @@ function soleProbes(scene, suffix) {
  * Muat suit, boots, helm, dan visor asli serta retarget skeleton ke pose game.
  * Semua target yang diterima pose() berada di ruang lokal induk AssetRider.
  */
-export async function loadRiderAssets() {
+let shared = null;
+
+/** Suit, boots, helm, dan teksturnya dimuat satu kali; tiap rider meng-clone skeleton-nya saja. */
+function loadShared() {
+  shared ??= loadSharedOnce().catch((error) => {
+    shared = null;
+    throw error;
+  });
+  return shared;
+}
+
+async function loadSharedOnce() {
   const manager = new THREE.LoadingManager();
   const urls = new Map([
     ['suit001_male.bin', suitBinaryUrl],
@@ -276,6 +288,25 @@ export async function loadRiderAssets() {
     loadTexture(textureLoader, helmetTextureUrl),
     loadTexture(textureLoader, visorTextureUrl),
   ]);
+  const scenes = { suit: suit.scene, boots: boots.scene, helmet: helmet.scene, visor: visor.scene };
+  const textures = { suitTexture, bootsTexture, helmetTexture, visorTexture };
+  // Tandai sumber daya bersama agar dispose() satu rider tidak membuang milik rider lain.
+  for (const scene of Object.values(scenes)) {
+    scene.traverse((object) => {
+      if (object.geometry) object.geometry.userData.shared = true;
+    });
+  }
+  for (const texture of Object.values(textures)) texture.userData.shared = true;
+  return { scenes, textures };
+}
+
+export async function loadRiderAssets() {
+  const source = await loadShared();
+  const { suitTexture, bootsTexture, helmetTexture, visorTexture } = source.textures;
+  const suit = { scene: cloneSkinned(source.scenes.suit) };
+  const boots = { scene: cloneSkinned(source.scenes.boots) };
+  const helmet = { scene: cloneSkinned(source.scenes.helmet) };
+  const visor = { scene: cloneSkinned(source.scenes.visor) };
 
   const painted = (scene, kind, texture) => prepareScene(scene, kind, texture).map((material) => ({ material, kind }));
   const paintable = [
@@ -886,8 +917,10 @@ export async function loadRiderAssets() {
       const geometries = new Set();
       const textures = new Set();
       root.traverse((object) => {
-        if (object.geometry) geometries.add(object.geometry);
-        for (const material of [].concat(object.material || [])) if (material.map) textures.add(material.map);
+        if (object.geometry && !object.geometry.userData.shared) geometries.add(object.geometry);
+        for (const material of [].concat(object.material || [])) {
+          if (material.map && !material.map.userData.shared) textures.add(material.map);
+        }
       });
       for (const geometry of geometries) geometry.dispose();
       for (const material of materials) material.dispose();

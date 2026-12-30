@@ -37,7 +37,7 @@ export class GameAudio {
       re[i] = a * Math.cos(i * i * 0.7);
       im[i] = a * Math.sin(i * i * 0.7);
     });
-    const wave = ctx.createPeriodicWave(re, im);
+    const wave = (this.wave = ctx.createPeriodicWave(re, im));
     this.osc = [0, 7, -9].map((det) => {
       const o = ctx.createOscillator();
       o.setPeriodicWave(wave);
@@ -196,6 +196,47 @@ export class GameAudio {
     set(this.kerbRattle.f.frequency, 480 + clamp(p.v, 0, 85) * 3, 0.025);
   }
 
+  /**
+   * Mesin lawan terdekat di Quick Race. Satu voice ringan (bukan satu per motor) yang dibuat
+   * saat pertama kali dibutuhkan, jadi Time Attack tidak menanggung biaya apa pun.
+   * @param q fisika motor lawan terdekat; null = tidak ada lawan dalam jangkauan dengar
+   * @param dist jarak ke motor pemain (m)
+   * @param closing laju mendekat (m/s, positif = mendekat) untuk efek Doppler
+   */
+  updateRival(q, dist = 0, closing = 0) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (!q) {
+      this.rival?.gain.gain.setTargetAtTime(0, t, 0.08);
+      return;
+    }
+    if (!this.rival) {
+      const ctx = this.ctx;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 0.7;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const osc = [0, 11].map((det) => {
+        const o = ctx.createOscillator();
+        o.setPeriodicWave(this.wave);
+        o.detune.value = det;
+        o.connect(lp);
+        o.start();
+        return o;
+      });
+      lp.connect(gain).connect(this.master);
+      this.rival = { osc, lp, gain };
+    }
+    const { osc, lp, gain } = this.rival;
+    const r = clamp(q.rpm / RPM_LIMIT, 0, 1.05);
+    const near = 1 / (1 + (dist / 7) ** 2); // 7 m = setengah keras, 30 m nyaris tak terdengar
+    const doppler = 343 / (343 - clamp(closing, -70, 70));
+    for (const o of osc) o.frequency.setTargetAtTime((q.rpm / 120) * doppler, t, 0.02);
+    lp.frequency.setTargetAtTime(450 + r * 1700 + q.throttle * 1900 * near, t, 0.05);
+    gain.gain.setTargetAtTime((0.05 + 0.07 * r) * (0.5 + 0.5 * q.throttle) * near, t, 0.06);
+  }
+
   setMuted(m) {
     this.muted = m;
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.03);
@@ -212,5 +253,6 @@ export class GameAudio {
   dispose() {
     this.ctx?.close();
     this.ctx = null;
+    this.rival = null;
   }
 }

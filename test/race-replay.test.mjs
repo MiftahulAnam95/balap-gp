@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTrack } from '../src/game/track.js';
+import { BikePhysics } from '../src/game/physics.js';
+import { Race } from '../src/game/race.js';
+import { ReplaySystem } from '../src/game/replay.js';
+import { RaceReplaySystem } from '../src/game/raceReplay.js';
+
+const STEP = 1 / 120;
+const RIDERS = ['P', 'A', 'B', 'C', 'D', 'E'].map((id, i) => ({ id, name: `Rider ${id}`, number: i + 1, main: '#000000', accent: '#ffffff' }));
+
+function recordRace(trackId, options = {}) {
+  const track = createTrack(trackId);
+  const race = new Race(track, new BikePhysics(track), {
+    player: RIDERS[0], rivals: RIDERS.slice(1), laps: 1, difficulty: 80, gridPos: 6, seed: 5, autoPlayer: 90, ...options,
+  });
+  const replay = new RaceReplaySystem(track);
+  replay.startRaceRecording(race);
+  let t = 0;
+  while (!race.done && t < 600) {
+    race.step(STEP);
+    t += STEP;
+    if (race.state === 'racing') replay.recordRaceStep(race);
+    for (const e of race.events) replay.markRaceEvent(e, race.clock, race);
+    race.events.length = 0;
+    race.player.physics.events.length = 0;
+  }
+  assert.ok(race.done, 'balapan selesai');
+  const clip = replay.finishRaceRecording(race);
+  return { track, race, replay, clip };
+}
+
+test('Quick Race merekam keenam motor dalam satu garis waktu dan bisa diputar setelah finish', () => {
+  const { replay, clip, race } = recordRace('tanjung');
+  assert.ok(clip, 'klip terbentuk');
+  assert.equal(clip.kind, 'race');
+  assert.equal(clip.riders.length, 6);
+  assert.ok(clip.duration > 30 && clip.duration < 200);
+  assert.ok(replay.hasRaceReplay);
+  assert.equal(replay.raceRecord, null, 'buffer kerja dilepas setelah klip jadi');
+  for (const r of clip.riders) {
+    assert.ok(r.count > 100);
+    assert.equal(r.data.length, r.count * 28);
+    assert.equal(r.progress.length, r.count);
+    assert.ok(Number.isFinite(r.data[1]) && Number.isFinite(r.data[2]));
+  }
+  assert.ok(clip.events.some((e) => e.type === 'finish'), 'ada penanda finish');
+
+  assert.ok(replay.startRacePlayback());
+  assert.ok(replay.isRaceReplay);
+  assert.equal(replay.samples.length, 6);
+  replay.seek(clip.duration * 0.5);
+  const mid = replay.samples.map((s) => [s.x, s.z, s.v, s.lean]);
+  for (const s of replay.samples) {
+    assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.course));
+    assert.ok(s.v >= 0 && s.v < 110);
+  }
+  // Keenam motor berada di posisi berbeda pada saat yang sama.
+  const keys = new Set(mid.map(([x, z]) => `${x.toFixed(1)}|${z.toFixed(1)}`));
+  assert.ok(keys.size >= 5, 'posisi peserta tidak menumpuk di satu titik');
+  // Seek deterministik: waktu yang sama selalu menghasilkan sampel yang sama.
+  replay.seek(clip.duration * 0.25);
+  const a = replay.samples.map((s) => s.x);
+  replay.seek(clip.duration * 0.5);
+  replay.seek(clip.duration * 0.25);
+  assert.deepEqual(replay.samples.map((s) => s.x), a);
+  assert.equal(replay.raceOrder.length, 6);
+  assert.deepEqual(replay.raceOrder.map((r) => r.position).sort(), [1, 2, 3, 4, 5, 6]);
+  assert.ok(replay.raceOrder.some((r) => r.isPlayer));
+  assert.equal(race.player.finished, true);
+});
+
+test('pemilih rider replay mengubah sampel fokus dan cut kamera TV', () => {
+  const { replay, clip } = recordRace('sentul');
+  replay.startRacePlayback();
+  replay.seek(clip.duration * 0.4);
+  const player = replay.sample;
+  replay.setRaceFocus(3);
+  assert.equal(replay.focusIndex, 3);
+  assert.equal(replay.sample, replay.samples[3]);
+  assert.notEqual(replay.sample.x, player.x);
+  assert.equal(clip.focusIndex, 3);
+  assert.equal(clip.data, clip.riders[3].data);
+  assert.equal(clip.tvEdit, null, 'edit TV disusun ulang untuk rider baru');
+  replay.setRaceFocus(99);
+  assert.equal(replay.focusIndex, 5, 'indeks dijepit ke peserta terakhir');
+  replay.setRaceFocus(-2);
+  assert.equal(replay.focusIndex, 0);
+});
+
+test('reset membebaskan klip balapan dan tidak membocorkan state pemutaran', () => {
+  const { replay } = recordRace('samudra');
+  replay.startRacePlayback();
+  replay.setRaceFocus(2);
+  replay.reset();
+  assert.equal(replay.hasRaceReplay, false);
+  assert.equal(replay.isRaceReplay, false);
+  assert.equal(replay.raceClip, null);
+  assert.equal(replay.samples.length, 1);
+  assert.equal(replay.focusIndex, 0);
+  assert.equal(replay.activeLap, null);
+});
+
+test('replay Time Attack tetap memakai jalur rekaman per lap yang lama', () => {
+  const track = createTrack('tanjung');
+  const replay = new ReplaySystem(track);
+  const p = new BikePhysics(track);
+  p.placeAt(0, 0);
+  replay.startLap(1);
+  for (let i = 0; i < 360; i++) {
+    p.step(STEP, { throttle: 1, brake: 0, rearBrake: 0, steer: 0 });
+    replay.recordStep(p, i * STEP, i % 2 === 0);
+  }
+  replay.finishLap(p, { time: 3, best: true });
+  assert.ok(replay.hasReplay);
+  assert.equal(replay.isRaceReplay, false);
+  assert.equal(replay.hasRaceReplay, false);
+  assert.ok(replay.startPlayback());
+  replay.seek(1.5);
+  assert.ok(Number.isFinite(replay.sample.x));
+  assert.equal(replay.activeLap.lapNumber, 1);
+  assert.equal(replay.activeLap.isBest, true);
+});

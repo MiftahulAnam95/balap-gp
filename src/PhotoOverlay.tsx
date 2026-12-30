@@ -92,7 +92,9 @@ export function PhotoOverlay({ game, photo, ref }: PhotoProps) {
       setSaved(url);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `time-attack-${game.trackId}-lap-${game.replay.activeLap?.lapNumber}-${Math.round(game.replay.time * 1000)}.png`;
+      link.download = game.replay.isRaceReplay
+        ? `quick-race-${game.trackId}-${game.replay.raceClip?.riders[game.replay.focusIndex]?.info.number ?? 0}-${Math.round(game.replay.time * 1000)}.png`
+        : `time-attack-${game.trackId}-lap-${game.replay.activeLap?.lapNumber}-${Math.round(game.replay.time * 1000)}.png`;
       link.target = "_blank";
       link.rel = "noopener";
       document.body.appendChild(link);

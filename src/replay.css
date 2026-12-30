@@ -310,3 +310,115 @@
     color: var(--color-ink);
   }
 }
+/* ---- Replay Quick Race: pemilih rider, penanda momen, dan ruang untuk transport ---- */
+.race-replay .replay-header {
+  max-width: min(36em, calc(100% - var(--left) - var(--right)));
+}
+
+.replay-focus {
+  min-height: 1.2em;
+}
+
+.replay-rider {
+  min-height: 30px;
+  padding: 0 0.62em;
+  border-left: 3px solid var(--rider, var(--color-hot));
+  font-size: 0.78em;
+  letter-spacing: 0.02em;
+}
+
+.replay-rider[aria-pressed="true"] {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.replay-rider-code {
+  opacity: 0.78;
+}
+
+.replay-highlights {
+  margin-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-hot) rgb(244 242 236 / 10%);
+}
+
+.replay-highlights::-webkit-scrollbar {
+  height: 5px;
+}
+
+.replay-highlights::-webkit-scrollbar-track {
+  background: rgb(244 242 236 / 10%);
+}
+
+.replay-highlights::-webkit-scrollbar-thumb {
+  background: var(--color-hot);
+}
+
+.replay-highlights button {
+  min-height: 26px;
+  padding: 0 0.7em;
+}
+
+.replay-markers {
+  transform: translateY(-50%);
+}
+
+.replay-marker {
+  position: absolute;
+  top: -7px;
+  width: 3px;
+  height: 14px;
+  margin-left: -1px;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  background: rgb(244 242 236 / 62%);
+}
+
+.replay-marker.finish {
+  top: -9px;
+  width: 4px;
+  height: 18px;
+  background: var(--color-hot);
+}
+
+.replay-marker:hover {
+  background: var(--color-paper);
+}
+
+.race-replay .replay-strip {
+  padding-top: 6px;
+}
+
+@media (pointer: coarse), (max-width: 1100px) {
+  .race-replay-hud .hud-map,
+  .race-replay-hud .hud-instruments {
+    bottom: calc(var(--bottom) + 132px);
+  }
+}
+
+@media (max-height: 540px) {
+  .replay-rider-code { display: none; }
+  .replay-rider { min-height: 27px; padding: 0 0.5em; }
+  .race-replay .replay-header .slab { padding: 0.5em 0.8em; }
+  .replay-highlights button { min-height: 24px; }
+  .race-replay-hud .hud-map,
+  .race-replay-hud .hud-instruments {
+    bottom: calc(var(--bottom) + 118px);
+  }
+}
+
+@media (max-height: 345px) {
+  .race-replay .replay-riders { display: none; }
+  .race-replay-hud .hud-map { display: none; }
+  .race-replay-hud .hud-instruments {
+    bottom: calc(var(--bottom) + 100px);
+    scale: 0.56;
+  }
+}
+
+.replay-highlights button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}

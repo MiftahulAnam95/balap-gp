@@ -1,7 +1,9 @@
 import { useMemo, useRef, useImperativeHandle, type Ref } from "react";
 import { Camera } from "lucide-react";
-import type { Game } from "./game/game.js";
+import type { Game, GameMode } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
+import { RIVAL_COUNT } from "./game/race.js";
+import { RaceSignals, RaceTower, type RaceHudHandle } from "./RaceHud";
 import { TapButton, useTouchDevice } from "./TouchControls";
 
 export type HudHandle = { update: (g: Game) => void };
@@ -16,7 +18,9 @@ function polar(frac: number, r: number) {
   return [100 + Math.cos(a) * r, 100 + Math.sin(a) * r];
 }
 
-function Minimap({ track, dot }: { track: Game["track"]; dot: Ref<SVGGElement> }) {
+const RIVAL_DOTS = Array.from({ length: RIVAL_COUNT }, (_, i) => i);
+
+function Minimap({ track, dot, rivals }: { track: Game["track"]; dot: Ref<SVGGElement>; rivals: Ref<SVGGElement> }) {
   const map = useMemo(() => {
     let d = "";
     let pitD = "";
@@ -53,6 +57,12 @@ function Minimap({ track, dot }: { track: Game["track"]; dot: Ref<SVGGElement> }
       {map.pitD && <path d={map.pitD} fill="none" stroke="#a9adb6" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />}
       <path d={map.d} fill="none" stroke="#f4f2ec" strokeWidth={17} strokeLinejoin="round" />
       <path d={`M${track.px[0]} ${track.pz[0] - 34}v68`} stroke="#ff3d14" strokeWidth={14} />
+      {/* Lawan AI (Quick Race): warna titik = warna livery, digambar di bawah titik pemain. */}
+      <g ref={rivals}>
+        {RIVAL_DOTS.map((i) => (
+          <circle key={i} r={20} stroke="#0c0e13" strokeWidth={8} style={{ display: "none" }} />
+        ))}
+      </g>
       <g ref={dot}>
         <circle r={27} fill="#ff3d14" stroke="#0c0e13" strokeWidth={9} />
       </g>
@@ -74,6 +84,7 @@ function Row({ label, valueRef, tone = "" }: { label: string; valueRef: Ref<HTML
 export function Hud({
   game,
   ref,
+  mode,
   paused,
   replaying,
   hideReplayHud,
@@ -84,6 +95,7 @@ export function Hud({
 }: {
   game: Game;
   ref: Ref<HudHandle>;
+  mode: GameMode;
   paused: boolean;
   replaying: boolean;
   hideReplayHud: boolean;
@@ -109,6 +121,11 @@ export function Hud({
   const brk = useRef<HTMLDivElement>(null);
   const dot = useRef<SVGGElement>(null);
   const wrong = useRef<HTMLDivElement>(null);
+  const pos = useRef<HTMLSpanElement>(null);
+  const rivalDots = useRef<SVGGElement>(null);
+  const tower = useRef<RaceHudHandle>(null);
+  const signals = useRef<RaceHudHandle>(null);
+  const racing = mode === "race";
   const cache = useRef(new Map<Element, string>());
   const isTouch = useTouchDevice();
 
@@ -124,8 +141,13 @@ export function Hud({
       const isRep = g.phase === "replay";
       const { timer: t } = g;
       const p = isRep ? g.replay.sample : g.physics;
-      const lapShown = isRep ? (g.replay.activeLap?.lapNumber ?? 1) : Math.max(1, t.lap);
-      const curTime = isRep ? g.replay.time : t.lapTime;
+      const race = isRep ? null : g.race;
+      const rr = isRep && g.replay.isRaceReplay ? g.replay : null;
+      const me = race?.player;
+      const lapShown = isRep ? (g.replay.activeLap?.lapNumber ?? 1) : race && me ? race.lapOf(me) : Math.max(1, t.lap);
+      // Balapan: lap 1 dihitung sejak lampu padam; setelah finish tampil waktu lap terakhir.
+      const raceLap = race && me ? (me.finished ? (me.lastLap ?? 0) : race.racing ? race.clock - me.lapStart : 0) : 0;
+      const curTime = isRep ? g.replay.time : race ? raceLap : t.lapTime;
       text(lap.current, String(lapShown));
       text(time.current, formatTime(curTime));
       text(best.current, formatTime(t.best));
@@ -156,28 +178,78 @@ export function Hud({
       }
       if (gas.current) gas.current.style.transform = `scaleY(${p.throttle.toFixed(2)})`;
       if (brk.current) brk.current.style.transform = `scaleY(${Math.max(p.brakeF, p.brakeR * 0.6).toFixed(2)})`;
+      const dotCircle = dot.current?.firstElementChild as SVGCircleElement | null;
+      if (dotCircle) {
+        const color = rr ? rr.raceClip?.riders[rr.focusIndex]?.info.main ?? "#ff3d14" : "#ff3d14";
+        if (dotCircle.getAttribute("fill") !== color) dotCircle.setAttribute("fill", color);
+      }
       dot.current?.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.z.toFixed(1)})`);
       if (wrong.current) wrong.current.style.display = !isRep && t.wrongWay ? "block" : "none";
+      if (race && me) {
+        text(pos.current, String(me.position));
+        tower.current?.update(g);
+        signals.current?.update(g);
+      }
+      const dots = rivalDots.current?.children;
+      for (let i = 0; dots && i < dots.length; i++) {
+        const el = dots[i] as SVGCircleElement;
+        const r = race?.riders[i + 1];
+        const rs = rr?.samples[i + 1];
+        const info = rr?.raceClip?.riders[i + 1]?.info ?? r?.info;
+        // Saat replay, titik besar adalah rider yang sedang diikuti; titik kecil untuk peserta lain.
+        const show = rs ? (i + 1 === rr?.focusIndex ? "none" : "block") : r ? "block" : "none";
+        if (el.style.display !== show) el.style.display = show;
+        if (!info) continue;
+        if (el.dataset.rider !== info.id) {
+          el.dataset.rider = info.id;
+          el.setAttribute("fill", info.main);
+        }
+        const x = rs ? rs.x : r!.physics.x;
+        const z = rs ? rs.z : r!.physics.z;
+        el.setAttribute("transform", `translate(${x.toFixed(1)} ${z.toFixed(1)})`);
+      }
     },
   }));
 
   const ticks = Array.from({ length: 10 }, (_, i) => i * 2);
   return (
-    <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${replaying ? "replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
+    <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${replaying ? "replay-hud" : ""} ${replaying && game.replay.isRaceReplay ? "race-replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
       {/* Kiri atas: lap */}
       <div className={`absolute left-[1.8em] top-[1.6em] ${paused || replaying ? "invisible" : ""}`}>
         <div className="slab w-[13em] px-[1.1em] pb-[0.9em] pt-[0.8em]">
-          <div className="wide text-[1.05em] font-extrabold leading-tight">Time Attack</div>
-          <div className="text-[0.76em] text-mute">{game.track.name.replace("Sirkuit ", "")}</div>
-          <div className="mt-[0.6em] h-[2px] w-full bg-hot" />
-          <div className="mt-[0.5em] flex items-end justify-between">
-            <span className="pb-[0.35em] text-[0.72em] font-semibold text-mute">CURRENT LAP</span>
-            <span ref={lap} className="wide tnum text-[2.9em] font-extrabold leading-[0.95]">1</span>
+          <div className="wide text-[1.05em] font-extrabold leading-tight">{racing ? "Quick Race" : "Time Attack"}</div>
+          <div className="text-[0.76em] text-mute">
+            {game.track.name.replace("Sirkuit ", "").replace(" International Circuit", "")}
+            {racing && game.race ? ` · AI ${game.race.difficulty}%` : ""}
           </div>
+          <div className="mt-[0.6em] h-[2px] w-full bg-hot" />
+          {racing ? (
+            <div className="mt-[0.5em] flex items-end justify-between">
+              <div>
+                <div className="text-[0.72em] font-semibold text-mute">POSISI</div>
+                <div className="wide tnum leading-[0.95]">
+                  <span ref={pos} className="text-[2.9em] font-extrabold">{game.race?.gridPos ?? RIVAL_COUNT + 1}</span>
+                  <span className="text-[1.1em] font-bold text-mute">/{RIVAL_COUNT + 1}</span>
+                </div>
+              </div>
+              <div className="pb-[0.25em] text-right">
+                <div className="text-[0.72em] font-semibold text-mute">LAP</div>
+                <div className="wide tnum text-[1.5em] font-extrabold leading-none">
+                  <span ref={lap}>1</span>
+                  <span className="text-[0.7em] text-mute">/{game.race?.laps ?? 0}</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-[0.5em] flex items-end justify-between">
+              <span className="pb-[0.35em] text-[0.72em] font-semibold text-mute">CURRENT LAP</span>
+              <span ref={lap} className="wide tnum text-[2.9em] font-extrabold leading-[0.95]">1</span>
+            </div>
+          )}
         </div>
         <div className="pointer-events-auto mt-[0.5em] flex flex-wrap gap-[0.4em] text-[0.8em] font-semibold">
           <button type="button" onClick={onReset} className="bg-ink/85 px-[0.9em] py-[0.5em] transition-colors hover:bg-hot hover:text-paper">
-            Reset sesi
+            {racing ? "Ulangi balapan" : "Reset sesi"}
           </button>
           <button type="button" onClick={onPause} className="bg-ink/85 px-[0.9em] py-[0.5em] transition-colors hover:bg-paper hover:text-ink">
             Jeda
@@ -196,20 +268,27 @@ export function Hud({
 
       {/* Kanan atas: waktu */}
       <div className="hud-times absolute right-[1.8em] top-[1.4em] flex w-[13.5em] flex-col items-end">
-        <div className="hud-shadow text-[0.72em] font-bold">LAP TIME</div>
+        <div className="hud-shadow text-[0.72em] font-bold">{replaying && game.replay.isRaceReplay ? "RACE TIME" : "LAP TIME"}</div>
         <div ref={time} className="wide tnum hud-shadow whitespace-nowrap text-[2.15em] font-extrabold leading-none">
           00:00.000
         </div>
-        <div ref={delta} className="tnum mt-[0.4em] px-[0.8em] py-[0.15em] text-[1.05em] font-bold" style={{ visibility: "hidden" }}>
+        {/* Di layar pendek (ponsel landscape) selisih split disembunyikan saat balapan agar klasemen muat di atas speedometer. */}
+        <div ref={delta} className={`tnum mt-[0.4em] px-[0.8em] py-[0.15em] text-[1.05em] font-bold ${racing ? "short:hidden" : ""}`} style={{ visibility: "hidden" }}>
           +0.000
         </div>
-        <div className="slab mt-[0.5em] w-full space-y-[0.25em] px-[1em] pb-[0.8em] pt-[0.7em]">
-          <Row label="BEST LAP" valueRef={best} tone="text-hot" />
-          <Row label="LAST LAP" valueRef={last} />
-          <Row label="TOTAL TIME" valueRef={total} />
-          <Row label="TOP SPEED" valueRef={topSpeed} />
-        </div>
+        {racing ? (
+          !replaying && <RaceTower ref={tower} />
+        ) : (
+          <div className="slab mt-[0.5em] w-full space-y-[0.25em] px-[1em] pb-[0.8em] pt-[0.7em]">
+            <Row label="BEST LAP" valueRef={best} tone="text-hot" />
+            <Row label="LAST LAP" valueRef={last} />
+            <Row label="TOTAL TIME" valueRef={total} />
+            <Row label="TOP SPEED" valueRef={topSpeed} />
+          </div>
+        )}
       </div>
+
+      {racing && !paused && !replaying && <RaceSignals ref={signals} />}
 
       <div ref={wrong} className="wide absolute left-1/2 top-[30%] -translate-x-1/2 bg-hot px-[1em] py-[0.4em] text-[1.5em] font-extrabold text-paper" style={{ display: "none" }}>
         Salah arah
@@ -228,7 +307,7 @@ export function Hud({
             />
           </div>
         )}
-        <Minimap key={game.trackId} track={game.track} dot={dot} />
+        <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} />
       </div>
 
       {/* Kanan bawah: kecepatan, gigi, RPM — di HP digeser ke atas tombol gas/rem & diperkecil */}

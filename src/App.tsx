@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize2, RotateCw, Smartphone } from "lucide-react";
-import { Game, type LapEvent, type Phase } from "./game/game.js";
+import { Game, type GameMode, type LapEvent, type Phase, type RaceEvent } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { Hud, type HudHandle } from "./Hud";
+import { RaceResults } from "./RaceResults";
+import { RaceReplayOverlay } from "./RaceReplayOverlay";
 import { ReplayOverlay, type ReplayOverlayHandle } from "./ReplayOverlay";
 import { PhotoOverlay } from "./PhotoOverlay";
 import { TouchControls } from "./TouchControls";
@@ -80,6 +82,9 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   const [muted, setMuted] = useState(prefs.muted);
   const [trackId, setTrackId] = useState(prefs.trackId);
   const [riderId, setRiderId] = useState(prefs.riderId);
+  const [race, setRace] = useState(prefs.race);
+  // Posisi finish pemain di Quick Race; selama terisi, panel hasil ditampilkan.
+  const [finish, setFinish] = useState<number | null>(null);
   const [trackLoading, setTrackLoading] = useState(false);
   const [, setReplayRev] = useState(0);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -119,12 +124,33 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
           onPhase: setPhase,
           onMute: setMuted,
           onReplayChange: () => setReplayRev((n) => n + 1),
-          onReplayLocked: () => showToast("Selesaikan minimal 1 lap untuk membuka Replay TV", undefined, "plain", 2400),
+          onReplayLocked: (mode: GameMode) =>
+            showToast(
+              mode === "race"
+                ? game?.race?.player.finished
+                  ? "Replay balapan sedang disiapkan…"
+                  : "Selesaikan balapan untuk membuka Replay TV"
+                : "Selesaikan minimal 1 lap untuk membuka Replay TV",
+              undefined,
+              "plain",
+              2400,
+            ),
+          onRace: (e: RaceEvent) => {
+            if (e.type === "finish") setFinish(e.position);
+          },
           onHud: (x) => {
             hud.current?.update(x);
             replayOverlay.current?.update(x);
           },
           onLap: (e: LapEvent) => {
+            const run = g?.race;
+            if (run) {
+              // Lap balapan dicatat Race (lap 1 sejak lampu padam); finish diumumkan panel hasil.
+              if (e.type === "start" || run.player.finished) return;
+              const lap = run.lapOf(run.player);
+              showToast(lap === run.laps ? "Lap terakhir" : `Lap ${lap}/${run.laps}`, formatTime(run.player.lastLap), e.best ? "hot" : "plain", 3200);
+              return;
+            }
             const time = e.time === undefined ? undefined : formatTime(e.time);
             const title =
               e.type === "start" ? "Waktu berjalan" : e.record ? "Rekor baru" : e.best ? "Best lap" : `Lap ${(g?.timer.lap ?? 2) - 1} selesai`;
@@ -153,7 +179,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
 
   useEffect(() => game?.setAuto(auto), [game, auto]);
 
-  useEffect(() => savePrefs({ riderId, trackId, auto, muted }), [riderId, trackId, auto, muted]);
+  useEffect(() => savePrefs({ riderId, trackId, auto, muted, race }), [riderId, trackId, auto, muted, race]);
 
   // Membangun dunia 3D menahan main thread. Pilihan ditampilkan dulu, baru sirkuit dibangun.
   useEffect(() => {
@@ -175,11 +201,24 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
     if (!game || game.trackId !== trackId) return;
     onFullscreenGesture();
     setToast(null);
+    setFinish(null);
     game.start();
+  };
+  const beginRace = () => {
+    if (!game || game.trackId !== trackId) return;
+    onFullscreenGesture();
+    setToast(null);
+    setFinish(null);
+    game.startRace(race);
   };
   const reset = () => {
     setToast(null);
+    setFinish(null);
     game?.restart();
+  };
+  const toMenu = () => {
+    setFinish(null);
+    game?.toMenu();
   };
 
   // Enter = lanjutkan saat jeda, kecuali fokus sedang di tombol lain.
@@ -220,7 +259,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
 
   return (
     <main className="fixed inset-0" inert={blocked} aria-hidden={blocked}>
-      <canvas ref={canvas} className="block h-full w-full touch-none" aria-label="Game balap motor Time Attack" />
+      <canvas ref={canvas} className="block h-full w-full touch-none" aria-label="Game balap motor" />
 
       {!game && !error && <div className="absolute inset-0 grid place-items-center bg-ink text-sm text-mute">Menyiapkan game…</div>}
       {error && (
@@ -231,11 +270,13 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
         </div>
       )}
 
-      {game && phase !== "menu" && !game.photo && (
+      {/* Layar hasil menutupi seluruh layar, jadi HUD balapan disembunyikan selama tampil. */}
+      {game && phase !== "menu" && !game.photo && !(phase === "running" && finish !== null) && (
         <Hud
           game={game}
           ref={hud}
-          paused={phase === "paused"}
+          mode={game.mode}
+          paused={phase === "paused" || finish !== null}
           replaying={phase === "replay"}
           hideReplayHud={game.replay.hideHud}
           hasReplay={hasReplay}
@@ -257,12 +298,13 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
 
       {game && phase === "replay" && (
         game.photo ? <PhotoOverlay game={game} photo={game.photo} ref={replayOverlay} /> :
-          <ReplayOverlay game={game} ref={replayOverlay} />
+          game.replay.isRaceReplay ? <RaceReplayOverlay game={game} ref={replayOverlay} /> :
+            <ReplayOverlay game={game} ref={replayOverlay} />
       )}
 
-      {game && <TouchControls game={game} active={phase === "running" && !blocked} />}
+      {game && <TouchControls game={game} active={phase === "running" && !blocked && finish === null} />}
 
-      {game && phase === "running" && !fullscreenActive && document.fullscreenEnabled && !toast && (
+      {game && phase === "running" && !fullscreenActive && document.fullscreenEnabled && !toast && finish === null && (
         <button
           type="button"
           onClick={fullscreen}
@@ -274,7 +316,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
         </button>
       )}
 
-      {toast && phase === "running" && (
+      {toast && phase === "running" && finish === null && (
         <div className="hud pointer-events-none absolute inset-x-0 top-[12%] flex justify-center">
           <div
             key={toast.id}
@@ -287,6 +329,10 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
         </div>
       )}
 
+      {game && phase === "running" && finish !== null && game.race && (
+        <RaceResults game={game} onRestart={reset} onMenu={toMenu} />
+      )}
+
       {game && phase === "menu" && (
         <MainMenu
           riderId={riderId}
@@ -295,6 +341,9 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
           onTrack={setTrackId}
           trackLoading={trackLoading}
           onStart={begin}
+          race={race}
+          onRaceOptions={setRace}
+          onStartRace={beginRace}
           active={!blocked}
           auto={auto}
           muted={muted}
@@ -313,17 +362,29 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
             }}>
               Lanjutkan
             </Button>
-            <Button
-              disabled={!hasReplay}
-              onClick={() => {
-                setToast(null);
-                game.enterReplay();
-              }}
-            >
-              {hasReplay ? `Replay TV (${game.replay.laps.length} lap)` : "Replay TV (selesaikan minimal 1 lap)"}
-            </Button>
-            <Button onClick={reset}>Reset sesi</Button>
-            <Button onClick={() => game.toMenu()}>Kembali ke menu</Button>
+            {game.race ? (
+              <Button
+                disabled={!hasReplay}
+                onClick={() => {
+                  setToast(null);
+                  game.enterReplay();
+                }}
+              >
+                {hasReplay ? "Replay balapan" : "Replay tersedia setelah finish"}
+              </Button>
+            ) : (
+              <Button
+                disabled={!hasReplay}
+                onClick={() => {
+                  setToast(null);
+                  game.enterReplay();
+                }}
+              >
+                {hasReplay ? `Replay TV (${game.replay.laps.length} lap)` : "Replay TV (selesaikan minimal 1 lap)"}
+              </Button>
+            )}
+            <Button onClick={reset}>{game.race ? "Ulangi balapan" : "Reset sesi"}</Button>
+            <Button onClick={toMenu}>Kembali ke menu</Button>
           </div>
           <div className="mt-7">{settings}</div>
           {help}
