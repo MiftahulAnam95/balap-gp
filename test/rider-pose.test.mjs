@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { legWavePhases, seatButtDrop, seatHipCorrection } from '../src/game/riderPose.js';
+import { offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection } from '../src/game/riderPose.js';
 
 test('leg wave opens the knee before the foot leaves the peg', () => {
   const phases = [0, 0.2, 0.5, 0.6, 0.8, 1].map((w) => ({ w, ...legWavePhases(w) }));
@@ -20,12 +20,19 @@ test('leg wave opens the knee before the foot leaves the peg', () => {
   // Urutan menutup otomatis terbalik: kaki kembali ke pijakan sebelum lutut rapat.
   assert.ok(at(0.6).open > at(0.6).dangle);
   assert.ok(legWavePhases(-1).dangle === 0 && legWavePhases(2).dangle === 1);
+  // Jeda antar fase terbaca: di 40% sinyal lutut sudah hampir terbuka penuh
+  // sedangkan kaki sama sekali belum menggantung.
+  const early = legWavePhases(0.4);
+  assert.ok(early.open > 0.9);
+  assert.equal(early.dangle, 0);
 });
 
 test('seat contact pulls the hip down onto the seat and never sinks into it', () => {
   const drop = seatButtDrop(1.08);
   assert.ok(drop > 0.1 && drop < 0.16);
   assert.ok(seatButtDrop(1.25) < drop, 'badan makin menunduk, offset bokong menyusut');
+  // Badan tegap saat mengerem (pitch kecil) tidak membuat model bokong berlebihan.
+  assert.ok(seatButtDrop(0.6) <= 0.16 && seatButtDrop(0.6) > drop);
   // Bokong 3 cm di atas jok -> pinggul diturunkan sampai menyisakan celah minimum.
   const seatY = 0.87;
   const floatingHip = seatY + drop + 0.03;
@@ -36,4 +43,20 @@ test('seat contact pulls the hip down onto the seat and never sinks into it', ()
   assert.ok(seatHipCorrection(sunkHip, seatY, drop) > 0);
   // Koreksi dibatasi agar suspensi/wheelie tidak membuat pose meloncat.
   assert.ok(Math.abs(seatHipCorrection(seatY + drop + 1, seatY, drop)) <= 0.05);
+});
+
+test('off-track drops only the right foot, after the short delay, and returns on track', () => {
+  let s = { time: 0, grace: 0, side: -1, down: false };
+  const run = (offTrack, seconds) => {
+    for (let t = 0; t < seconds; t += 0.05) s = offTrackFootStep(s, offTrack, 0.05);
+  };
+  run(true, OFF_TRACK_FOOT_DELAY - 0.15);
+  assert.equal(s.down, false, 'belum turun sebelum jeda berlalu');
+  run(true, 0.2);
+  assert.equal(s.down, true);
+  assert.equal(s.side, -1, 'hanya kaki kanan');
+  run(true, 0.5);
+  assert.equal(s.side, -1, 'sisi kaki tetap kanan selama turun');
+  run(false, 0.4);
+  assert.equal(s.down, false, 'kaki kembali setelah di lintasan');
 });

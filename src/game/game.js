@@ -281,6 +281,8 @@ export class Game {
     v.brake = p.brakeF;
     v.disc = p.discHeat;
     v.legSide = p.legSide;
+    v.surface = p.surface;
+    v.slide = p.rearSlide;
     this.bike.root.position.set(v.x, 0, v.z);
     this.bike.root.rotation.y = v.course - v.slip;
     this.fx.clear();
@@ -554,6 +556,8 @@ export class Game {
     v.brake = p.brakeF;
     v.disc = p.discHeat;
     v.legSide = p.legSide;
+    v.surface = p.surface;
+    v.slide = p.rearSlide;
 
     if (this.phase !== 'paused') {
       const { root } = this.bike;
@@ -562,6 +566,7 @@ export class Game {
       this.bike.groundY = THREE.MathUtils.damp(this.bike.groundY, surfaceHeight(p.surface), 25, dt);
       this.bike.update(dt, v);
       v.wheelspin = p.wheelspin;
+      v.slide = p.rearSlide;
       v.brakeR = p.brakeR;
       this.fx.update(running ? dt : 0, v, p.loc.i);
       const first = this.rig.mode === 'first' && running;

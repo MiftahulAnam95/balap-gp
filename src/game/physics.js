@@ -35,6 +35,18 @@ const GRIP = {
   [SURFACE.GRAVEL]: { mu: 0.62, drag: 4.6, rough: 2.2 },
 };
 
+/**
+ * Batas sudut rebah saat motor berada di luar lintasan (runoff/rumput/gravel).
+ * Ban di permukaan lepas tidak bisa menahan gaya lateral besar, dan pembalap juga
+ * membatasi kemiringan supaya tidak lowside: rebah dipatok kecil (±16-23°),
+ * tidak seperti di aspal yang bisa sampai ~64°.
+ */
+export const OFF_TRACK_LEAN_CAP = {
+  [SURFACE.GRASS]: (17 * Math.PI) / 180,
+  [SURFACE.GRAVEL]: (16 * Math.PI) / 180,
+};
+/** Runoff sengaja TIDAK dibatasi: hanya rumput & gravel yang membatasi rebah. */
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const approach = (v, target, step) => (v < target ? Math.min(target, v + step) : Math.max(target, v - step));
 
@@ -104,6 +116,11 @@ export class BikePhysics {
     this.wheelF = this.wheelF || 0;
     this.wheelR = this.wheelR || 0;
     this.surface = SURFACE.TRACK;
+    this.rearSlide = 0; // 0..1, selip ban belakang saat hard braking (buritan oleng)
+    // Blend pembatasan lean off-track: 0 = rebah bebas (aspal/runoff), 1 = dibatasi grass/gravel.
+    // Dihaluskan per frame supaya motor tidak terangkat tegak seketika saat masuk permukaan lepas.
+    this.offLean = 0;
+    this.offLeanCap = OFF_TRACK_LEAN_CAP[SURFACE.GRASS];
     this.wallTouch = 0;
     this.legWave = 0; // 0 = kaki di pijakan, 1 = kaki menjulur (leg wave)
     this.legSide = 0; // +1 = kaki kanan keluar, -1 = kaki kiri keluar
@@ -153,7 +170,24 @@ export class BikePhysics {
     const { track, loc } = this;
     const surf = GRIP[this.surface];
     const mu = surf.mu;
+    const leanCap = OFF_TRACK_LEAN_CAP[this.surface] ?? null;
     const v = this.v;
+
+    // ---- Transisi halus pembatasan lean grass/gravel ----
+    // Saat masuk grass/gravel, blend naik perlahan (tau ~0,5 dtk) sehingga batas lean
+    // bergerak dari sudut tikungan ke batas kecil secara bertahap; saat kembali ke
+    // aspal/runoff, pembatasan dilonggarkan lebih cepat (tau ~0,22 dtk) tapi tetap mulus.
+    if (leanCap !== null) this.offLeanCap = leanCap;
+    const offLeanTarget = leanCap !== null ? 1 : 0;
+    const offLeanRate = offLeanTarget > this.offLean ? 2.1 : 4.5;
+    this.offLean += (offLeanTarget - this.offLean) * (1 - Math.exp(-dt * offLeanRate));
+
+    // ---- Selip ban belakang saat hard braking ----
+    // Rem keras di kecepatan tinggi bisa membuat ban belakang mengunci/selip:
+    // buritan oleng sedikit ("geol-geol"). rearSlide 0..1 naik cepat saat rem keras,
+    // turun pelan saat rem dilepas.
+    const slideTarget = clamp((this.brakeF - 0.5) / 0.5, 0, 1) * clamp((v - 14) / 20, 0, 1);
+    this.rearSlide += (slideTarget - this.rearSlide) * (1 - Math.exp(-dt * (slideTarget > this.rearSlide ? 6 : 2.4)));
 
     // ---- Input keyboard (0/1) dihaluskan jadi input analog ----
     this.throttle = approach(this.throttle, input.throttle, dt * (input.throttle > this.throttle ? 4.5 : 9));
@@ -170,6 +204,12 @@ export class BikePhysics {
     let maxLean = Math.min(MAX_LEAN * (0.45 + 0.55 * mu), Math.atan((v * v) / (MIN_RADIUS * G)));
     // Rem dan gas mengurangi rebah puncak, tapi tidak sampai menghalangi apex yang dalam.
     maxLean *= 1 - 0.13 * brakeLoad - 0.03 * this.throttle;
+    // Di rumput/gravel rebah dibatasi kecil, tetapi batasnya dicampur secara halus
+    // dari batas aspal ke batas kecil mengikuti `offLean` (transisi tidak mendadak).
+    if (this.offLean > 0.001) {
+      const cappedLean = Math.min(maxLean, this.offLeanCap);
+      maxLean = maxLean + (cappedLean - maxLean) * this.offLean;
+    }
     // Respons sedikit progresif: ketukan pendek = koreksi halus.
     const shaped = this.steer * (0.72 + 0.28 * Math.abs(this.steer));
     let target = shaped * maxLean;
@@ -207,17 +247,25 @@ export class BikePhysics {
     // Turn-in cepat & progresif, pick-up (kembali tegak) sedikit lebih tenang: karakter motor balap.
     let wn = 9.4 - 2.5 * speedN;
     wn *= 1 - 0.18 * brakeLoad;
-    const zeta = target * this.lean < 0 || Math.abs(target) < Math.abs(this.lean) ? 1.02 : 0.92;
+    // Di permukaan lepas pegas lebih lembut & lebih teredam: perubahan sudut berjalan
+    // pelan dan tidak memantul saat motor "diangkat" menuju batas lean kecil.
+    wn *= 1 - 0.28 * this.offLean;
+    const zeta = (target * this.lean < 0 || Math.abs(target) < Math.abs(this.lean) ? 1.02 : 0.92) + 0.12 * this.offLean;
     this.leanRate += (wn * wn * (target - this.lean) - 2 * zeta * wn * this.leanRate) * dt;
     this.leanRate = clamp(this.leanRate, -3.1, 3.1);
     this.lean += this.leanRate * dt;
     this.lean = clamp(this.lean, -1.12, 1.12);
+    // Tidak ada koreksi paksa di sini: transisi ke batas grass/gravel sepenuhnya
+    // lewat target yang di-blend dan pegas teredam di atas, sehingga sudut rebah
+    // berubah perlahan dan smooth (laju dibatasi clamp leanRate ±3,1 rad/dtk).
 
     // ---- Belok: lean -> gaya sentripetal -> yaw rate ----
     const latMax = Math.tan(MAX_LEAN) * G * mu * 1.02;
     let lat = clamp(Math.tan(this.lean) * G, -latMax, latMax);
     const tighten = 1 + 0.1 * this.brakeR * (v > 8 ? 1 : v / 8);
     let yaw = v > 0.3 ? (lat * tighten) / v : 0;
+    // Ban belakang selip: buritan bergeser sehingga arah laju oleng kecil-kecil.
+    if (this.rearSlide > 0.01) yaw += Math.sin(this.time * 10.5) * 0.06 * this.rearSlide;
     const yawCap = v / MIN_RADIUS;
     yaw = clamp(yaw, -yawCap, yawCap);
     lat = yaw * v;
@@ -277,6 +325,11 @@ export class BikePhysics {
     // Pengereman keras membuat motor sedikit gelisah.
     const nervous = this.brakeF * clamp((v - 25) / 60, 0, 1);
     slipT += Math.sin(this.time * 17) * 0.011 * nervous + Math.sin(this.time * 11.3 + 1) * 0.008 * nervous;
+    // Selip ban belakang saat hard braking: buritan bergeser keluar dan oleng,
+    // dua frekuensi agar gerakannya tidak terasa seperti getaran seragam.
+    if (this.rearSlide > 0.01) {
+      slipT += this.rearSlide * (0.08 * Math.sin(this.time * 9.3) + 0.05 * Math.sin(this.time * 15.1 + 1.2));
+    }
     this.slip += (slipT - this.slip) * (1 - Math.exp(-dt * 7));
 
     // ---- Integrasi posisi ----
@@ -343,9 +396,10 @@ export class BikePhysics {
       this.legHold -= dt;
       target = 1;
     }
-    // Naik pelan supaya animasi "buka lutut dulu, baru gantung kaki" terlihat;
-    // tarikan kembali tetap cepat agar kaki segera menapak sebelum motor rebah.
-    const rate = target > this.legWave ? 5.5 : 7;
+    // Naik pelan supaya animasi "buka lutut dulu, baru gantung kaki" terlihat:
+    // ~0,3 dtk untuk membuka memberi waktu bagi kedua fase pose di BikeModel.
+    // Tarikan kembali tetap cepat agar kaki segera menapak sebelum motor rebah.
+    const rate = target > this.legWave ? 3.4 : 7;
     this.legWave += clamp(target - this.legWave, -rate * dt, rate * dt);
     if (this.legWave < 0.001 && target === 0) {
       this.legWave = 0;

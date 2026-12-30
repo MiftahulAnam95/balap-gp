@@ -11,7 +11,9 @@ const smooth = (x, a, b) => {
 
 /** Jarak vertikal pusat pinggul ke titik terendah panggul, mengecil saat badan menunduk. */
 export function seatButtDrop(torsoPitch) {
-  return 0.14 - 0.075 * (torsoPitch - 1.08);
+  // Dibatasi: saat badan tegak (mengerem) bokong menggantung tepat di bawah
+  // panggul, saat rebah penuh bokong berputar naik mengikuti lengkung punggung.
+  return clamp(0.14 - 0.075 * (torsoPitch - 1.08), 0.08, 0.16);
 }
 
 /**
@@ -31,7 +33,32 @@ export function legWavePhases(amount) {
   const eased = wave * wave * (3 - 2 * wave);
   return {
     wave: eased,
-    open: smooth(eased, 0, 0.5),
-    dangle: smooth(eased, 0.48, 1),
+    // Fase 1 selesai lebih awal: pada 45% sinyal lutut sudah terbuka penuh
+    // sementara telapak masih menapak pijakan.
+    open: smooth(eased, 0, 0.42),
+    // Fase 2 baru mulai setelah lutut terbuka penuh (ada jeda yang terbaca),
+    // seperti pembalap MotoGP yang membuka lutut sebelum melepas kaki.
+    dangle: smooth(eased, 0.52, 1),
   };
+}
+
+/** Lama di rumput/gravel sebelum kaki kanan diturunkan (detik). */
+export const OFF_TRACK_FOOT_DELAY = 0.8;
+
+/**
+ * Timer kaki kanan turun di luar lintasan. Hanya kaki kanan (`side = -1`) yang
+ * diturunkan. Toleransi 0,2 dtk mencegah timer ter-reset saat motor sekejap
+ * menyentuh tepi lintasan.
+ */
+export function offTrackFootStep(state, offTrack, dt) {
+  let { time, grace } = state;
+  if (offTrack) {
+    time += dt;
+    grace = 0.2;
+  } else if (grace > 0) {
+    grace -= dt;
+  } else {
+    time = 0;
+  }
+  return { time, grace, side: -1, down: time >= OFF_TRACK_FOOT_DELAY };
 }

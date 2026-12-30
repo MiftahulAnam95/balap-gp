@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { SURFACE } from './track.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
 import { loadDucatiAsset } from './ducatiModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint } from './riders.js';
-import { legWavePhases } from './riderPose.js';
+import { legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection } from './riderPose.js';
 
 /**
  * Ducati + rider dari aset glTF di folder "bahan 3d", dengan motor/pembalap
@@ -28,25 +29,34 @@ const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * 
  * Kontak dada/dagu dengan tangki dijaga oleh solver di riderAssets.js (tidak menembus).
  */
 export const TUCK_POSE = {
-  hipBack: 0.045, // m, pinggul mundur di jok, tetap di atas permukaan jok
-  hipLift: -0.008, // m, pinggul turun menekan jok saat tuck (sebelumnya naik)
-  torsoPitch: 0.09, // rad, badan rebah ke depan dari pinggul (sebelumnya 0,06)
-  spineFlex: 0.45, // lengkung tulang belakang tambahan, dada turun ke tangki (sebelumnya 0,15)
-  headPitch: 0.36, // rad, helm menunduk, dagu turun ke tangki (sebelumnya 0,02)
+  hipBack: 0.045, // m, pinggul mundur di jok
+  hipLift: -0.008, // m, pinggul turun menekan jok saat tuck
+  torsoPitch: 0.09, // rad, badan rebah ke depan dari pinggul
+  spineFlex: 0.45, // lengkung tulang belakang tambahan
+  headPitch: 0.5, // rad, helm menunduk, dagu turun ke tangki
   // Nilai di atas sengaja sedikit "terlalu dalam" (beberapa mm); solver kontak lalu
   // mengangkat dada & helm tepat di margin ini sehingga terlihat menempel tanpa menembus.
   contactMargin: 0.005, // m, celah minimum dada/helm ke permukaan motor
+  seatSink: 0.035, // m, pinggul diturunkan lagi (tuck & rem) agar suit terlihat menekan jok
   seatClearance: 0.004, // m, celah bokong ke jok; jangan sampai menembus kulit jok
 };
 
-/** Pengereman: badan bangun lebih tegap, bahu bertumpu pada lengan yang lebih lurus. */
+/** Pengereman: badan bangun tegap, punggung lurus, bahu bertumpu pada lengan yang lurus. */
 export const BRAKE_POSE = {
-  torsoPitch: 0.32, // rad, angkat dada dari tangki (sebelumnya 0,18)
-  spineFlex: 0.65, // kurangi lengkung punggung (sebelumnya 0,35)
-  headPitch: 0.12, // kepala ikut tegak mengikuti badan
-  hipLift: 0.003, // jangan biarkan bokong terangkat dari jok
-  hipForward: 0.02, // sedikit maju ke tangki, bukan meluncur ke depan
+  torsoPitch: 0.4, // rad, dada terangkat dari tangki, tetap sedikit membungkuk
+  spineFlex: 0.6, // punggung masih sedikit melengkung saat mengerem
+  headPitch: 0.2, // kepala ikut tegak mengikuti badan
+  hipLift: 0.006, // bokong tetap menekan jok, tidak terangkat
+  hipForward: 0.025, // sedikit maju ke tangki, bukan meluncur ke depan
 };
+
+/**
+ * Start dari idle: kaki kiri (kaki pengoper gigi) diangkat ke pijakan lebih dulu,
+ * kaki kanan baru menyusul setelah jeda ini. Satuan detik.
+ */
+const FOOT_LIFT_DELAY = 0.32;
+/** Lama kaki kanan menyusul dari aspal ke pijakan setelah jeda di atas (detik). */
+const FOOT_LIFT_TIME = 0.34;
 
 /**
  * Peta tinggi permukaan atas motor aset (ruang lokal `body`) untuk kontak dada & helm
@@ -400,6 +410,9 @@ export class BikeModel {
     this.ducati = null;
     this.ducatiSockets = null;
     this.groundY = 0; // tinggi permukaan di bawah motor (diatur Game per frame)
+    this.torsoRelief = 0; // rad, badan diangkat utuh dari pinggul bila dada mengenai tangki
+    this.offFoot = { time: 0, grace: 0, side: -1, down: false }; // kaki kanan turun di rumput/gravel
+    this.footClock = 0; // dtk, sudah berapa lama motor melaju sejak start (untuk jeda kaki kanan)
     this.seatOffset = 0; // koreksi vertikal pinggul hasil kontak bokong-jok
     // Kontak dada/helm pembalap dengan permukaan atas motor aset (lihat buildTopSurface).
     this.topSurface = null;
@@ -436,7 +449,7 @@ export class BikeModel {
       ...this.body.children.filter((o) => o !== this.chassis),
       ...this.chassis.children.filter((o) => o !== this.rider && o !== this.dashMesh),
     ];
-    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0 };
+    this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0 };
     // Animasi kaki kiri menginjak tuas gigi (waktu sejak perpindahan terakhir).
     this.gearKickT = 0;
     this.gearKickDir = 1;
@@ -1037,11 +1050,21 @@ export class BikeModel {
     const straight = 1 - Math.abs(leanN);
     // Tuck dimulai begitu motor melaju (sejak ~11 km/jam, penuh di ~47 km/jam) agar tangan
     // cepat menutup sejak gas dibuka; bangun saat gas dilepas tetap lebih santai.
-    const tuckT = s.throttle * clamp((s.speed - 3) / 10, 0, 1) * straight ** 1.5;
+    // Rumput/gravel: setelah jeda, satu kaki turun; rider tidak tuck selama kaki di bawah.
+    if (dt > 0) {
+      const offTrack = s.surface === SURFACE.GRASS || s.surface === SURFACE.GRAVEL;
+      this.offFoot = offTrackFootStep(this.offFoot, offTrack, dt);
+      // Sedikit lebih cepat dari transisi pose biasa supaya kaki segera turun.
+      pose.offFoot = damp(pose.offFoot, this.offFoot.down ? 1 : 0, 6.5, dt);
+    }
+    const tuckT = s.throttle * clamp((s.speed - 3) / 10, 0, 1) * straight ** 1.5 * (this.offFoot.down ? 0 : 1);
+    const brakeT = s.brake * clamp(s.speed / 20, 0, 1);
     if (dt > 0) {
       pose.hang = damp(pose.hang, leanN, 9, dt);
-      pose.tuck = damp(pose.tuck, tuckT, tuckT > pose.tuck ? 9 : 5, dt);
-      pose.brake = damp(pose.brake, s.brake * clamp(s.speed / 20, 0, 1), 6, dt);
+      // Begitu tuas rem ditarik, tuck dilepas lebih cepat dan badan langsung
+      // bangun tegap (transisi tuck-in -> braking seperti pembalap asli).
+      pose.tuck = damp(pose.tuck, tuckT, tuckT > pose.tuck ? 9 : brakeT > 0.08 ? 8.5 : 5, dt);
+      pose.brake = damp(pose.brake, brakeT, 7.5, dt);
       pose.look = damp(pose.look, leanN * 0.85 + s.steer * 0.25, 6, dt);
     }
     // Leg wave: hanya satu kaki (sisi dalam tikungan) yang menjulur keluar pijakan.
@@ -1049,8 +1072,9 @@ export class BikeModel {
     const waveSide = s.legSide || 0;
     if (dt > 0) {
       if (waveTarget > 0.02 && waveSide !== 0) pose.legSide = waveSide;
-      // Lebih lambat dari sinyal fisika supaya fase buka lutut sempat terbaca.
-      pose.legWave = damp(pose.legWave, waveTarget, 7.5, dt);
+      // Lebih lambat dari sinyal fisika supaya urutan "lutut membuka dulu,
+      // baru kaki menggantung" sempat terbaca jelas di lintasan.
+      pose.legWave = damp(pose.legWave, waveTarget, 5, dt);
     } else {
       pose.legWave = waveTarget;
       if (waveSide !== 0) pose.legSide = waveSide;
@@ -1066,24 +1090,38 @@ export class BikeModel {
     // Badan membungkuk dalam sejak start (dada mendekati tangki), rebah penuh di atas tangki
     // saat tuck, lalu bangun tegap saat mengerem. Pitch dipakai juga oleh solver kontak jok.
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
-    const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch - brake * BRAKE_POSE.torsoPitch + ah * 0.03;
+    const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch - brake * BRAKE_POSE.torsoPitch + ah * 0.03 - this.torsoRelief * (1 - brake);
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const hipTarget = V(
       seatBase.x - hang * 0.14,
       seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift,
       seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward,
     );
-    // Posisi bokong diukur dari vertex panggul asli terhadap peta permukaan jok Ducati,
-    // bukan dari socket statis: sudut badan, suspensi, wheelie, dan hang-off semuanya
-    // mengubah jarak bokong ke jok. Koreksi memakai pose frame sebelumnya (satu frame
-    // lag tidak terlihat karena tuck/brake sudah diredam) sehingga pose() cukup sekali.
-    if (this.topSurface && this.assetRider) {
+    // Kontak bokong-jok diselesaikan dua lapis supaya tidak mengambang:
+    // 1) Feed-forward analitik: tinggi permukaan jok pada peta Ducati tepat di
+    //    bawah pinggul (x,z) dipakai menempatkan pinggul agar titik terendah
+    //    bokong menyisakan `seatClearance` di atas jok, memakai model offset
+    //    bokong seatButtDrop/seatHipCorrection (riderPose.js). Tanpa lag,
+    //    berlaku untuk semua pose (tuck, braking, hang-off) sejak frame pertama.
+    // 2) Trim integral kecil dari celah vertex panggul terukur (seatContact)
+    //    untuk menyerap selisih mesh aset vs model numerik di atas.
+    const seatGap = TUCK_POSE.seatClearance - TUCK_POSE.seatSink * Math.max(tuck, brake);
+    if (this.topSurface) {
       this.bodyInverse.copy(this.body.matrixWorld).invert();
-      const { clear } = this.assetRider.seatContact(this.surfaceProbe);
-      if (Number.isFinite(clear) && dt > 0) {
-        // Kontrol integral kecil: koreksi diakumulasi, bukan diterapkan langsung,
-        // supaya umpan balik satu frame tidak berosilasi atau mengangkat dada berlebihan.
-        this.seatOffset = clamp(this.seatOffset + clamp(TUCK_POSE.seatClearance - clear, -0.03, 0.03) * 0.35, -0.06, 0.06);
+      const hipLocal = hipTarget
+        .clone()
+        .applyMatrix4(this.chassis.matrixWorld)
+        .applyMatrix4(this.bodyInverse);
+      // Titik kontak bokong sedikit di belakang pusat pinggul.
+      const seatY = this.topSurface(hipLocal.x, hipLocal.z - 0.02);
+      if (Number.isFinite(seatY)) {
+        hipTarget.y += seatHipCorrection(hipLocal.y, seatY, seatButtDrop(torsoPitch), seatGap);
+      }
+      if (this.assetRider) {
+        const { clear } = this.assetRider.seatContact(this.surfaceProbe);
+        if (Number.isFinite(clear) && dt > 0) {
+          this.seatOffset = clamp(this.seatOffset + clamp(seatGap - clear, -0.03, 0.03) * 0.35, -0.09, 0.09);
+        }
       }
     }
     hipTarget.y += this.seatOffset;
@@ -1112,6 +1150,17 @@ export class BikeModel {
 
     const cb = Math.cos(st);
     const sb = Math.sin(st);
+    // Start berurutan: kaki kiri naik lebih dulu, kaki kanan menyusul setelah jeda.
+    // Jam jeda baru berjalan setelah kaki kiri benar-benar terangkat (bukan sekadar
+    // motor bergerak), lalu meluruh saat motor berhenti. Dengan begitu jeda kiri ->
+    // kanan tetap terbaca berapa pun pelan/kencangnya start.
+    const liftNow = THREE.MathUtils.smoothstep(s.speed, 0.15, 3.2); // 0 = turun, 1 = di pijakan
+    if (dt > 0) {
+      this.footClock = liftNow > 0.35
+        ? Math.min(10, this.footClock + dt)
+        : Math.max(0, this.footClock - dt * 2.5);
+    }
+    const rightLift = THREE.MathUtils.smoothstep(this.footClock, FOOT_LIFT_DELAY, FOOT_LIFT_DELAY + FOOT_LIFT_TIME);
     const assetArms = [];
     const assetLegs = [];
     for (let i = 0; i < 2; i++) {
@@ -1124,19 +1173,23 @@ export class BikeModel {
         ? handSocket.clone()
         : V(g.x * cb + g.z * sb, g.y + 0.012, 0.47 - g.x * sb + g.z * cb);
       const sh = V(0, 0, 0).copy(this.shoulder[i]).applyMatrix4(torso.matrix);
-      const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05);
+      // Saat mengerem pergelangan menekan stang lebih ke depan dan bahu tidak
+      // ditarik mendekat: lengan menahan beban hampir lurus penuh.
+      const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05 + brake * 0.025);
       const reach = TMP.subVectors(wrist, sh).length();
       // Saat mengerem lengan boleh mencapai stang hampir penuh: jangkauan lebih jauh
       // berarti siku lebih lurus, sesuai posisi menahan beban pengereman.
-      const max = (this.U + this.F) * (0.985 + 0.01 * brake * (1 - tuck));
+      const max = (this.U + this.F) * (0.985 + 0.015 * brake * (1 - tuck));
       if (reach > max) sh.lerp(wrist, 1 - max / reach);
       // Siku luar tetap dekat bahu/tangki (tidak mengembang ke samping), siku dalam
       // turun rendah ke arah aspal. Saat lurus & tuck, kedua siku sengaja dirapatkan.
+      // Saat mengerem pole siku ditarik masuk mendekati garis bahu-stang: tekukan
+      // siku menyusut dan lengan tampak lurus menopang badan yang tegap.
       const outer = -side * sgn <= 0 ? ah : 0;
       const armPole = V(
-        side * (0.72 - tuck * 0.6 + inner * 1.15 - outer * 0.08) * (1 - 0.3 * brake),
-        -0.34 - tuck * 0.1 - outer * 0.12 - inner * 0.9 + brake * 0.16,
-        -0.22 + tuck * 0.17 + outer * 0.28 + brake * 0.1,
+        side * (0.72 - tuck * 0.6 + inner * 1.15 - outer * 0.08) * (1 - 0.45 * brake),
+        -0.34 - tuck * 0.1 - outer * 0.12 - inner * 0.9 + brake * 0.22,
+        -0.22 + tuck * 0.17 + outer * 0.28 + brake * 0.14,
       );
       const el = this.solve(sh, wrist, this.U, this.F, armPole, V(0, 0, 0));
       assetArms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armPole.clone() };
@@ -1152,9 +1205,10 @@ export class BikeModel {
       const waveRaw = pose.legWave * (side === -pose.legSide ? 1 : 0);
       const { open, dangle } = legWavePhases(waveRaw);
 
-      // Saat idle/start, kedua kaki turun dari footpeg. Begitu motor melaju, kaki kembali
-      // ke posisi balap di footpeg.
-      const idle = 1 - THREE.MathUtils.smoothstep(s.speed, 0.15, 3.2);
+      // Saat idle/start, kedua kaki turun dari footpeg. Begitu motor melaju, kaki kiri
+      // (i = 0, sisi +x) langsung naik ke posisi balap, sedangkan kaki kanan menunggu
+      // gerbang `rightLift` sehingga baru terangkat setelah jeda start.
+      const idle = 1 - liftNow * (i === 0 ? 1 : rightLift);
       // Basis balap dari socket footpeg Ducati bila tersedia, agar sepatu aset
       // benar-benar menapak footpeg motor aset.
       const footSocket = i === 0 ? sockets?.leftFoot : sockets?.rightFoot;
@@ -1168,12 +1222,22 @@ export class BikeModel {
         0.14 + idle * 0.24 - inner * 0.26 + outer * 0.18,
         0.95 - inner * 0.3,
       );
+      const off = side === this.offFoot.side ? pose.offFoot : 0;
+      if (off > 0.001) {
+        // Kaki keluar dari pijakan dan turun dekat aspal; lintasannya melengkung ke
+        // samping supaya boot tidak menembus fairing.
+        ankle.lerp(V(side * 0.42, 0.11, -0.22), off * (1 - idle));
+        ankle.x += side * 0.08 * Math.sin(Math.PI * off);
+        pole = pole.lerp(V(side * 0.75, 0.3, 0.9), off);
+      }
       if (idle < 0.5) {
         if (open > 0.001) {
-          // Fase 1: paha mengayun keluar dari tangki, lutut terbuka ke samping,
-          // tapi boot masih bertumpu pada pijakan (belum menggantung).
-          pole = pole.lerp(V(side * 1.15, 0.16, 1.25), open * 0.85);
-          ankle.x += side * 0.035 * open;
+          // Fase 1: paha mengayun keluar dari tangki, lutut terbuka penuh ke
+          // samping dan ujung boot memutar keluar di atas pijakan, tapi telapak
+          // masih bertumpu (belum menggantung) — persis gerakan awal leg wave.
+          pole = pole.lerp(V(side * 1.35, 0.2, 1.3), open);
+          ankle.x += side * 0.05 * open;
+          ankle.z += 0.015 * open;
         }
         if (dangle > 0.001) {
           // Fase 2: telapak lepas lalu kaki menggantung bebas di bawah-belakang
@@ -1190,7 +1254,11 @@ export class BikeModel {
       // Pitch positif mengarahkan ujung boot ke bawah (tidak menengadah ke atas).
       // Tanda pitch sama untuk kedua kaki: sumbu lokal tulang foot kanan terbalik,
       // sehingga tanda berlawanan justru membuat boot kanan menengadah.
-      const qRide = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, side * 0.08, 0));
+      // Selama fase membuka lutut, ujung boot ikut memutar keluar (bertumpu pada
+      // bola kaki di pijakan); putaran ini memudar begitu kaki mulai menggantung.
+      const qRide = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(0.45, side * (0.08 + 0.3 * open * (1 - dangle)), 0),
+      );
       let kn = V(0, 0, 0);
 
       const placeLeg = () => {
@@ -1204,12 +1272,9 @@ export class BikeModel {
           boot.quaternion.multiply(KICK_Q.setFromAxisAngle(AXIS_X, gearKick.amount * 0.3));
         }
         if (dangle > 0.001) {
-          // Ujung sepatu diarahkan ke bawah dan sedikit keluar seperti menggantung.
-          const shinDir = V(0, 0, 0).subVectors(kn, ankle).normalize();
-          const toe = V(side * 0.1, -0.96, -0.26).normalize();
-          const zAxis = toe.addScaledVector(shinDir, -toe.dot(shinDir)).normalize();
-          const xAxis = V(0, 0, 0).crossVectors(shinDir, zAxis).normalize();
-          const qWave = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, shinDir, zAxis));
+          // Ujung sepatu menggantung ke depan-bawah dan sedikit KELUAR. Yaw positif
+          // memutar ujung (+z) ke +x, jadi dikalikan `side` selalu menjauhi motor.
+          const qWave = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, side * 0.35, 0, 'YXZ'));
           boot.quaternion.copy(qRide).slerp(qWave, dangle);
         } else {
           boot.quaternion.copy(qRide);
@@ -1274,6 +1339,12 @@ export class BikeModel {
         surface: this.topSurface ? this.surfaceProbe : null,
       });
       if (assetPose?.headPosition) this.head.position.copy(assetPose.headPosition);
+      // Dada yang terlalu dekat tangki dulu diangkat solver hanya di tulang pinggang
+      // (punggung tampak patah). Sebagian besar koreksi itu kini dipindahkan ke
+      // putaran seluruh badan dari pinggul, menyisakan lengkung kecil yang halus.
+      if (dt > 0 && assetPose?.clearance) {
+        this.torsoRelief = clamp(this.torsoRelief + (assetPose.clearance.chestLift - 0.03) * 0.15 * Math.min(2, dt * 60), 0, 0.6);
+      }
       this.riderContacts = assetPose?.contacts ?? null;
       // Celah dada/helm ke permukaan motor (m) + koreksi solver; berguna untuk debug/tes.
       this.riderClearance = assetPose?.clearance ?? null;

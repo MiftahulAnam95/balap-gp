@@ -42,6 +42,7 @@ export interface ReplaySample {
   yawRate: number;
   legWave: number;
   legSide: number;
+  slide: number;
   loc: { s: number };
 }
 

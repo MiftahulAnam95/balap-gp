@@ -9,8 +9,9 @@ const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
  *  8:throttle  9:brakeF  10:brakeR  11:suspF  12:suspR  13:wheelie
  *  14:wheelF  15:wheelR  16:discHeat  17:rpm  18:gear  19:surface
  *  20:latAccel  21:wheelspin  22:s  23:accel  24:yawRate  25:legWave  26:legSide
+ *  27:rearSlide (selip ban belakang saat hard braking)
  */
-const STRIDE = 27;
+const STRIDE = 28;
 const MAX_SECONDS_PER_LAP = 360; // kapasitas aman hingga 6 menit per lap pada 60 Hz
 const MAX_SAMPLES = 60 * MAX_SECONDS_PER_LAP;
 const MAX_STORED_LAPS = 6;
@@ -336,6 +337,7 @@ export class ReplaySystem {
       rpm: 4200,
       gear: 1,
       surface: 0,
+      slide: 0,
       latAccel: 0,
       wheelspin: 0,
       s: 0,
@@ -393,6 +395,7 @@ export class ReplaySystem {
     b[o + 24] = physics.yawRate;
     b[o + 25] = physics.legWave || 0;
     b[o + 26] = physics.legSide || 0;
+    b[o + 27] = physics.rearSlide || 0;
     this.recCount++;
   }
 
@@ -539,6 +542,7 @@ export class ReplaySystem {
     out.yawRate = lerp(data[a + 24], data[b + 24], alpha);
     out.legWave = lerp(data[a + 25], data[b + 25], alpha);
     out.legSide = alpha < 0.5 ? data[a + 26] : data[b + 26];
+    out.slide = lerp(data[a + 27] || 0, data[b + 27] || 0, alpha);
     return out;
   }
 

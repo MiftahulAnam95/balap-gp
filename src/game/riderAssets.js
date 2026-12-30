@@ -668,11 +668,13 @@ export async function loadRiderAssets() {
       // hampir melewati jangkauan lengan; menjaga bahu tetap menempel alami pada dada.
       const clavicle = suit.scene.getObjectByName(`clavicle_${suffix}`);
       const reachNow = shoulder.distanceTo(wrist);
-      const maxReach = (upperLength + lowerLength) * 0.96;
-      // Saat mengerem, bahu tidak ikut maju ke stang: jarak bahu-pergelangan tetap
-      // besar sehingga IK dua tulang menghasilkan siku yang lebih lurus.
-      const retract = 1 - 0.6 * armStretch;
-      const threshold = maxReach * (0.82 + 0.06 * armStretch);
+      // Saat mengerem lengan diizinkan meregang lebih jauh (0,96 -> 0,985 dari
+      // panjang penuh) dan bahu hampir tidak ditarik maju: jarak bahu-pergelangan
+      // tetap besar sehingga IK dua tulang menghasilkan siku yang jauh lebih lurus,
+      // seperti pembalap yang menahan beban pengereman dengan lengan tegang.
+      const maxReach = (upperLength + lowerLength) * (0.96 + 0.025 * armStretch);
+      const retract = 1 - 0.85 * armStretch;
+      const threshold = maxReach * (0.82 + 0.12 * armStretch);
       if (clavicle && reachNow > threshold) {
         const pull = THREE.MathUtils.clamp((reachNow - threshold) / (maxReach * 0.25), 0, 1);
         const desiredShoulder = shoulder.clone().lerp(wrist, 0.22 * pull * retract);
