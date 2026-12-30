@@ -52,7 +52,6 @@ function materialFor(name, textures, tyreNames) {
     mat_mechanics001: { map: textures.mechanics, color: 0xffffff, roughness: 0.52, metalness: 0.35 },
     mat_rim001: { map: textures.rim, color: 0xffffff, roughness: 0.28, metalness: 0.9 },
     mat_chain1_001: { map: textures.chain, color: 0xffffff, roughness: 0.32, metalness: 0.9 },
-    mat_gauge001: { color: 0x10141a, roughness: 0.4, metalness: 0.15 },
   };
   return opaqueMaterial(name, palette[name] ?? { color: 0x555555 });
 }
@@ -123,6 +122,12 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       const source = Array.isArray(object.material) ? object.material[0] : object.material;
       if (source) oldMaterials.add(source);
       const materialName = source?.name ?? 'mat_unknown';
+      if (materialName === 'mat_gauge001') {
+        // Kedua glTF memiliki mesh khusus layar instrumen. Sembunyikan hanya
+        // layarnya, bukan fairing/kaca kokpit atau komponen motor lainnya.
+        object.visible = false;
+        return;
+      }
       if (!materials.has(materialName)) materials.set(materialName, materialFor(materialName, textures, tyreNames));
       const material = materials.get(materialName);
       object.material = material;
