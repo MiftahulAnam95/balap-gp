@@ -51,30 +51,6 @@ canvas {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* Menu: gelap di sisi teks, motor 3D tetap terlihat di kanan. */
-.menu-scrim {
-  background: linear-gradient(90deg, rgb(12 14 19 / 0.96) 0, rgb(12 14 19 / 0.92) 26rem, rgb(12 14 19 / 0.72) 36rem, transparent 56rem);
-}
-
-.menu-home-scrim {
-  background: radial-gradient(ellipse at 58% 48%, rgb(12 14 19 / 0.56) 0%, rgb(12 14 19 / 0.88) 65%, rgb(12 14 19 / 0.96) 100%);
-}
-
-.menu-panel {
-  padding: max(2.25rem, env(safe-area-inset-top)) 2rem max(2.25rem, env(safe-area-inset-bottom)) max(clamp(1.5rem, 4vw, 4rem), env(safe-area-inset-left));
-}
-
-@media (max-height: 540px) {
-  .menu-scrim {
-    background: linear-gradient(90deg, rgb(12 14 19 / 0.96) 0, rgb(12 14 19 / 0.9) 48%, transparent 85%);
-  }
-
-  .menu-panel {
-    max-width: max(23rem, 54vw);
-    padding-block: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-bottom));
-  }
-}
-
 /* Lempeng HUD dengan sudut terpotong */
 .slab {
   background: rgb(12 14 19 / 0.88);
