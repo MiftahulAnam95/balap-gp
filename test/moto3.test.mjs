@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTrack, SURFACE } from '../src/game/track.js';
-import { BikePhysics, TOP_SPEED_KMH } from '../src/game/physics.js';
+import { BikePhysics, RPM_LIMIT, TOP_SPEED_KMH } from '../src/game/physics.js';
 import { Race } from '../src/game/race.js';
 import { RaceReplaySystem } from '../src/game/raceReplay.js';
 import { LapTimer, loadRecord } from '../src/game/lapTimer.js';
@@ -48,11 +48,24 @@ test('profil Moto3 mencapai sekitar setengah kecepatan MotoGP di kedua mode', ()
   const moto3 = new BikePhysics(track, 'moto3');
   assert.equal(gp.topSpeedKmh, TOP_SPEED_KMH.motogp);
   assert.equal(moto3.topSpeedKmh, TOP_SPEED_KMH.moto3);
-  assert.equal(moto3.gearRpm(6, 50), gp.gearRpm(6, 100), 'rasio gigi Moto3 separuh MotoGP');
+  assert.equal(moto3.gearRpm(6, 50), gp.gearRpm(6, 100), 'gigi enam Moto3 tetap separuh MotoGP');
+  assert.ok(moto3.gearRpm(1, 20) < gp.gearRpm(1, 40), 'gigi bawah Moto3 lebih panjang agar upshift tidak beruntun');
+  const upshifts = [];
+  let redline = null;
   for (let i = 0; i < 35 / STEP; i++) {
     gp.step(STEP, GO);
+    const previous = moto3.gear;
     moto3.step(STEP, GO);
+    if (moto3.gear > previous) upshifts.push((i + 1) * STEP);
+    if (redline === null && moto3.rpm >= RPM_LIMIT) redline = (i + 1) * STEP;
+    if (i === 8 / STEP - 1) {
+      assert.ok(moto3.gear < 6, 'di detik 8 belum langsung mencapai gigi tertinggi');
+      assert.ok(moto3.rpm < RPM_LIMIT, 'di detik 8 RPM belum mentok');
+    }
   }
+  assert.equal(upshifts.length, 5, 'transmisi otomatis tetap mencapai gigi enam');
+  assert.ok(upshifts[4] > 8 && upshifts[4] < 11, `gigi enam di ${upshifts[4].toFixed(1)} dtk`);
+  assert.ok(redline > 14 && redline < 25, `RPM maksimum di ${redline?.toFixed(1)} dtk`);
   const gpKmh = gp.v * 3.6;
   const moto3Kmh = moto3.v * 3.6;
   assert.ok(gpKmh > 330 && gpKmh < 356, `MotoGP: ${gpKmh.toFixed(1)} km/jam`);

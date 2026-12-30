@@ -666,7 +666,7 @@ export async function loadRiderAssets(classId = 'motogp') {
     // titik di depannya kira-kira sejauh jarak-depan x sudut, jadi 2-4 iterasi sudah presisi.
     const margin = surface?.margin ?? 0.005;
     const inverseFrame = frameQuaternion.clone().invert();
-    const resolveContact = (bone, lowest) => {
+    const resolveContact = (bone, lowest, refine = false) => {
       let clear = lowest(surface);
       let lift = 0;
       for (let iteration = 0; iteration < 5 && clear < margin; iteration++) {
@@ -674,9 +674,30 @@ export async function loadRiderAssets(classId = 'motogp') {
         const forward = worstPoint.clone().sub(pivot).applyQuaternion(inverseFrame).z;
         if (forward < 0.02) break; // titik di belakang pivot tidak bisa diangkat dengan pitch
         const angle = THREE.MathUtils.clamp((margin - clear) / forward + 0.001, 0, 0.3);
+        const before = refine ? bone.getWorldQuaternion(new THREE.Quaternion()) : null;
         applySpineDelta(bone, -angle, 0, 0);
-        lift += angle;
-        clear = lowest(surface);
+        const nextClear = lowest(surface);
+        if (refine && nextClear > margin + 0.01) {
+          // Helm kecil Moto3 sering melompat 3–5 cm dari windscreen saat satu
+          // langkah 0,3 rad melewati batas geometri. Cari rotasi TERKECIL yang
+          // aman agar kepala tetap menunduk tanpa menembus kaca/tangki.
+          let lo = 0;
+          let hi = angle;
+          for (let i = 0; i < 5; i++) {
+            const mid = (lo + hi) * 0.5;
+            setWorldQuaternion(bone, before, temporary);
+            applySpineDelta(bone, -mid, 0, 0);
+            if (lowest(surface) >= margin) hi = mid;
+            else lo = mid;
+          }
+          setWorldQuaternion(bone, before, temporary);
+          applySpineDelta(bone, -hi, 0, 0);
+          clear = lowest(surface);
+          lift += hi;
+        } else {
+          lift += angle;
+          clear = nextClear;
+        }
       }
       return { clear, lift };
     };
@@ -864,7 +885,7 @@ export async function loadRiderAssets(classId = 'motogp') {
       // tangki, dash, maupun windscreen: angkat kepala dari pangkal leher bila perlu.
       const neckPivot = neck01Bone || neckRootBone;
       if (surface && helmetAnchor && neckPivot && helmetProbes.length) {
-        const result = resolveContact(neckPivot, lowestHelmet);
+        const result = resolveContact(neckPivot, lowestHelmet, classId === 'moto3');
         clearance.helmet = result.clear;
         clearance.helmetLift = result.lift;
         root.updateWorldMatrix(true, true);

@@ -14,11 +14,12 @@ export const loadHondaAsset = createBikeAssetLoader({
   textureUrls: { livery: liveryUrl, brake: brakeUrl, cockpit: cockpitUrl, mechanics: mechanicsUrl, rim: rimUrl, tyre: tyreUrl },
   tyreMaterials: ['mat_BackTyre007_001', 'mat_FrontTyre007_001'],
   repeat: { livery: 's', cockpit: 't' }, // UV Honda di luar 0..1 (livery U 1..2, cockpit V 1..2)
-  // Honda glTF tidak memiliki SOCKET_RIDER/FOOT. Posisi ini mengikuti ukuran
-  // Honda: wheelbase 1,19 m, jok pada x -0,25 y ~0,77, grip dari BONE_L/R_GRIP.
+  // Honda glTF tidak memiliki SOCKET_RIDER/FOOT. Pangkal pinggul diletakkan
+  // di tengah-belakang jok Honda, bukan di tepi tangki: di posisi terlalu maju
+  // dada/helm menabrak windscreen, sehingga solver justru menegakkan rider saat tuck.
   // +x pada aset = depan, -z = kiri; loadBikeAsset memutarnya ke sumbu game.
   virtualSockets: {
-    rider: [-0.25, 0.86, 0],
+    rider: [-0.40, 0.86, 0],
     leftFoot: [-0.26, 0.46, -0.19],
     rightFoot: [-0.26, 0.46, 0.19],
   },
