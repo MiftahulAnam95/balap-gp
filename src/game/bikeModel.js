@@ -3,13 +3,14 @@ import { SURFACE } from './track.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
 import { loadDucatiAsset } from './ducatiModel.js';
+import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
-import { RiderPaint } from './riders.js';
+import { RiderPaint, findRider } from './riders.js';
 import { legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection } from './riderPose.js';
 
 /**
- * Ducati + rider dari aset glTF di folder "bahan 3d", dengan motor/pembalap
- * prosedural sebagai fallback selama aset dimuat atau bila gagal dimuat.
+ * Ducati MotoGP / Honda Moto3 + rider dari aset glTF di folder "bahan 3d",
+ * dengan motor/pembalap prosedural sebagai fallback selama aset dimuat.
  * Ruang lokal: +z depan, +y atas, sisi kanan motor = -x. Satuan meter.
  */
 
@@ -342,10 +343,10 @@ function discGeometry(rOut, rIn, x) {
   return ring.rotateZ(Math.PI / 2).translate(x, 0, 0);
 }
 
-let ducatiTopSurface = null;
+const assetTopSurfaces = new Map();
 
 export class BikeModel {
-  constructor() {
+  constructor(rider = findRider()) {
     this.paint = new RiderPaint();
     this.root = new THREE.Group(); // posisi dunia + yaw
     this.lean = new THREE.Group(); // rebah
@@ -409,8 +410,10 @@ export class BikeModel {
     });
     this.contact = this.add(this.root, new THREE.PlaneGeometry(1.28, 2.56).rotateX(-Math.PI / 2), this.M.contact);
     this.contact.position.y = 0.013;
-    this.ducati = null;
-    this.ducatiSockets = null;
+    this.motorAsset = null;
+    this.motorSockets = null;
+    this.classId = null;
+    this.assetVersion = 0;
     this.groundY = 0; // tinggi permukaan di bawah motor (diatur Game per frame)
     this.torsoRelief = 0; // rad, badan diangkat utuh dari pinggul bila dada mengenai tangki
     this.offFoot = { time: 0, grace: 0, side: -1, down: false }; // kaki kanan turun di rumput/gravel
@@ -427,8 +430,7 @@ export class BikeModel {
       height: (x, z) => (this.topSurface ? this.topSurface(x, z) : -Infinity),
       maxHeight: -Infinity,
     };
-    // Peta dari motor procedural sebagai fallback (mis. Ducati gagal dimuat), supaya rider
-    // aset tetap tidak menembus tangki saat tuck. Diganti peta Ducati begitu aset siap.
+    // Peta motor prosedural sebagai fallback, diganti peta kelas yang aktif saat siap.
     try {
       const riderRoot = this.rider;
       this.topSurface = buildTopSurface(this.body, this.body, (mesh) => {
@@ -440,12 +442,13 @@ export class BikeModel {
       this.topSurface = null;
       console.error('Gagal membangun permukaan kontak motor procedural.', error);
     }
+    this.proceduralTopSurface = this.topSurface;
     this.assetRider = null;
     this.riderContacts = null;
     this.firstPerson = false;
     this.disposed = false;
     this.lastState = null;
-    // Motor procedural disembunyikan setelah Ducati siap; pembalap dan dash tetap dipakai.
+    // Motor procedural disembunyikan setelah aset siap; pembalap dan dash tetap dipakai.
     this.legacyMotorObjects = [
       // chassis adalah induk pembalap, jadi tidak boleh ikut disembunyikan.
       ...this.body.children.filter((o) => o !== this.chassis),
@@ -457,48 +460,47 @@ export class BikeModel {
     this.gearKickDir = 1;
     this.kv = V(0, 0, 0);
     this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0, legWave: 0, legSide: 0 });
-    this.loadDucati();
-    this.loadRiderAssets();
+    this.setRider(rider);
   }
 
-  async loadDucati() {
+  async loadMotor(classId, version) {
     try {
-      const asset = await loadDucatiAsset();
-      if (this.disposed) {
-        asset.dispose();
+      const asset = await (classId === 'moto3' ? loadHondaAsset() : loadDucatiAsset());
+      if (this.disposed || version !== this.assetVersion) {
+        asset.dispose(); // class diganti saat permintaan lama masih berjalan
         return;
       }
-      // Pastikan pembalap tetap aktif meskipun motor procedural diganti.
+      // Pembalap dan dashboard procedural tetap dipakai; hanya motor diganti.
       this.chassis.visible = true;
       this.rider.visible = true;
       for (const object of this.legacyMotorObjects) object.visible = false;
       this.screen.visible = false;
       this.paint.attach(asset.liveryMaterial, 'livery');
       this.body.add(asset.root);
-      this.ducati = asset;
-      this.ducatiSockets = asset.sockets;
-      this.ducati.pose(0, 0, 0);
+      this.motorAsset = asset;
+      this.motorSockets = asset.sockets;
+      asset.pose(0, 0, 0);
       try {
-        // Peta kontak identik untuk semua motor: dihitung sekali, dipakai bersama.
-        this.topSurface = ducatiTopSurface ??= buildTopSurface(asset.root, this.body);
+        // Peta kontak identik untuk semua motor dalam satu kelas: hitung sekali.
+        if (!assetTopSurfaces.has(classId)) assetTopSurfaces.set(classId, buildTopSurface(asset.root, this.body));
+        this.topSurface = assetTopSurfaces.get(classId);
         this.surfaceProbe.maxHeight = this.topSurface.maxHeight;
       } catch (error) {
-        // Tanpa peta permukaan, pose tetap jalan hanya tanpa solver kontak tangki.
-        this.topSurface = null;
+        this.topSurface = null; // hanya solver kontak tangki yang dimatikan
         console.error('Gagal membangun permukaan kontak motor.', error);
       }
       if (this.lastState) this.update(0, this.lastState);
     } catch (error) {
-      // Tetap pakai motor procedural jika aset tidak bisa dimuat.
-      console.error('Gagal memuat model Ducati; menggunakan motor procedural.', error);
+      if (version === this.assetVersion && !this.disposed)
+        console.error(`Gagal memuat model ${classId}; menggunakan motor procedural.`, error);
     }
   }
 
-  async loadRiderAssets() {
+  async loadRiderAssets(classId, version) {
     let asset = null;
     try {
-      asset = await loadRiderAssetModels();
-      if (this.disposed) {
+      asset = await loadRiderAssetModels(classId);
+      if (this.disposed || version !== this.assetVersion) {
         asset.dispose();
         return;
       }
@@ -508,14 +510,15 @@ export class BikeModel {
       this.setFirstPerson(this.firstPerson);
       if (this.lastState) this.update(0, this.lastState);
     } catch (error) {
-      // Jangan tinggalkan aset setengah jadi: fallback harus tetap terlihat.
       if (asset) {
         this.chassis.remove(asset.root);
         asset.dispose();
       }
-      this.assetRider = null;
-      this.setFirstPerson(this.firstPerson);
-      console.error('Gagal memuat suit/boots rider; menggunakan rider procedural.', error);
+      if (version === this.assetVersion && !this.disposed) {
+        this.assetRider = null;
+        this.setFirstPerson(this.firstPerson);
+        console.error('Gagal memuat suit/boots rider; menggunakan rider procedural.', error);
+      }
     }
   }
 
@@ -882,9 +885,26 @@ export class BikeModel {
     mesh.quaternion.setFromUnitVectors(UP, TMP.subVectors(to, from).normalize());
   }
 
-  /** Ganti livery motor dan perlengkapan rider; tidak memengaruhi fisika. */
+  /** Warna berganti langsung; kelas berganti aset dengan fallback selama loading. */
   setRider(rider) {
     this.paint.set(rider);
+    if (this.classId === rider.classId) return;
+    this.classId = rider.classId;
+    const version = ++this.assetVersion;
+    this.motorAsset?.root.removeFromParent();
+    this.motorAsset?.dispose();
+    this.motorAsset = null;
+    this.motorSockets = null;
+    this.assetRider?.root.removeFromParent();
+    this.assetRider?.dispose();
+    this.assetRider = null;
+    for (const object of this.legacyMotorObjects) object.visible = true;
+    this.topSurface = this.proceduralTopSurface;
+    this.surfaceProbe.maxHeight = this.topSurface?.maxHeight ?? -Infinity;
+    this.seatOffset = this.torsoRelief = 0;
+    this.setFirstPerson(this.firstPerson);
+    void this.loadMotor(this.classId, version);
+    void this.loadRiderAssets(this.classId, version);
   }
 
   setFirstPerson(on) {
@@ -895,13 +915,13 @@ export class BikeModel {
     this.torso.visible = !assetMode && !on;
     for (const m of [...this.upper, ...this.fore, ...this.hands]) m.visible = !assetMode;
     for (const m of [...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !assetMode && !on;
-    this.screen.visible = !this.ducati;
+    this.screen.visible = !this.motorAsset;
   }
 
   /**
    * Turunkan poros rebah sampai titik terendah ban yang TERLIHAT menyentuh tanah.
-   * Ban Ducati memakai titik ruang bone (lihat ducatiModel.js); ban prosedural hanya
-   * dipakai bila aset Ducati tidak ada. groundY = tinggi permukaan di bawah motor
+   * Ban aset memakai titik ruang bone (lihat bikeAssetLoader.js); ban prosedural
+   * hanya dipakai bila aset kelas belum dimuat. groundY = tinggi permukaan di bawah motor
    * (rumput sedikit lebih rendah daripada aspal).
    */
   alignGroundContact(wheelie = 0) {
@@ -914,7 +934,7 @@ export class BikeModel {
       }
       return minY;
     };
-    const asset = this.ducati?.tyreContacts;
+    const asset = this.motorAsset?.tyreContacts;
     const lowest = (side) => {
       if (asset?.[side].length)
         return asset[side].reduce((m, c) => Math.min(m, lowestOf(c.points, c.bone.matrixWorld.elements)), Infinity);
@@ -1017,20 +1037,20 @@ export class BikeModel {
     const st = -s.steer * (0.05 + 0.2 * slow) - s.lean * 0.045;
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
-    // Putar ban, velg, cakram rem, dan setir pada model Ducati glTF asli setiap frame!
-    this.ducati?.pose(s.wheelF, s.wheelR, st);
+    // Putar ban, velg, cakram rem, dan setir pada model glTF asli setiap frame!
+    this.motorAsset?.pose(s.wheelF, s.wheelR, st);
     this.alignGroundContact(w);
     this.contact.position.x = -Math.sin(s.lean) * 0.06;
     this.contact.material.opacity = 1 - 4 * Math.abs(w);
 
-    // Titik duduk, footpeg, dan grip dari model Ducati (diubah ke ruang chassis).
+    // Titik duduk, footpeg, dan grip motor aktif (diubah ke ruang chassis).
     this.chassis.updateWorldMatrix(true, false);
     const chassisInverse = this.chassis.matrixWorld.clone().invert();
     let sockets = null;
-    if (this.ducatiSockets) {
-      this.ducati.root.updateWorldMatrix(true, true);
+    if (this.motorSockets) {
+      this.motorAsset.root.updateWorldMatrix(true, true);
       const readSocket = (key) => {
-        const object = this.ducatiSockets[key];
+        const object = this.motorSockets[key];
         return object ? object.getWorldPosition(V(0, 0, 0)).applyMatrix4(chassisInverse) : null;
       };
       sockets = {
@@ -1044,7 +1064,7 @@ export class BikeModel {
 
     const discGlow = s.disc * s.disc * 2.6;
     this.M.disc.emissiveIntensity = discGlow;
-    if (this.ducati?.brakeMaterial) this.ducati.brakeMaterial.emissiveIntensity = discGlow;
+    if (this.motorAsset?.brakeMaterial) this.motorAsset.brakeMaterial.emissiveIntensity = discGlow;
 
     // ---- pose pembalap: hang-off ala MotoGP
     // Badan bergeser jauh ke sisi dalam, kepala turun ke dekat stang bagian dalam,
@@ -1101,7 +1121,7 @@ export class BikeModel {
       seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward,
     );
     // Kontak bokong-jok diselesaikan dua lapis supaya tidak mengambang:
-    // 1) Feed-forward analitik: tinggi permukaan jok pada peta Ducati tepat di
+    // 1) Feed-forward analitik: tinggi permukaan jok pada peta motor aktif tepat di
     //    bawah pinggul (x,z) dipakai menempatkan pinggul agar titik terendah
     //    bokong menyisakan `seatClearance` di atas jok, memakai model offset
     //    bokong seatButtDrop/seatHipCorrection (riderPose.js). Tanpa lag,
@@ -1212,7 +1232,7 @@ export class BikeModel {
       // (i = 0, sisi +x) langsung naik ke posisi balap, sedangkan kaki kanan menunggu
       // gerbang `rightLift` sehingga baru terangkat setelah jeda start.
       const idle = 1 - liftNow * (i === 0 ? 1 : rightLift);
-      // Basis balap dari socket footpeg Ducati bila tersedia, agar sepatu aset
+      // Basis balap dari socket footpeg motor bila tersedia, agar sepatu aset
       // benar-benar menapak footpeg motor aset.
       const footSocket = i === 0 ? sockets?.leftFoot : sockets?.rightFoot;
       const ankleRide = footSocket ? footSocket.clone() : V(side * 0.225, 0.505, -0.4);
@@ -1357,9 +1377,9 @@ export class BikeModel {
   dispose() {
     this.disposed = true;
     this.root.traverse((o) => {
-      if (o.geometry && !o.userData.ducatiAsset && !o.userData.riderAsset) o.geometry.dispose();
+      if (o.geometry && !o.userData.motorAsset && !o.userData.riderAsset) o.geometry.dispose();
     });
-    this.ducati?.dispose();
+    this.motorAsset?.dispose();
     this.assetRider?.dispose();
     this.paint.dispose();
     for (const m of Object.values(this.M)) {

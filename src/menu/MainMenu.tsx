@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { ArrowLeft, ArrowRight, Flag, SlidersHorizontal, Users } from "lucide-react";
 import { formatTime, loadRecord } from "../game/lapTimer.js";
 import { findRider } from "../game/riders.js";
+import { classLabel } from "../game/classes.js";
 import { trackPreview } from "../game/trackPreview.js";
 import { Controls } from "../ui";
 import type { RaceOptions } from "../game/race.js";
@@ -81,9 +82,10 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
   const panel = useRef<HTMLElement>(null);
   const lastScreen = useRef<Screen>("home");
 
-  const rider = useMemo(() => findRider(setup.riderId), [setup.riderId]);
+  const rider = useMemo(() => findRider(setup.riderId, setup.classId), [setup.riderId, setup.classId]);
   const track = useMemo(() => trackPreview(setup.trackId), [setup.trackId]);
-  const record = useMemo(() => loadRecord(setup.trackId), [setup.trackId]);
+  const record = useMemo(() => loadRecord(setup.trackId, setup.classId), [setup.trackId, setup.classId]);
+  const solo = setup.classId === "moto3";
 
   const open = (next: Screen) => {
     lastScreen.current = screen;
@@ -142,7 +144,7 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
               Balap<span className="text-lime"> GP</span>
             </h1>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <StatusPill dotColor={rider.main} label={`#${rider.number} ${rider.name}`} onClick={() => open("timeattack")} />
+              <StatusPill dotColor={rider.main} label={`${classLabel(setup.classId)} · #${rider.number} ${rider.name}`} onClick={() => open("timeattack")} />
               <StatusPill dotClass="bg-paper" label={track.name} onClick={() => open("timeattack")} />
               <StatusPill
                 dotClass={muted ? "bg-mute" : "bg-gain"}
@@ -158,7 +160,7 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
             className="mx-auto my-auto flex min-h-0 w-full max-w-[70rem] flex-1 items-center justify-center py-4 short:py-2"
           >
             <div className="grid h-[clamp(20rem,56vh,29rem)] w-full grid-cols-[0.95fr_1.22fr_1.25fr] gap-3.5 sm:gap-4 short:h-full short:gap-2.5">
-              {/* Kolom 1: Quick Race melawan 5 AI */}
+              {/* Quick Race: MotoGP melawan 5 AI; Moto3 solo. */}
               <button
                 type="button"
                 data-screen="quickrace"
@@ -167,13 +169,13 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="tnum inline-flex items-center rounded-full bg-ink px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-paper short:px-2 short:py-0.5 short:text-[10px]">
-                    5 AI · {race.difficulty}%
+                    {solo ? "Moto3 · Solo" : `MotoGP · 5 AI · ${race.difficulty}%`}
                   </span>
                   <Flag className="size-5 shrink-0 text-ink/60 short:size-4" strokeWidth={2.2} aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
                   <p className="tnum truncate text-xs font-bold text-ink/65 sm:text-sm short:text-[11px]">
-                    {difficultyLevel(race.difficulty).name} · {race.laps} lap · start P{race.gridPos}
+                    {solo ? `${race.laps} lap · start P1` : `${difficultyLevel(race.difficulty).name} · ${race.laps} lap · start P${race.gridPos}`}
                   </p>
                   <div className="mt-2 flex items-end justify-between gap-3 short:mt-1">
                     <div>
@@ -181,7 +183,7 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
                         Quick Race
                       </span>
                       <span className="mt-1.5 block text-sm font-medium text-ink/65 short:hidden">
-                        Balapan dari grid melawan AI.
+                        {solo ? "Balapan solo bersama Veda." : "Balapan dari grid melawan AI."}
                       </span>
                     </div>
                     <ArrowRight
@@ -222,7 +224,7 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
 
                 <div className="min-w-0">
                   <p className="truncate text-xs font-bold text-paper/80 sm:text-sm short:text-[11px]">
-                    #{rider.number} {rider.name} · {track.name}
+                    {classLabel(setup.classId)} · #{rider.number} {rider.name} · {track.name}
                   </p>
                   {record !== null && (
                     <p className="tnum mt-0.5 text-xs font-extrabold text-paper/70 short:hidden">
@@ -310,12 +312,12 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
               <StatusPill dotClass="bg-paper/70" label="Enter Buka" />
             </div>
             <div className="hidden items-center gap-2 [@media(pointer:coarse)]:flex">
-              <StatusPill dotClass="bg-lime" label="6 Rider" />
+              <StatusPill dotClass="bg-lime" label={solo ? "Moto3 · 1 Rider" : "MotoGP · 6 Rider"} />
               <StatusPill dotClass="bg-paper/70" label="3 Sirkuit" />
             </div>
             {record !== null && (
               <p className="tnum text-xs font-semibold text-mute">
-                Rekor {track.name}: <span className="text-paper">{formatTime(record)}</span>
+                Rekor {classLabel(setup.classId)} · {track.name}: <span className="text-paper">{formatTime(record)}</span>
               </p>
             )}
           </footer>
@@ -347,7 +349,7 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
               {...setup}
               onStart={onStartRace}
               startLabel="Ke grid start"
-              extra={<RaceOptionsForm value={race} onChange={onRaceOptions} />}
+              extra={<RaceOptionsForm value={race} onChange={onRaceOptions} classId={setup.classId} />}
             />
           </>
         )}

@@ -105,6 +105,27 @@
   min-width: 0;
 }
 
+.results-main.solo {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 850px);
+  margin: 0 auto;
+}
+
+.results-main.solo .results-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.results-solo-rider {
+  display: flex;
+  align-items: center;
+  gap: 1.2em;
+  padding: 1.2em;
+  border-left: 0.4em solid var(--livery);
+  background: rgb(244 242 236 / 0.09);
+}
+
+.results-solo-number { font-size: 2.8em; font-weight: 900; color: var(--color-hot); }
+.results-solo-rider strong { font-size: 1.3em; }
+.results-solo-rider p { color: var(--color-mute); }
+
 /* ---- Podium ---- */
 .results-podium {
   display: flex;

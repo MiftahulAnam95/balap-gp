@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
-// Geometri dan rig dipakai semua rider; tekstur saat ini adalah livery Marc Márquez.
+import { normalizeClass } from './classes.js';
+// Geometri suit/boots dan rig dipakai lintas kelas; atlas dan helm mengikuti rider.
 import suitModelUrl from '../../bahan 3d/shared/suit/suit001_male.gltf?url';
 import suitBinaryUrl from '../../bahan 3d/shared/suit/suit001_male.bin?url';
 import suitTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Suit.png?url';
@@ -14,6 +15,14 @@ import helmetTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/
 import visorModelUrl from '../../bahan 3d/shared/helmet/shoei spr pro/visorClosed078.gltf?url';
 import visorBinaryUrl from '../../bahan 3d/shared/helmet/shoei spr pro/visorClosed078.bin?url';
 import visorTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Visor.png?url';
+import araiHelmetModelUrl from '../../bahan 3d/shared/helmet/arai rx7v/helmet063.gltf?url';
+import araiHelmetBinaryUrl from '../../bahan 3d/shared/helmet/arai rx7v/helmet063.bin?url';
+import araiVisorModelUrl from '../../bahan 3d/shared/helmet/arai rx7v/visorClosed063.gltf?url';
+import araiVisorBinaryUrl from '../../bahan 3d/shared/helmet/arai rx7v/visorClosed063.bin?url';
+import vedaSuitTextureUrl from '../../bahan 3d/moto3/riders texture/veda pratama/Veda Pratama Suit.png?url';
+import vedaBootsTextureUrl from '../../bahan 3d/moto3/riders texture/veda pratama/Veda Pratama Boots.png?url';
+import vedaHelmetTextureUrl from '../../bahan 3d/moto3/riders texture/veda pratama/Veda Pratama Helmet.png?url';
+import vedaVisorTextureUrl from '../../bahan 3d/moto3/riders texture/veda pratama/Veda Pratama Visor.png?url';
 
 function loadTexture(loader, url) {
   return loader.loadAsync(url).then((texture) => {
@@ -250,24 +259,28 @@ function soleProbes(scene, suffix) {
  * Muat suit, boots, helm, dan visor asli serta retarget skeleton ke pose game.
  * Semua target yang diterima pose() berada di ruang lokal induk AssetRider.
  */
-let shared = null;
+const shared = new Map();
 
-/** Suit, boots, helm, dan teksturnya dimuat satu kali; tiap rider meng-clone skeleton-nya saja. */
-function loadShared() {
-  shared ??= loadSharedOnce().catch((error) => {
-    shared = null;
-    throw error;
-  });
-  return shared;
+/** Per kelas dimuat sekali; klon skeleton tiap rider menggunakan geometri/atlas yang sama. */
+function loadShared(classId) {
+  const key = normalizeClass(classId);
+  if (!shared.has(key)) {
+    shared.set(key, loadSharedOnce(key).catch((error) => {
+      shared.delete(key); // kegagalan jaringan boleh dicoba lagi
+      throw error;
+    }));
+  }
+  return shared.get(key);
 }
 
-async function loadSharedOnce() {
+async function loadSharedOnce(classId) {
+  const moto3 = classId === 'moto3';
   const manager = new THREE.LoadingManager();
   const urls = new Map([
     ['suit001_male.bin', suitBinaryUrl],
     ['boots024.bin', bootsBinaryUrl],
-    ['helmet078.bin', helmetBinaryUrl],
-    ['visorClosed078.bin', visorBinaryUrl],
+    [moto3 ? 'helmet063.bin' : 'helmet078.bin', moto3 ? araiHelmetBinaryUrl : helmetBinaryUrl],
+    [moto3 ? 'visorClosed063.bin' : 'visorClosed078.bin', moto3 ? araiVisorBinaryUrl : visorBinaryUrl],
   ]);
   manager.setURLModifier((url) => {
     for (const [key, value] of urls) if (url.includes(key)) return value;
@@ -278,12 +291,12 @@ async function loadSharedOnce() {
   const [suit, boots, helmet, visor, suitTexture, bootsTexture, helmetTexture, visorTexture] = await Promise.all([
     loader.loadAsync(suitModelUrl),
     loader.loadAsync(bootsModelUrl),
-    loader.loadAsync(helmetModelUrl),
-    loader.loadAsync(visorModelUrl),
-    loadTexture(textureLoader, suitTextureUrl),
-    loadTexture(textureLoader, bootsTextureUrl),
-    loadTexture(textureLoader, helmetTextureUrl),
-    loadTexture(textureLoader, visorTextureUrl),
+    loader.loadAsync(moto3 ? araiHelmetModelUrl : helmetModelUrl),
+    loader.loadAsync(moto3 ? araiVisorModelUrl : visorModelUrl),
+    loadTexture(textureLoader, moto3 ? vedaSuitTextureUrl : suitTextureUrl),
+    loadTexture(textureLoader, moto3 ? vedaBootsTextureUrl : bootsTextureUrl),
+    loadTexture(textureLoader, moto3 ? vedaHelmetTextureUrl : helmetTextureUrl),
+    loadTexture(textureLoader, moto3 ? vedaVisorTextureUrl : visorTextureUrl),
   ]);
   const scenes = { suit: suit.scene, boots: boots.scene, helmet: helmet.scene, visor: visor.scene };
   const textures = { suitTexture, bootsTexture, helmetTexture, visorTexture };
@@ -297,8 +310,8 @@ async function loadSharedOnce() {
   return { scenes, textures };
 }
 
-export async function loadRiderAssets() {
-  const source = await loadShared();
+export async function loadRiderAssets(classId = 'motogp') {
+  const source = await loadShared(classId);
   const { suitTexture, bootsTexture, helmetTexture, visorTexture } = source.textures;
   const suit = { scene: cloneSkinned(source.scenes.suit) };
   const boots = { scene: cloneSkinned(source.scenes.boots) };

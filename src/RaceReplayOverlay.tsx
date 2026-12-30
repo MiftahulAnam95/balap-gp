@@ -3,6 +3,7 @@ import { Camera, ChevronDown, Eye, EyeOff, Flag, Pause, Play, Repeat } from "luc
 import type { Game } from "./game/game.js";
 import { REPLAY_MODES, type ReplayModeId } from "./game/replay.js";
 import { formatTime } from "./game/lapTimer.js";
+import { classLabel } from "./game/classes.js";
 import { syncRange, type ReplayOverlayHandle } from "./ReplayOverlay";
 
 const SHORT_NAMES: Record<ReplayModeId, string> = {
@@ -38,6 +39,7 @@ export function RaceReplayOverlay({ game, ref }: { game: Game; ref: Ref<ReplayOv
   }));
 
   if (!clip) return null;
+  const solo = clip.riders.length === 1;
   const playerFinish = clip.riders[0]?.finishTime ?? clip.duration;
   const winnerFinish = Math.min(...clip.riders.map((r) => r.finishTime ?? clip.duration));
 
@@ -76,10 +78,10 @@ export function RaceReplayOverlay({ game, ref }: { game: Game; ref: Ref<ReplayOv
               </span>
             </div>
             <div className="replay-track mt-[0.2em] text-[0.8em] text-mute">
-              {game.track.name.replace("Sirkuit ", "").replace(" International Circuit", "")} · AI {clip.difficulty}% · {clip.laps} lap
+              {classLabel(game.classId)} · {game.track.name.replace("Sirkuit ", "").replace(" International Circuit", "")} · {solo ? "Solo" : `AI ${clip.difficulty}%`} · {clip.laps} lap
             </div>
             <div ref={focusLine} className="replay-focus mt-[0.45em] border-t-2 border-hot pt-[0.45em] text-[0.82em] font-bold" />
-            <div className="replay-riders mt-[0.55em] flex flex-wrap gap-1" role="group" aria-label="Pilih rider yang diikuti">
+            {!solo && <div className="replay-riders mt-[0.55em] flex flex-wrap gap-1" role="group" aria-label="Pilih rider yang diikuti">
               {clip.riders.map((r, i) => (
                 <button
                   key={r.info.id}
@@ -95,7 +97,7 @@ export function RaceReplayOverlay({ game, ref }: { game: Game; ref: Ref<ReplayOv
                   <span className="replay-rider-code">{code(r.info.name)}</span>
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
         )}
         <div className="replay-actions pointer-events-auto flex items-center gap-1">
@@ -115,11 +117,11 @@ export function RaceReplayOverlay({ game, ref }: { game: Game; ref: Ref<ReplayOv
         <div className="replay-strip pointer-events-auto absolute bg-ink/90">
           <div className="replay-highlights flex items-center gap-1 text-[0.78em] font-bold">
             <button type="button" onClick={() => jump(0, 0)}>Start</button>
-            <button type="button" onClick={nextPass} disabled={!focusPasses.length} title={focusPasses.length ? "Lompat ke salipan berikutnya" : "Tidak ada salipan untuk rider ini"}><Repeat size={13} /> Salipan</button>
+            {!solo && <button type="button" onClick={nextPass} disabled={!focusPasses.length} title={focusPasses.length ? "Lompat ke salipan berikutnya" : "Tidak ada salipan untuk rider ini"}><Repeat size={13} /> Salipan</button>}
             <button type="button" onClick={() => jump(Math.max(0, winnerFinish - 1.5), clip.riders.findIndex((r) => r.finishTime === winnerFinish))}>
-              <Flag size={13} /> Menang
+              <Flag size={13} /> {solo ? "Finish" : "Menang"}
             </button>
-            <button type="button" onClick={() => jump(Math.max(0, playerFinish - 1.5), 0)}>Finish saya</button>
+            {!solo && <button type="button" onClick={() => jump(Math.max(0, playerFinish - 1.5), 0)}>Finish saya</button>}
           </div>
           <div className="replay-timeline tnum relative flex items-center gap-3 font-bold">
             <span ref={time}>{formatTime(rp.time)}</span>

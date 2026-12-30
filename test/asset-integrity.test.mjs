@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const loaders = ['src/game/ducatiModel.js', 'src/game/riderAssets.js'];
+const loaders = ['src/game/ducatiModel.js', 'src/game/hondaModel.js', 'src/game/riderAssets.js'];
 
 // Model glTF memakai buffer/tekstur eksternal. Jika update menghapus aset tersebut,
 // Vite gagal membangun di Vercel meskipun file .gltf-nya masih ada.
@@ -21,7 +21,7 @@ test('all 3D files imported by Vite remain available', () => {
       count++;
     }
   }
-  assert.ok(count >= 21, 'Ducati, rider, and shared tyre assets should all be checked');
+  assert.ok(count >= 37, 'Ducati/Honda, both rider textures, helmets, and shared tyres should be checked');
 });
 
 // Tekstur tidak tertanam di glTF; loader memasangnya ke material menurut kelas/rider.
@@ -64,10 +64,70 @@ test('MotoGP Ducati and Marc assets come from their class and shared folders', (
   }
 });
 
+test('Moto3 Honda, Veda, Arai, and shared suit/boots come from their correct folders', () => {
+  const required = {
+    'src/game/hondaModel.js': [
+      'moto3/bikes/honda/chassis301.gltf',
+      'moto3/bikes/honda/chassis301.bin',
+      'moto3/bikes/honda/texture/brake001_d.png',
+      'moto3/bikes/honda/texture/cockpit001_d.png',
+      'moto3/bikes/honda/texture/mechanics001_d.png',
+      'moto3/bikes/honda/texture/rim001_d.png',
+      'moto3/riders texture/veda pratama/Veda Pratam Bike.png',
+      'shared/tyre/moto3/SlickTyre_000_d.png',
+    ],
+    'src/game/riderAssets.js': [
+      'shared/suit/suit001_male.gltf',
+      'shared/boots/alpinestars/boots024.gltf',
+      'shared/helmet/arai rx7v/helmet063.gltf',
+      'shared/helmet/arai rx7v/helmet063.bin',
+      'shared/helmet/arai rx7v/visorClosed063.gltf',
+      'shared/helmet/arai rx7v/visorClosed063.bin',
+      'moto3/riders texture/veda pratama/Veda Pratama Suit.png',
+      'moto3/riders texture/veda pratama/Veda Pratama Boots.png',
+      'moto3/riders texture/veda pratama/Veda Pratama Helmet.png',
+      'moto3/riders texture/veda pratama/Veda Pratama Visor.png',
+    ],
+  };
+  for (const [loader, assets] of Object.entries(required)) {
+    const source = readFileSync(resolve(root, loader), 'utf8');
+    const imports = new Set([...source.matchAll(/from ['"]([^'"]+\.(?:gltf|bin|png)\?url)['"]/g)].map(([, url]) => url));
+    for (const asset of assets)
+      assert.ok(imports.has(`../../bahan 3d/${asset}?url`), `${loader} should import ${asset}`);
+  }
+  const honda = JSON.parse(readFileSync(resolve(root, 'bahan 3d/moto3/bikes/honda/chassis301.gltf'), 'utf8'));
+  const names = new Set(honda.materials.map((m) => m.name));
+  assert.ok(names.has('mat_BackTyre007_001') && names.has('mat_FrontTyre007_001'), 'both Honda tyres need the Moto3 atlas');
+  assert.ok(names.has('mat_livery001'), 'Honda fairing needs Veda livery');
+});
+
+test('Honda livery UV 1..2 uses repeat wrapping, not a single clamped grey pixel', () => {
+  const hondaPath = resolve(root, 'bahan 3d/moto3/bikes/honda/chassis301.gltf');
+  const document = JSON.parse(readFileSync(hondaPath, 'utf8'));
+  const livery = document.meshes[0].primitives.find((primitive) =>
+    document.materials[primitive.material].name === 'mat_livery001');
+  const accessor = document.accessors[livery.attributes.TEXCOORD_0];
+  const view = document.bufferViews[accessor.bufferView];
+  const bin = readFileSync(resolve(root, dirname(hondaPath), document.buffers[0].uri));
+  let lowestU = Infinity;
+  let highestU = -Infinity;
+  for (let i = 0; i < accessor.count; i++) {
+    const u = bin.readFloatLE((view.byteOffset ?? 0) + (accessor.byteOffset ?? 0) + i * (view.byteStride ?? 8));
+    lowestU = Math.min(lowestU, u);
+    highestU = Math.max(highestU, u);
+  }
+  assert.ok(lowestU >= 1 && highestU < 2, 'Honda livery UV berada di halaman U kedua');
+  const loader = readFileSync(resolve(root, 'src/game/hondaModel.js'), 'utf8');
+  assert.match(loader, /repeat:\s*\{\s*livery:\s*'s'/, 'material harus membungkus koordinat U kembali ke atlas Veda');
+});
+
 test('all external glTF buffers and textures remain complete', () => {
   const models = [
     'bahan 3d/motogp/bikes/ducati/ducati.gltf',
+    'bahan 3d/moto3/bikes/honda/chassis301.gltf',
     'bahan 3d/shared/boots/alpinestars/boots024.gltf',
+    'bahan 3d/shared/helmet/arai rx7v/helmet063.gltf',
+    'bahan 3d/shared/helmet/arai rx7v/visorClosed063.gltf',
     'bahan 3d/shared/helmet/shoei spr pro/helmet078.gltf',
     'bahan 3d/shared/helmet/shoei spr pro/visorClosed078.gltf',
     'bahan 3d/shared/suit/suit001_male.gltf',

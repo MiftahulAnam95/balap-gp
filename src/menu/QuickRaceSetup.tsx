@@ -1,4 +1,5 @@
 import { LAP_CHOICES, RIVAL_COUNT, type RaceOptions } from "../game/race.js";
+import type { RacingClass } from "../game/classes.js";
 import { Segmented } from "../ui";
 
 /** Batas atas persen, nama tingkat, dan penjelasan singkat perilaku AI. */
@@ -18,11 +19,12 @@ export function difficultyLevel(percent: number) {
 const GRID = Array.from({ length: RIVAL_COUNT + 1 }, (_, i) => i + 1);
 
 /** Opsi Quick Race: kesulitan AI dalam persen, jumlah lap, dan posisi start. */
-export function RaceOptionsForm({ value, onChange }: { value: RaceOptions; onChange: (v: RaceOptions) => void }) {
+export function RaceOptionsForm({ value, onChange, classId }: { value: RaceOptions; onChange: (v: RaceOptions) => void; classId: RacingClass }) {
   const level = difficultyLevel(value.difficulty);
+  const solo = classId === "moto3";
   return (
     <>
-      <section aria-labelledby="pick-level" className="mt-7 short:mt-3">
+      {!solo && <section aria-labelledby="pick-level" className="mt-7 short:mt-3">
         <div className="flex items-end justify-between gap-3">
           <h3 id="pick-level" className="text-lg font-bold short:text-sm">
             Kesulitan AI
@@ -50,7 +52,7 @@ export function RaceOptionsForm({ value, onChange }: { value: RaceOptions; onCha
         <p className="mt-2.5 text-[13px] leading-relaxed text-mute short:mt-1 short:text-xs">
           <strong className="font-bold text-paper">{level.name}.</strong> {level.hint}
         </p>
-      </section>
+      </section>}
 
       <section aria-label="Format balapan" className="mt-6 space-y-3 short:mt-3 short:space-y-2">
         <Segmented
@@ -59,15 +61,23 @@ export function RaceOptionsForm({ value, onChange }: { value: RaceOptions; onCha
           value={value.laps}
           onChange={(laps) => onChange({ ...value, laps })}
         />
-        <Segmented
-          label="Posisi start"
-          options={GRID.map((n): [string, number] => [`P${n}`, n])}
-          value={value.gridPos}
-          onChange={(gridPos) => onChange({ ...value, gridPos })}
-        />
-        <p className="text-[13px] leading-relaxed text-mute short:hidden">
-          Lima rider lain mengisi grid sebagai lawan AI dengan motor dan fisika yang sama denganmu.
-        </p>
+        {solo ? (
+          <p className="rounded-xl border border-paper/20 bg-paper/10 p-3 text-[13px] leading-relaxed text-paper/85 short:p-2 short:text-xs">
+            Moto3 saat ini balapan solo: hanya Veda di grid P1, tanpa lawan AI. Rider Moto3 lain akan ditambahkan saat asetnya tersedia.
+          </p>
+        ) : (
+          <>
+            <Segmented
+              label="Posisi start"
+              options={GRID.map((n): [string, number] => [`P${n}`, n])}
+              value={value.gridPos}
+              onChange={(gridPos) => onChange({ ...value, gridPos })}
+            />
+            <p className="text-[13px] leading-relaxed text-mute short:hidden">
+              Lima rider lain mengisi grid sebagai lawan AI dengan motor dan fisika yang sama denganmu.
+            </p>
+          </>
+        )}
       </section>
     </>
   );

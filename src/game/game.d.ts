@@ -1,6 +1,7 @@
 import type { ReplayModeId, ReplaySystem } from './replay.js';
 import type { PhotoMode } from './photoMode.js';
 import type { Race, RaceOptions } from './race.js';
+import type { RacingClass } from './classes.js';
 
 export type Phase = 'menu' | 'running' | 'paused' | 'replay';
 export type LapEvent = { type: 'start' | 'lap'; time?: number; best?: boolean; record?: boolean };
@@ -19,7 +20,7 @@ export class Game {
       onReplayLocked?: (mode: GameMode) => void;
       onRace?: (e: RaceEvent) => void;
     },
-    initial?: { trackId?: string; riderId?: string },
+    initial?: { trackId?: string; riderId?: string; classId?: RacingClass },
   );
   phase: Phase;
   returnPhase: Phase;
@@ -32,6 +33,8 @@ export class Game {
     clear(): void;
   };
   trackId: string;
+  classId: RacingClass;
+  riderId: string;
   readonly hasReplay: boolean;
   replay: ReplaySystem;
   photo: PhotoMode | null;
@@ -49,6 +52,7 @@ export class Game {
   };
   physics: {
     v: number;
+    topSpeedKmh: number;
     rpm: number;
     gear: number;
     throttle: number;
@@ -110,6 +114,7 @@ export class Game {
   restart(): void;
   toMenu(): void;
   setTrack(id: string): void;
+  setClass(classId: RacingClass, riderId: string): void;
   setRider(id: string): void;
   setAuto(auto: boolean): void;
   setMuted(m: boolean): void;

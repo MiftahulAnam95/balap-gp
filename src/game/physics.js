@@ -1,4 +1,5 @@
 import { HALF_WIDTH, SURFACE } from './track.js';
+import { normalizeClass } from './classes.js';
 
 /**
  * Fisika motor. Berjalan di fixed timestep (lihat game.js), tanpa ketergantungan ke Three.js.
@@ -59,6 +60,17 @@ function torqueCurve(rpm) {
 }
 const PEAK_TORQUE = PEAK_POWER / ((RPM_LIMIT * 0.92 * Math.PI) / 30) / torqueCurve(RPM_LIMIT * 0.92);
 
+// Rasio gigi Moto3 setengah MotoGP (puncak ~175 vs 350 km/jam), dengan tenaga
+// ~46 kW, massa lebih ringan dan ban lebih kecil. Profil MotoGP tidak berubah.
+export const TOP_SPEED_KMH = Object.freeze({ motogp: 350, moto3: 175 });
+const PROFILES = {
+  motogp: { mass: MASS, rearRadius: REAR_RADIUS, gearTop: GEAR_TOP, torque: PEAK_TORQUE, drag: DRAG, maxLean: MAX_LEAN },
+  moto3: {
+    mass: 160, rearRadius: 0.297, gearTop: GEAR_TOP.map((v) => v * 0.5),
+    torque: PEAK_TORQUE * (46000 / PEAK_POWER), drag: 0.196, maxLean: (58 * Math.PI) / 180,
+  },
+};
+
 // ---- Model ringkas untuk AI (lihat ai.js) -------------------------------------------------
 // AI memakai fisika yang sama dengan pemain, jadi ia perlu tahu kemampuan motornya untuk
 // menentukan titik rem dan kecepatan tikungan. Rumus di bawah HARUS tetap sinkron dengan
@@ -87,8 +99,9 @@ export function steerForLean(frac) {
 }
 
 export class BikePhysics {
-  constructor(track) {
+  constructor(track, classId = 'motogp') {
     this.track = track;
+    this.setClass(classId);
     this.auto = true;
     // Bantuan kemudi untuk input on/off (keyboard & sentuh). AI menyetir analog dan mematikannya.
     this.assist = true;
@@ -113,6 +126,13 @@ export class BikePhysics {
       })
       .filter((z) => z.sharp || z.hard);
     this.placeAt(0, 0);
+  }
+
+  /** Saat memilih kelas di menu, transmisi dan performa ikut berganti sebelum sesi dimulai. */
+  setClass(classId) {
+    this.classId = normalizeClass(classId);
+    this.profile = PROFILES[this.classId];
+    this.topSpeedKmh = TOP_SPEED_KMH[this.classId];
   }
 
   placeAt(s, d = 0) {
@@ -165,7 +185,7 @@ export class BikePhysics {
   }
 
   gearRpm(gear, v = this.v) {
-    return (v / GEAR_TOP[gear]) * RPM_LIMIT;
+    return (v / this.profile.gearTop[gear]) * RPM_LIMIT;
   }
 
   shift(dir, manual = false) {
@@ -198,7 +218,7 @@ export class BikePhysics {
    */
   step(dt, input) {
     this.time += dt;
-    const { track, loc } = this;
+    const { track, loc, profile } = this;
     const surf = GRIP[this.surface];
     const mu = surf.mu;
     const leanCap = OFF_TRACK_LEAN_CAP[this.surface] ?? null;
@@ -232,7 +252,7 @@ export class BikePhysics {
     // ---- Kemiringan ----
     const brakeLoad = clamp(this.brakeF, 0, 1);
     // Sudut rebah yang membuat radius belok = MIN_RADIUS: membatasi rebah saat pelan.
-    let maxLean = Math.min(MAX_LEAN * (0.45 + 0.55 * mu), Math.atan((v * v) / (MIN_RADIUS * G)));
+    let maxLean = Math.min(profile.maxLean * (0.45 + 0.55 * mu), Math.atan((v * v) / (MIN_RADIUS * G)));
     // Rem dan gas mengurangi rebah puncak, tapi tidak sampai menghalangi apex yang dalam.
     maxLean *= 1 - 0.13 * brakeLoad - 0.03 * this.throttle;
     // Di rumput/gravel rebah dibatasi kecil, tetapi batasnya dicampur secara halus
@@ -292,7 +312,7 @@ export class BikePhysics {
     // berubah perlahan dan smooth (laju dibatasi clamp leanRate ±3,1 rad/dtk).
 
     // ---- Belok: lean -> gaya sentripetal -> yaw rate ----
-    const latMax = Math.tan(MAX_LEAN) * G * mu * 1.02;
+    const latMax = Math.tan(profile.maxLean) * G * mu * 1.02;
     let lat = clamp(Math.tan(this.lean) * G, -latMax, latMax);
     const tighten = 1 + 0.1 * this.brakeR * (v > 8 ? 1 : v / 8);
     let yaw = v > 0.3 ? (lat * tighten) / v : 0;
@@ -322,9 +342,9 @@ export class BikePhysics {
     let drive = 0;
     const cut = this.shiftTimer > 0 || wheelRpm > RPM_LIMIT * 1.01;
     if (!cut && this.throttle > 0) {
-      const ratio = ((RPM_LIMIT * Math.PI) / 30) / (GEAR_TOP[this.gear] / REAR_RADIUS);
-      const torque = PEAK_TORQUE * torqueCurve(Math.max(this.rpm, wheelRpm));
-      drive = (this.throttle * torque * ratio * 0.95) / REAR_RADIUS / MASS;
+      const ratio = ((RPM_LIMIT * Math.PI) / 30) / (profile.gearTop[this.gear] / profile.rearRadius);
+      const torque = profile.torque * torqueCurve(Math.max(this.rpm, wheelRpm));
+      drive = (this.throttle * torque * ratio * 0.95) / profile.rearRadius / profile.mass;
     }
     // Batas traksi + anti-wheelie; saat rebah, traksi yang tersisa untuk gas berkurang.
     const traction = 10.4 * mu * gripLeft;
@@ -336,7 +356,7 @@ export class BikePhysics {
     const closed = 1 - this.throttle;
     const engineBrake = closed * (0.5 + 2.4 * clamp(wheelRpm / RPM_LIMIT, 0, 1)) * (1.25 - 0.1 * this.gear);
     const upright = 1 + 0.55 * brakeLoad; // pembalap bangun saat mengerem = rem angin
-    const aero = (DRAG * upright * v * v * (1 - DRAFT_GAIN * this.draft)) / MASS;
+    const aero = (profile.drag * upright * v * v * (1 - DRAFT_GAIN * this.draft)) / profile.mass;
     const rolling = 0.18 + v * 0.002;
     const scrub = 0.6 * gripUse * gripUse;
     // Rem depan (tombol rem utama ikut memberi sedikit rem belakang) + rem belakang.
@@ -375,7 +395,7 @@ export class BikePhysics {
     this.updateLegWave(dt, mu);
     this.updateSuspension(dt, surf, lat);
     this.wheelF += (nv / 0.3) * dt * (this.wheelie > 0.05 ? 0.98 : 1);
-    this.wheelR += (nv / REAR_RADIUS) * dt * (1 + this.wheelspin * 0.25) * (1 - 0.3 * this.brakeR);
+    this.wheelR += (nv / profile.rearRadius) * dt * (1 + this.wheelspin * 0.25) * (1 - 0.3 * this.brakeR);
     const heat = this.brakeF * clamp(v / 55, 0, 1);
     this.discHeat += (heat - this.discHeat) * dt * (heat > this.discHeat ? 1.1 : 0.55);
   }
