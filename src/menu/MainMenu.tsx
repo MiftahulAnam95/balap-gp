@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Flag, SlidersHorizontal, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Flag, SlidersHorizontal, Timer, Volume2, VolumeX } from "lucide-react";
 import { formatTime, loadRecord } from "../game/lapTimer.js";
 import { findRider } from "../game/riders.js";
-import { classLabel } from "../game/classes.js";
+import { RACING_CLASSES, classLabel } from "../game/classes.js";
 import { trackPreview } from "../game/trackPreview.js";
 import { Controls } from "../ui";
 import type { RaceOptions } from "../game/race.js";
-import { RaceOptionsForm, difficultyLevel } from "./QuickRaceSetup";
+import { RaceOptionsForm } from "./QuickRaceSetup";
 import { TimeAttackSetup, type SetupProps } from "./TimeAttackSetup";
+import "./menu.css";
 
 type Screen = "home" | "timeattack" | "quickrace" | "settings";
 
 type MainMenuProps = SetupProps & {
   active: boolean;
-  auto: boolean;
   muted: boolean;
   onToggleMute: () => void;
   settings: ReactNode;
@@ -22,62 +22,32 @@ type MainMenuProps = SetupProps & {
   onStartRace: () => void;
 };
 
-function ScreenHeader({ title, onBack }: { title: string; onBack: () => void }) {
+function ScreenHeader({
+  eyebrow,
+  title,
+  description,
+  onBack,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  onBack: () => void;
+}) {
   return (
-    <header className="flex shrink-0 items-center gap-3 pb-5 short:pb-3">
-      <button
-        type="button"
-        onClick={onBack}
-        aria-label="Kembali ke menu utama"
-        className="-ml-2 grid size-11 shrink-0 place-items-center rounded-xl text-paper outline-none transition-colors hover:bg-paper/10 focus-visible:outline-2 focus-visible:outline-paper"
-      >
-        <ArrowLeft className="size-6" strokeWidth={2.25} aria-hidden="true" />
+    <header className="menu-panel-header">
+      <button type="button" onClick={onBack} aria-label="Kembali ke menu utama" className="menu-back-button">
+        <ArrowLeft size={20} strokeWidth={2} aria-hidden="true" />
       </button>
-      <h2 className="wide text-3xl font-extrabold tracking-tight short:text-2xl">{title}</h2>
+      <div className="min-w-0">
+        <p className="menu-eyebrow">{eyebrow}</p>
+        <h2 className="wide menu-panel-title">{title}</h2>
+        <p className="menu-panel-description">{description}</p>
+      </div>
     </header>
   );
 }
 
-function StatusPill({
-  dotColor,
-  dotClass,
-  label,
-  onClick,
-}: {
-  dotColor?: string;
-  dotClass?: string;
-  label: string;
-  onClick?: () => void;
-}) {
-  const cls =
-    "inline-flex items-center gap-2 rounded-full border border-paper/12 bg-paper/10 px-3.5 py-1.5 text-xs font-semibold text-paper/90 backdrop-blur-sm transition-colors outline-none short:px-2.5 short:py-1 short:text-[11px] " +
-    (onClick ? "hover:bg-paper/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper" : "");
-
-  const dot = (
-    <span
-      aria-hidden="true"
-      className={`size-2.5 shrink-0 rounded-full ${dotColor ? "ring-1 ring-paper/40 " : ""}${dotClass ?? ""}`}
-      style={dotColor ? { backgroundColor: dotColor } : undefined}
-    />
-  );
-
-  if (onClick) {
-    return (
-      <button type="button" onClick={onClick} className={cls}>
-        {dot}
-        <span className="max-w-[9.5rem] truncate">{label}</span>
-      </button>
-    );
-  }
-  return (
-    <span className={cls}>
-      {dot}
-      <span className="truncate">{label}</span>
-    </span>
-  );
-}
-
-export function MainMenu({ active, auto, muted, onToggleMute, settings, race, onRaceOptions, onStartRace, ...setup }: MainMenuProps) {
+export function MainMenu({ active, muted, onToggleMute, settings, race, onRaceOptions, onStartRace, ...setup }: MainMenuProps) {
   const [screen, setScreen] = useState<Screen>("home");
   const panel = useRef<HTMLElement>(null);
   const lastScreen = useRef<Screen>("home");
@@ -92,10 +62,9 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
     setScreen(next);
   };
 
-  // Fokus mengikuti layar: kembali ke kartu asal di menu utama, atau ke panel yang baru dibuka.
+  // Pulihkan fokus ke mode asal saat kembali, termasuk untuk navigasi keyboard.
   useEffect(() => {
-    const origin =
-      screen === "home" ? panel.current?.querySelector<HTMLElement>(`[data-screen="${lastScreen.current}"]`) : null;
+    const origin = screen === "home" ? panel.current?.querySelector<HTMLElement>(`[data-screen="${lastScreen.current}"]`) : null;
     (origin ?? panel.current)?.focus({ preventScroll: true });
   }, [screen]);
 
@@ -119,8 +88,25 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
 
   const moveFocus = (e: ReactKeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+    const target = e.target as HTMLElement;
+    if (target.closest(".menu-home-class-switch")) {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const classes = [...(panel.current?.querySelectorAll<HTMLButtonElement>(".menu-home-class-switch button") ?? [])];
+      const index = classes.indexOf(target as HTMLButtonElement);
+      const next = classes[(index + (e.key === "ArrowRight" ? 1 : -1) + classes.length) % classes.length];
+      if (!next) return;
+      e.preventDefault();
+      next.focus();
+      next.click();
+      return;
+    }
+    // Panah menavigasi mode, bukan mengambil alih tombol suara/atur sesi.
+    if (target !== panel.current && !target.matches("[data-screen]")) return;
+    const items = ["timeattack", "quickrace", "settings"]
+      .map((id) => panel.current?.querySelector<HTMLButtonElement>(`[data-screen="${id}"]`))
+      .filter((button): button is HTMLButtonElement => Boolean(button));
+    if (!items.length) return;
     e.preventDefault();
-    const items = [...(panel.current?.querySelectorAll<HTMLButtonElement>("[data-screen]") ?? [])];
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
     items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length]?.focus();
@@ -130,196 +116,77 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
     return (
       <>
         <div aria-hidden="true" className="menu-home-scrim pointer-events-none absolute inset-0" />
-        <section
-          ref={panel}
-          key="home"
-          tabIndex={-1}
-          aria-label="Menu utama"
-          onKeyDown={moveFocus}
-          className="absolute inset-0 flex flex-col justify-between px-[max(clamp(1.25rem,4vw,3.5rem),env(safe-area-inset-left))] py-[max(clamp(0.85rem,3vh,1.75rem),env(safe-area-inset-top))] outline-none"
-        >
-          {/* Bar atas: brand di kiri, pill status di kanan */}
-          <header className="flex shrink-0 items-center justify-between gap-4">
-            <h1 className="wide text-xl font-extrabold tracking-tight sm:text-2xl short:text-lg">
-              Balap<span className="text-lime"> GP</span>
-            </h1>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <StatusPill dotColor={rider.main} label={`${classLabel(setup.classId)} · #${rider.number} ${rider.name}`} onClick={() => open("timeattack")} />
-              <StatusPill dotClass="bg-paper" label={track.name} onClick={() => open("timeattack")} />
-              <StatusPill
-                dotClass={muted ? "bg-mute" : "bg-gain"}
-                label={muted ? "Suara Mati" : "Suara Nyala"}
-                onClick={onToggleMute}
-              />
+        <section ref={panel} key="home" tabIndex={-1} aria-label="Menu utama" onKeyDown={moveFocus} className="menu-home-shell">
+          <header className="menu-home-header">
+            <div className="menu-brand" aria-label="Balap GP">
+              <span className="menu-brand-mark" aria-hidden="true"><i /><i /></span>
+              <span className="menu-brand-type"><strong className="wide">BALAP<span> GP</span></strong><small>RACING EXPERIENCE</small></span>
+            </div>
+            <div className="menu-header-actions">
+              <span className="menu-edition">3 SIRKUIT <span aria-hidden="true">/</span> 2 KELAS</span>
+              <button type="button" onClick={onToggleMute} aria-label={muted ? "Nyalakan suara" : "Matikan suara"} aria-pressed={!muted} className="menu-icon-button">
+                {muted ? <VolumeX size={19} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={19} strokeWidth={2} aria-hidden="true" />}
+              </button>
+              <button type="button" data-screen="settings" onClick={() => open("settings")} aria-label="Buka pengaturan" className="menu-settings-button">
+                <SlidersHorizontal size={18} strokeWidth={2} aria-hidden="true" />
+                <span>Pengaturan</span>
+              </button>
             </div>
           </header>
 
-          {/* Grid bento 3 kolom sesuai tata letak */}
-          <nav
-            aria-label="Mode permainan"
-            className="mx-auto my-auto flex min-h-0 w-full max-w-[70rem] flex-1 items-center justify-center py-4 short:py-2"
-          >
-            <div className="grid h-[clamp(20rem,56vh,29rem)] w-full grid-cols-[0.95fr_1.22fr_1.25fr] gap-3.5 sm:gap-4 short:h-full short:gap-2.5">
-              {/* Quick Race: MotoGP melawan 5 AI; Moto3 solo. */}
-              <button
-                type="button"
-                data-screen="quickrace"
-                onClick={() => open("quickrace")}
-                className="group flex h-full min-h-0 flex-col justify-between rounded-2xl bg-paper p-5 text-left text-ink outline-none transition hover:bg-white active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper sm:rounded-3xl sm:p-6 short:p-3.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="tnum inline-flex items-center rounded-full bg-ink px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-paper short:px-2 short:py-0.5 short:text-[10px]">
-                    {solo ? "Moto3 · Solo" : `MotoGP · 5 AI · ${race.difficulty}%`}
-                  </span>
-                  <Flag className="size-5 shrink-0 text-ink/60 short:size-4" strokeWidth={2.2} aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <p className="tnum truncate text-xs font-bold text-ink/65 sm:text-sm short:text-[11px]">
-                    {solo ? `${race.laps} lap · start P1` : `${difficultyLevel(race.difficulty).name} · ${race.laps} lap · start P${race.gridPos}`}
-                  </p>
-                  <div className="mt-2 flex items-end justify-between gap-3 short:mt-1">
-                    <div>
-                      <span className="wide block text-2xl font-extrabold leading-none tracking-tight sm:text-[1.7rem] short:text-base">
-                        Quick Race
-                      </span>
-                      <span className="mt-1.5 block text-sm font-medium text-ink/65 short:hidden">
-                        {solo ? "Balapan solo bersama Veda." : "Balapan dari grid melawan AI."}
-                      </span>
-                    </div>
-                    <ArrowRight
-                      className="size-5 shrink-0 text-ink/70 transition-transform group-hover:translate-x-0.5 short:size-4"
-                      strokeWidth={2.25}
-                      aria-hidden="true"
-                    />
-                  </div>
-                </div>
-              </button>
+          <div className="menu-home-main">
+            <div className="menu-home-content">
+              <p className="menu-eyebrow menu-home-eyebrow"><span className="menu-eyebrow-line" /> PILIH SESIMU</p>
+              <h1 className="wide menu-home-title">Temukan <span>ritmemu.</span></h1>
+              <p className="menu-home-description">Dari satu lap terbaik hingga balapan di grid. Pilih kelas, lalu mulai berkendara.</p>
 
-              {/* Kolom 2: Time Attack (Kartu utama aktif) */}
-              <button
-                type="button"
-                data-screen="timeattack"
-                onClick={() => open("timeattack")}
-                className="group flex h-full min-h-0 flex-col justify-between rounded-2xl bg-hot p-5 text-left text-paper outline-none transition hover:brightness-110 active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper sm:rounded-3xl sm:p-6 short:p-3.5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <span className="inline-flex items-center rounded-full bg-paper px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-ink short:px-2 short:py-0.5 short:text-[10px]">
-                    Mode Aktif
-                  </span>
-                  <svg
-                    viewBox={track.viewBox}
-                    className="h-11 w-16 shrink-0 text-paper/35 transition-colors group-hover:text-paper/55 short:h-7 short:w-11"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d={track.path}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={3}
-                      strokeLinejoin="round"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  </svg>
+              <div className="menu-home-class-row">
+                <span className="menu-home-class-label">KELAS MOTOR</span>
+                <div role="group" aria-label="Pilih kelas motor" className="menu-home-class-switch">
+                  {RACING_CLASSES.map((id) => (
+                    <button key={id} type="button" aria-pressed={setup.classId === id} onClick={() => setup.onClass(id)}>{classLabel(id)}</button>
+                  ))}
                 </div>
-
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-paper/80 sm:text-sm short:text-[11px]">
-                    {classLabel(setup.classId)} · #{rider.number} {rider.name} · {track.name}
-                  </p>
-                  {record !== null && (
-                    <p className="tnum mt-0.5 text-xs font-extrabold text-paper/70 short:hidden">
-                      Rekor {formatTime(record)}
-                    </p>
-                  )}
-                  <div className="mt-2 flex items-end justify-between gap-3 short:mt-1">
-                    <div>
-                      <span className="wide block text-2xl font-extrabold leading-none tracking-tight sm:text-[2.1rem] short:text-lg">
-                        Time Attack
-                      </span>
-                      <span className="mt-1.5 block text-sm font-semibold text-paper/80 short:mt-0.5 short:text-xs">
-                        Pilih rider &amp; sirkuit
-                      </span>
-                    </div>
-                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-paper text-ink transition-transform group-hover:translate-x-0.5 short:size-8">
-                      <ArrowRight className="size-5 short:size-4" strokeWidth={2.35} aria-hidden="true" />
-                    </span>
-                  </div>
-                </div>
-              </button>
-
-              {/* Kolom 3: Multiplayer (atas) + Settings (bawah) */}
-              <div className="grid h-full min-h-0 grid-rows-2 gap-3.5 sm:gap-4 short:gap-2.5">
-                <button
-                  type="button"
-                  disabled
-                  aria-label="Multiplayer — Coming soon"
-                  className="flex h-full min-h-0 cursor-not-allowed flex-col justify-between rounded-2xl bg-[#d3d5da] p-5 text-left text-ink/80 sm:rounded-3xl short:p-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="inline-flex items-center rounded-full bg-ink/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-ink/65 short:text-[10px]">
-                      Coming soon
-                    </span>
-                    <Users className="size-5 shrink-0 text-ink/35 short:size-4" strokeWidth={2} aria-hidden="true" />
-                  </div>
-                  <div>
-                    <span className="wide block text-xl font-extrabold leading-tight tracking-tight text-ink/75 sm:text-2xl short:text-base">
-                      Multiplayer
-                    </span>
-                    <span className="mt-1 block text-xs font-medium text-ink/55 sm:text-sm short:hidden">
-                      Tantang pemain lain secara online.
-                    </span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  data-screen="settings"
-                  onClick={() => open("settings")}
-                  className="group flex h-full min-h-0 flex-col justify-between rounded-2xl bg-paper p-5 text-left text-ink outline-none transition hover:bg-white active:scale-[0.995] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper sm:rounded-3xl short:p-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="inline-flex items-center rounded-full bg-ink/8 px-2.5 py-0.5 text-[11px] font-bold text-ink/70 short:text-[10px]">
-                      {auto ? "Otomatis" : "Manual"} · {muted ? "Suara Mati" : "Suara Nyala"}
-                    </span>
-                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-ink/8 text-ink transition-colors group-hover:bg-ink group-hover:text-paper short:size-6">
-                      <SlidersHorizontal className="size-4 short:size-3.5" strokeWidth={2.2} aria-hidden="true" />
-                    </span>
-                  </div>
-                  <div className="flex items-end justify-between gap-3">
-                    <div>
-                      <span className="wide block text-xl font-extrabold leading-tight tracking-tight sm:text-2xl short:text-base">
-                        Settings
-                      </span>
-                      <span className="mt-1 block text-xs font-medium text-ink/65 sm:text-sm short:hidden">
-                        Transmisi, suara, layar penuh &amp; kontrol.
-                      </span>
-                    </div>
-                    <ArrowRight
-                      className="size-5 shrink-0 text-ink/70 transition-transform group-hover:translate-x-0.5 short:size-4"
-                      strokeWidth={2.25}
-                      aria-hidden="true"
-                    />
-                  </div>
-                </button>
+                <span className="menu-home-class-detail">{solo ? "Honda · Veda" : "6 rider · 5 AI"}</span>
               </div>
-            </div>
-          </nav>
 
-          {/* Bar bawah: 2 pill kecil di kiri sesuai tata letak */}
-          <footer className="flex shrink-0 items-center justify-between gap-4">
-            <div className="flex items-center gap-2 [@media(pointer:coarse)]:hidden">
-              <StatusPill dotClass="bg-lime" label="← → Navigasi" />
-              <StatusPill dotClass="bg-paper/70" label="Enter Buka" />
+              <nav className="menu-mode-list" aria-label="Mode permainan">
+                <button type="button" data-screen="timeattack" onClick={() => open("timeattack")} className="menu-mode-card menu-mode-primary">
+                  <span className="menu-mode-index tnum">01</span>
+                  <span className="menu-mode-copy">
+                    <span className="menu-mode-caption"><Timer size={14} strokeWidth={2} aria-hidden="true" /> REKOR PRIBADI</span>
+                    <strong className="wide">Time Attack</strong>
+                    <span className="menu-mode-hint">Kejar satu lap terbaikmu.</span>
+                  </span>
+                  <span className="menu-mode-arrow"><ArrowRight size={21} strokeWidth={2.3} aria-hidden="true" /></span>
+                </button>
+                <button type="button" data-screen="quickrace" onClick={() => open("quickrace")} className="menu-mode-card menu-mode-secondary">
+                  <span className="menu-mode-index tnum">02</span>
+                  <span className="menu-mode-copy">
+                    <span className="menu-mode-caption"><Flag size={14} strokeWidth={2} aria-hidden="true" /> {solo ? `SOLO · ${race.laps} LAP` : `5 AI · ${race.laps} LAP`}</span>
+                    <strong className="wide">Quick Race</strong>
+                    <span className="menu-mode-hint">{solo ? "Balapan solo bersama Veda." : "Start dari grid melawan 5 AI."}</span>
+                  </span>
+                  <span className="menu-mode-arrow"><ArrowRight size={21} strokeWidth={2.3} aria-hidden="true" /></span>
+                </button>
+              </nav>
             </div>
-            <div className="hidden items-center gap-2 [@media(pointer:coarse)]:flex">
-              <StatusPill dotClass="bg-lime" label={solo ? "Moto3 · 1 Rider" : "MotoGP · 6 Rider"} />
-              <StatusPill dotClass="bg-paper/70" label="3 Sirkuit" />
+          </div>
+
+          <footer className="menu-session-bar" aria-label="Pilihan sesi saat ini">
+            <div className="menu-session-item menu-session-rider">
+              <span className="menu-session-label">RIDER AKTIF</span>
+              <strong><span className="menu-session-number tnum">#{rider.number}</span> {rider.name}</strong>
             </div>
-            {record !== null && (
-              <p className="tnum text-xs font-semibold text-mute">
-                Rekor {classLabel(setup.classId)} · {track.name}: <span className="text-paper">{formatTime(record)}</span>
-              </p>
-            )}
+            <div className="menu-session-item menu-session-track">
+              <svg viewBox={track.viewBox} aria-hidden="true"><path d={track.path} fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" /></svg>
+              <span><span className="menu-session-label">SIRKUIT</span><strong>{track.name}</strong></span>
+            </div>
+            <div className="menu-session-item menu-session-record">
+              <span className="menu-session-label">REKOR {classLabel(setup.classId).toUpperCase()}</span>
+              <strong className="tnum">{record === null ? "Belum ada" : formatTime(record)}</strong>
+            </div>
+            <button type="button" onClick={() => open("timeattack")} className="menu-session-edit">Atur sesi <ArrowRight size={16} strokeWidth={2} aria-hidden="true" /></button>
           </footer>
         </section>
       </>
@@ -329,35 +196,23 @@ export function MainMenu({ active, auto, muted, onToggleMute, settings, race, on
   return (
     <>
       <div aria-hidden="true" className="menu-scrim pointer-events-none absolute inset-0" />
-      <section
-        ref={panel}
-        key={screen}
-        tabIndex={-1}
-        className="menu-panel absolute inset-y-0 left-0 flex w-full max-w-[34rem] flex-col outline-none"
-      >
+      <section ref={panel} key={screen} tabIndex={-1} aria-label={screen === "settings" ? "Pengaturan" : screen === "quickrace" ? "Pengaturan Quick Race" : "Pengaturan Time Attack"} className="menu-panel absolute inset-y-0 left-0 flex flex-col outline-none">
         {screen === "timeattack" && (
           <>
-            <ScreenHeader title="Time Attack" onBack={() => open("home")} />
+            <ScreenHeader eyebrow="01 / MODE SOLO" title="Time Attack" description="Satu lap. Satu kesempatan untuk lebih cepat." onBack={() => open("home")} />
             <TimeAttackSetup {...setup} />
           </>
         )}
-
         {screen === "quickrace" && (
           <>
-            <ScreenHeader title="Quick Race" onBack={() => open("home")} />
-            <TimeAttackSetup
-              {...setup}
-              onStart={onStartRace}
-              startLabel="Ke grid start"
-              extra={<RaceOptionsForm value={race} onChange={onRaceOptions} classId={setup.classId} />}
-            />
+            <ScreenHeader eyebrow="02 / BALAPAN" title="Quick Race" description={solo ? "Veda di grid, tanpa lawan AI." : "Pilih grid dan hadapi lima lawan AI."} onBack={() => open("home")} />
+            <TimeAttackSetup {...setup} onStart={onStartRace} startLabel="Ke grid start" extra={<RaceOptionsForm value={race} onChange={onRaceOptions} classId={setup.classId} />} />
           </>
         )}
-
         {screen === "settings" && (
           <>
-            <ScreenHeader title="Settings" onBack={() => open("home")} />
-            <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-4">
+            <ScreenHeader eyebrow="PREFERENSI" title="Pengaturan" description="Sesuaikan cara kamu berkendara." onBack={() => open("home")} />
+            <div className="menu-setup-scroll menu-settings-content">
               {settings}
               <div className="mt-8 [@media(pointer:coarse)]:hidden">
                 <h3 className="mb-4 text-lg font-bold">Kontrol keyboard</h3>

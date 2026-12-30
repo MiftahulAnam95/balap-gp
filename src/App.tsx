@@ -355,7 +355,6 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
           onRaceOptions={setRace}
           onStartRace={beginRace}
           active={!blocked}
-          auto={auto}
           muted={muted}
           onToggleMute={() => game.setMuted(!muted)}
           settings={settings}
