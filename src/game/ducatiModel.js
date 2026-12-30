@@ -1,74 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
-import modelUrl from '../../bahan 3d/motor/ducati/ducati.gltf?url';
-import binaryUrl from '../../bahan 3d/motor/ducati/chassis104.bin?url';
-import liveryUrl from '../../bahan 3d/motor/ducati/texture/livery001_d.png?url';
-import brakeUrl from '../../bahan 3d/motor/ducati/texture/brake001_d.png?url';
-import cockpitUrl from '../../bahan 3d/motor/ducati/texture/cockpit001_d.png?url';
-import chainUrl from '../../bahan 3d/motor/ducati/texture/chain1_001_d.png?url';
+// Mesh Ducati khusus MotoGP; livery Marc milik rider, ban dipakai bersama satu kelas.
+import modelUrl from '../../bahan 3d/motogp/bikes/ducati/ducati.gltf?url';
+import binaryUrl from '../../bahan 3d/motogp/bikes/ducati/chassis104.bin?url';
+import liveryUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Bike.png?url';
+import brakeUrl from '../../bahan 3d/motogp/bikes/ducati/texture/brake001_d.png?url';
+import cockpitUrl from '../../bahan 3d/motogp/bikes/ducati/texture/cockpit001_d.png?url';
+import chainUrl from '../../bahan 3d/motogp/bikes/ducati/texture/chain.png?url';
+import mechanicsUrl from '../../bahan 3d/motogp/bikes/ducati/texture/mechanics001_d.png?url';
+import rimUrl from '../../bahan 3d/motogp/bikes/ducati/texture/rim001_d.png?url';
+import tyreUrl from '../../bahan 3d/shared/tyre/motogp/tyre001_001_d.png?url';
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
-
-/**
- * Tekstur halus ban slick gelap agar putaran roda terbaca jelas saat melaju
- * tanpa mengubah tampilan ban balap hitam asli.
- * Konvensi UV aset: u melintasi lebar ban (sidewall -> crown -> sidewall), v mengelilingi ban.
- */
-function createSlickTyreTexture() {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-
-  // Dasar karet hitam gelap sedikit hangat di bahu ban
-  ctx.fillStyle = '#121316';
-  ctx.fillRect(0, 0, size, size);
-
-  // Gradien sangat halus untuk membedakan crown kontak & bahu/sidewall
-  const g = ctx.createLinearGradient(0, 0, size, 0);
-  g.addColorStop(0.0, '#181a1f');
-  g.addColorStop(0.18, '#14161a');
-  g.addColorStop(0.5, '#0f1013');
-  g.addColorStop(0.82, '#14161a');
-  g.addColorStop(1.0, '#181a1f');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-
-  // Garis alur/tanda compound melingkar sangat tipis + variasi tekstur karet halus
-  for (let i = 0; i < 420; i++) {
-    const x = (i * 73) % size;
-    const y = (i * 197) % size;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.22)';
-    ctx.fillRect(x, y, 3, 18);
-  }
-
-  // Marka kecil khas ban slick balap di sidewall (2 posisi berseberangan 180°)
-  for (const y of [size * 0.25, size * 0.75]) {
-    for (const x of [size * 0.08, size * 0.92]) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(x < size * 0.5 ? -Math.PI / 2 : Math.PI / 2);
-      // Segmen lengkung putih/abu redup di dinding ban agar rotasi ban terlihat nyata
-      ctx.fillStyle = 'rgba(210, 214, 222, 0.55)';
-      ctx.fillRect(-38, -5, 76, 10);
-      ctx.fillStyle = 'rgba(225, 192, 58, 0.45)';
-      ctx.fillRect(-16, 7, 32, 4);
-      ctx.restore();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.flipY = false;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
-}
 
 /** Material opaque memakai alpha 0 sebagai penanda motor untuk motion blur. */
 function opaqueMaterial(name, options = {}) {
@@ -125,9 +70,8 @@ function materialFor(name, textures) {
     mat_tyre001_001: { map: textures.tyre, color: 0xffffff, roughness: 0.82, metalness: 0.04 },
     mat_lights001: { color: 0xfff0c2, emissive: 0xffc766, emissiveIntensity: 1.4, roughness: 0.2 },
     mat_brake001: { map: textures.brake, color: 0xffffff, roughness: 0.28, metalness: 0.85, emissive: 0xff3a08, emissiveIntensity: 0 },
-    // Warna yang diminta untuk bagian mechanic pada aset Ducati.
-    mat_mechanics001: { color: 0x262626, roughness: 0.52, metalness: 0.35 },
-    mat_rim001: { color: 0x8f9298, roughness: 0.28, metalness: 0.9 },
+    mat_mechanics001: { map: textures.mechanics, color: 0xffffff, roughness: 0.52, metalness: 0.35 },
+    mat_rim001: { map: textures.rim, color: 0xffffff, roughness: 0.28, metalness: 0.9 },
     mat_chain1_001: { map: textures.chain, color: 0xffffff, roughness: 0.32, metalness: 0.9 },
     mat_gauge001: { color: 0x10141a, roughness: 0.4, metalness: 0.15 },
   };
@@ -140,7 +84,7 @@ function boneWithRest(scene, name, extra = {}) {
 }
 
 /**
- * Muat model Ducati asli beserta texture livery, brake, cockpit, dan chain.
+ * Muat model Ducati dan pasang tekstur motor, livery Marc, serta ban MotoGP shared.
  * Koordinat aset: +x depan, +y atas, sumbu roda = z. Game: +z depan, +y atas.
  */
 let shared = null;
@@ -160,31 +104,26 @@ function loadShared() {
 
 async function loadSharedOnce() {
   const manager = new THREE.LoadingManager();
-  // glTF tidak memuat URI texture secara otomatis; BIN tetap dirujuk dari gltf.
-  manager.setURLModifier((url) => {
-    if (url.includes('chassis104.bin')) return binaryUrl;
-    if (url.includes('livery001_d.png')) return liveryUrl;
-    if (url.includes('brake001_d.png')) return brakeUrl;
-    if (url.includes('cockpit001_d.png')) return cockpitUrl;
-    if (url.includes('chain1_001_d.png')) return chainUrl;
-    return url;
-  });
+  // Berkas glTF berisi mesh + referensi BIN, tanpa image URI. Tekstur berada di
+  // folder motor, folder livery rider Marc, dan folder ban shared secara terpisah.
+  manager.setURLModifier((url) => url.includes('chassis104.bin') ? binaryUrl : url);
   const loader = new GLTFLoader(manager);
   const textureLoader = new THREE.TextureLoader();
-  const [gltf, livery, brake, cockpit, chain] = await Promise.all([
+  const [gltf, livery, brake, cockpit, chain, mechanics, rim, tyre] = await Promise.all([
     loader.loadAsync(modelUrl),
-    ...[liveryUrl, brakeUrl, cockpitUrl, chainUrl].map((url) => textureLoader.loadAsync(url)),
+    ...[liveryUrl, brakeUrl, cockpitUrl, chainUrl, mechanicsUrl, rimUrl, tyreUrl]
+      .map((url) => textureLoader.loadAsync(url)),
   ]);
-  const tyre = createSlickTyreTexture();
-  const textures = { livery, brake, cockpit, chain, tyre };
-  for (const [key, texture] of Object.entries(textures)) {
-    if (key === 'tyre') continue;
+  const textures = { livery, brake, cockpit, chain, mechanics, rim, tyre };
+  for (const texture of Object.values(textures)) {
     texture.colorSpace = THREE.SRGBColorSpace;
     // Tekstur glTF memakai konvensi UV yang berbeda dari TextureLoader default.
     texture.flipY = false;
     texture.anisotropy = 8;
     texture.needsUpdate = true;
   }
+  // UV ban memutar keliling roda; ulangi arah V agar tepi atlas tidak tertarik.
+  tyre.wrapT = THREE.RepeatWrapping;
   return { template: gltf.scene, textures };
 }
 

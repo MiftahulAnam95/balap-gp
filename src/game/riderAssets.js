@@ -1,18 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
-import suitModelUrl from '../../bahan 3d/suit/suit001_male.gltf?url';
-import suitBinaryUrl from '../../bahan 3d/suit/suit001_male.bin?url';
-import suitTextureUrl from '../../bahan 3d/suit/texture/BASE_suit hand - Default Texture.png?url';
-import bootsModelUrl from '../../bahan 3d/boots/boots024.gltf?url';
-import bootsBinaryUrl from '../../bahan 3d/boots/boots024.bin?url';
-import bootsTextureUrl from '../../bahan 3d/boots/texture/Boots.png?url';
-import helmetModelUrl from '../../bahan 3d/helmet/helmet078.gltf?url';
-import helmetBinaryUrl from '../../bahan 3d/helmet/helmet078.bin?url';
-import helmetTextureUrl from '../../bahan 3d/helmet/texture/mat_helmet000 - Default Texture.png?url';
-import visorModelUrl from '../../bahan 3d/helmet/visorClosed078.gltf?url';
-import visorBinaryUrl from '../../bahan 3d/helmet/visorClosed078.bin?url';
-import visorTextureUrl from '../../bahan 3d/helmet/texture/mat_visor000 - Default Texture.png?url';
+// Geometri dan rig dipakai semua rider; tekstur saat ini adalah livery Marc Márquez.
+import suitModelUrl from '../../bahan 3d/shared/suit/suit001_male.gltf?url';
+import suitBinaryUrl from '../../bahan 3d/shared/suit/suit001_male.bin?url';
+import suitTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Suit.png?url';
+import bootsModelUrl from '../../bahan 3d/shared/boots/alpinestars/boots024.gltf?url';
+import bootsBinaryUrl from '../../bahan 3d/shared/boots/alpinestars/boots024.bin?url';
+import bootsTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Boots.png?url';
+import helmetModelUrl from '../../bahan 3d/shared/helmet/shoei spr pro/helmet078.gltf?url';
+import helmetBinaryUrl from '../../bahan 3d/shared/helmet/shoei spr pro/helmet078.bin?url';
+import helmetTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Helmet.png?url';
+import visorModelUrl from '../../bahan 3d/shared/helmet/shoei spr pro/visorClosed078.gltf?url';
+import visorBinaryUrl from '../../bahan 3d/shared/helmet/shoei spr pro/visorClosed078.bin?url';
+import visorTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Visor.png?url';
 
 function loadTexture(loader, url) {
   return loader.loadAsync(url).then((texture) => {
@@ -267,10 +268,6 @@ async function loadSharedOnce() {
     ['boots024.bin', bootsBinaryUrl],
     ['helmet078.bin', helmetBinaryUrl],
     ['visorClosed078.bin', visorBinaryUrl],
-    ['BASE_suit', suitTextureUrl],
-    ['Boots.png', bootsTextureUrl],
-    ['mat_helmet000', helmetTextureUrl],
-    ['mat_visor000', visorTextureUrl],
   ]);
   manager.setURLModifier((url) => {
     for (const [key, value] of urls) if (url.includes(key)) return value;
