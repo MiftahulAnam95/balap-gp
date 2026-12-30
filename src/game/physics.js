@@ -343,7 +343,9 @@ export class BikePhysics {
       this.legHold -= dt;
       target = 1;
     }
-    const rate = target > this.legWave ? 9 : 7;
+    // Naik pelan supaya animasi "buka lutut dulu, baru gantung kaki" terlihat;
+    // tarikan kembali tetap cepat agar kaki segera menapak sebelum motor rebah.
+    const rate = target > this.legWave ? 5.5 : 7;
     this.legWave += clamp(target - this.legWave, -rate * dt, rate * dt);
     if (this.legWave < 0.001 && target === 0) {
       this.legWave = 0;

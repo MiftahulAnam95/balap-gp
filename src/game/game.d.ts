@@ -15,6 +15,7 @@ export class Game {
       onReplayChange?: () => void;
       onReplayLocked?: () => void;
     },
+    initial?: { trackId?: string; riderId?: string },
   );
   phase: Phase;
   returnPhase: Phase;
@@ -99,6 +100,7 @@ export class Game {
   restart(): void;
   toMenu(): void;
   setTrack(id: string): void;
+  setRider(id: string): void;
   setAuto(auto: boolean): void;
   setMuted(m: boolean): void;
   enterReplay(lapId?: string): boolean;

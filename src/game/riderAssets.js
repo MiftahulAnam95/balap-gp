@@ -45,6 +45,9 @@ const CHILD = {
 const BOOT_BONES = ['root', 'pelvis', 'thigh_l', 'calf_l', 'foot_l', 'ball_l', 'thigh_r', 'calf_r', 'foot_r', 'ball_r'];
 // Tulang yang vertex suit-nya bisa bersentuhan dengan tangki saat tuck (dada, perut atas, kerah).
 const CHEST_BONES = new Set(['spine_02', 'spine_03', 'clavicle_l', 'clavicle_r', 'neckRoot', 'neck_01']);
+// Vertex panggul dipakai solver kontak jok supaya bokong benar-benar menempel,
+// bukan sekadar perkiraan jarak dari socket (berubah saat badan menunduk/tegak).
+const PELVIS_BONES = new Set(['pelvis']);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const FINGER_CURL = [
   ['index', [0.55, 0.75, 0.5]],
@@ -274,10 +277,14 @@ export async function loadRiderAssets() {
     loadTexture(textureLoader, visorTextureUrl),
   ]);
 
+  const painted = (scene, kind, texture) => prepareScene(scene, kind, texture).map((material) => ({ material, kind }));
+  const paintable = [
+    ...painted(suit.scene, 'suit', suitTexture),
+    ...painted(boots.scene, 'boots', bootsTexture),
+    ...painted(helmet.scene, 'helmet', helmetTexture),
+  ];
   const materials = [
-    ...prepareScene(suit.scene, 'suit', suitTexture),
-    ...prepareScene(boots.scene, 'boots', bootsTexture),
-    ...prepareScene(helmet.scene, 'helmet', helmetTexture),
+    ...paintable.map((p) => p.material),
     ...prepareScene(visor.scene, 'visor', visorTexture),
   ];
   // Capture suit sebelum helm dipasang agar bone helm aset tidak ikut di-reset
@@ -383,8 +390,10 @@ export async function loadRiderAssets() {
   // (bindMatrix x posisi) beserta bobot skin, supaya posisi dunia per frame cukup
   // sum(w x (bone.matrixWorld x boneInverse) x p): identik dengan skinning mode attached,
   // tanpa bergantung pada bindMatrixInverse yang hanya disegarkan saat render.
-  const chestGroups = [];
-  suit.scene.traverse((mesh) => {
+  const pelvisRest = suitRest.rest.get(suit.scene.getObjectByName('pelvis'))?.worldPosition;
+  const makeGroups = (bones, filter = null) => {
+    const groups = [];
+    suit.scene.traverse((mesh) => {
     if (!mesh.isSkinnedMesh) return;
     const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
     if (!skinIndex || !skinWeight) return;
@@ -397,9 +406,10 @@ export async function loadRiderAssets() {
     for (let i = 0; i < position.count; i++) {
       let main = 0;
       for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, main)) main = k;
-      if (!CHEST_BONES.has(mesh.skeleton.bones[skinIndex.getComponent(i, main)]?.name)) continue;
+      if (!bones.has(mesh.skeleton.bones[skinIndex.getComponent(i, main)]?.name)) continue;
       if (taken++ % 2) continue; // separuh vertex sudah cukup rapat untuk deteksi kontak
       point.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
+      if (filter && !filter(point)) continue;
       positions.push(point.x, point.y, point.z);
       for (let k = 0; k < 4; k++) {
         const bone = skinIndex.getComponent(i, k);
@@ -410,7 +420,7 @@ export async function loadRiderAssets() {
       }
     }
     if (!positions.length) return;
-    chestGroups.push({
+    groups.push({
       mesh,
       positions: new Float32Array(positions),
       indices: new Uint16Array(indices),
@@ -418,7 +428,14 @@ export async function loadRiderAssets() {
       matrices,
       used: matrices.map((matrix, bone) => (matrix ? bone : -1)).filter((bone) => bone >= 0),
     });
-  });
+    });
+    return groups;
+  };
+  const chestGroups = makeGroups(CHEST_BONES);
+  // Hanya bagian belakang-bawah panggul (bokong): titik depan/dekat tangki
+  // jangan dijadikan acuan kontak jok karena permukaan tangki jauh lebih tinggi.
+  const pelvisGroups = makeGroups(PELVIS_BONES, (p) =>
+    !pelvisRest || (p.z < pelvisRest.z - 0.02 && p.y < pelvisRest.y + 0.06));
   // Helm & visor kaku terhadap bone helm: simpan vertexnya dalam ruang lokal anchor helm.
   let helmetProbes = new Float32Array(0);
   if (helmetAnchor) {
@@ -445,14 +462,14 @@ export async function loadRiderAssets() {
    * Celah terkecil vertex dada ke permukaan motor (surface.toLocal: dunia -> ruang peta,
    * surface.height: tinggi permukaan). Titik terburuk disimpan di worstPoint (dunia).
    */
-  const lowestChest = (surface) => {
+  const lowestOf = (groups, surface) => {
     let best = Infinity;
     let bx = 0;
     let by = 0;
     let bz = 0;
     // Titik lebih tinggi dari puncak motor + margin tidak mungkin perlu dikoreksi.
     const ceiling = surface.maxHeight + Math.max(0, surface.margin);
-    for (const { mesh, positions, indices, weights, matrices, used } of chestGroups) {
+    for (const { mesh, positions, indices, weights, matrices, used } of groups) {
       const { bones, boneInverses } = mesh.skeleton;
       for (const bone of used)
         matrices[bone].multiplyMatrices(surface.toLocal, skinMatrix.multiplyMatrices(bones[bone].matrixWorld, boneInverses[bone]));
@@ -484,6 +501,9 @@ export async function loadRiderAssets() {
     worstPoint.set(bx, by, bz).applyMatrix4(surface.toWorld);
     return best;
   };
+  const lowestChest = (surface) => lowestOf(chestGroups, surface);
+  /** Celah titik terendah panggul ke jok; dipakai koreksi tinggi pinggul di BikeModel. */
+  const seatContact = (surface) => ({ clear: lowestOf(pelvisGroups, surface), point: worstPoint.clone() });
   /** Celah terkecil helm/visor (termasuk dagu) ke permukaan motor. */
   const lowestHelmet = (surface) => {
     const e = helmetMatrix.multiplyMatrices(surface.toLocal, helmetAnchor.matrixWorld).elements;
@@ -536,7 +556,7 @@ export async function loadRiderAssets() {
   const ID_Q = new THREE.Quaternion();
   const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
-  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, hang = 0, gearKick = null, surface = null }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, armStretch = 0, hang = 0, gearKick = null, surface = null }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -649,9 +669,13 @@ export async function loadRiderAssets() {
       const clavicle = suit.scene.getObjectByName(`clavicle_${suffix}`);
       const reachNow = shoulder.distanceTo(wrist);
       const maxReach = (upperLength + lowerLength) * 0.96;
-      if (clavicle && reachNow > maxReach * 0.82) {
-        const pull = THREE.MathUtils.clamp((reachNow - maxReach * 0.82) / (maxReach * 0.25), 0, 1);
-        const desiredShoulder = shoulder.clone().lerp(wrist, 0.22 * pull);
+      // Saat mengerem, bahu tidak ikut maju ke stang: jarak bahu-pergelangan tetap
+      // besar sehingga IK dua tulang menghasilkan siku yang lebih lurus.
+      const retract = 1 - 0.6 * armStretch;
+      const threshold = maxReach * (0.82 + 0.06 * armStretch);
+      if (clavicle && reachNow > threshold) {
+        const pull = THREE.MathUtils.clamp((reachNow - threshold) / (maxReach * 0.25), 0, 1);
+        const desiredShoulder = shoulder.clone().lerp(wrist, 0.22 * pull * retract);
         aimBone(clavicle, upper, desiredShoulder, temporary);
         shoulder = upper.getWorldPosition(new THREE.Vector3());
       }
@@ -854,6 +878,8 @@ export async function loadRiderAssets() {
   return {
     root,
     pose,
+    seatContact,
+    paintable,
     dispose() {
       const geometries = new Set();
       const textures = new Set();

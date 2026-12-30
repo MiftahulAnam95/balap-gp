@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALF_WIDTH } from './track.js';
 import * as TX from './textures.js';
+import { createTreeGeometry, createTreeTexture, TREE_VARIANTS } from './trees.js';
 
 const { rand } = TX;
 
@@ -182,47 +183,6 @@ function makeSky(renderer, scene) {
   sky.geometry.dispose();
   mat.dispose();
   return [rt, env];
-}
-
-function treeGeometry(detail = 1) {
-  const parts = [];
-  const paint = (g, fn) => {
-    const p = g.attributes.position;
-    const c = [];
-    for (let i = 0; i < p.count; i++) c.push(...fn(p.getY(i)));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    g.deleteAttribute('uv');
-    return g;
-  };
-  parts.push(paint(new THREE.CylinderGeometry(0.16, 0.28, 3, 5).toNonIndexed().translate(0, 1.5, 0), () => [0.2, 0.14, 0.09]));
-  const blobs = [
-    [0, 4.6, 0, 2.2],
-    [1.3, 3.7, 0.5, 1.6],
-    [-1.2, 3.9, -0.6, 1.7],
-    [0.1, 3.5, -1.3, 1.5],
-    [-0.3, 3.4, 1.3, 1.5],
-    [0.3, 6.1, 0.1, 1.5],
-  ];
-  for (const [x, y, z, r] of blobs) {
-    const g = new THREE.IcosahedronGeometry(r, detail);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const vx = p.getX(i);
-      const vy = p.getY(i);
-      const vz = p.getZ(i);
-      const n = 1 + 0.2 * Math.sin(vx * 5.1 + vy * 3.7 + x) * Math.cos(vz * 4.3 + y);
-      p.setXYZ(i, vx * n + x, vy * n * 0.86 + y, vz * n + z);
-    }
-    g.computeVertexNormals();
-    parts.push(
-      paint(g, (yy) => {
-        const t = THREE.MathUtils.clamp((yy - 2.3) / 5, 0, 1);
-        const j = 0.86 + rand() * 0.28;
-        return [(0.05 + 0.1 * t) * j, (0.1 + 0.17 * t) * j, (0.03 + 0.03 * t) * j];
-      }),
-    );
-  }
-  return mergeGeometries(parts);
 }
 
 /**
@@ -877,13 +837,20 @@ export function buildEnvironment(track, renderer, scene) {
       const fz = cz + Math.sin(a) * (hh + 290) * r;
       if (free(fx, fz, 48)) spots.push([fx, fz, true]);
     }
-    const tree = treeGeometry(1);
-    const treeFar = treeGeometry(0);
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.6 });
-    // dibagi per sel supaya frustum culling tetap efektif
+    const treeMap = createTreeTexture();
+    const treeMaterial = (alphaTest) => new THREE.MeshStandardMaterial({
+      map: treeMap, vertexColors: true, alphaTest,
+      side: THREE.DoubleSide, roughness: 1, envMapIntensity: 0.35,
+    });
+    // Mipmap membuat daun tipis menghilang di kejauhan; ambang alpha LOD jauh lebih rendah.
+    const nearMat = treeMaterial(0.45);
+    const farMat = treeMaterial(0.23);
+    const geometries = new Map();
+    // Sel tetap di-cull; tiap varian hanya menambah instans, bukan mesh per pohon.
     const cells = new Map();
     for (const p of spots) {
-      const key = `${Math.floor(p[0] / 420)}:${Math.floor(p[1] / 420)}${p[2] ? ':far' : ''}`;
+      p.push(Math.floor(rand() * TREE_VARIANTS.length));
+      const key = `${Math.floor(p[0] / 420)}:${Math.floor(p[1] / 420)}:${p[2] ? 'far' : 'near'}:${p[3]}`;
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(p);
     }
@@ -892,14 +859,17 @@ export function buildEnvironment(track, renderer, scene) {
     const c = new THREE.Color();
     for (const list of cells.values()) {
       const far3 = list[0][2];
-      const im = new THREE.InstancedMesh(far3 ? treeFar : tree, mat, list.length);
+      const variant = list[0][3];
+      const geoKey = `${variant}:${far3 ? 'far' : 'near'}`;
+      if (!geometries.has(geoKey)) geometries.set(geoKey, createTreeGeometry(variant, far3));
+      const im = new THREE.InstancedMesh(geometries.get(geoKey), far3 ? farMat : nearMat, list.length);
       list.forEach(([x, z], i) => {
         const s = 1.1 + rand() * 1.1;
         q.setFromAxisAngle(up, rand() * 7);
         M4.compose(new THREE.Vector3(x, -0.1, z), q, new THREE.Vector3(s, s * (0.9 + rand() * 0.4), s));
         im.setMatrixAt(i, M4);
-        const k = 0.8 + rand() * 0.5;
-        im.setColorAt(i, c.setRGB(k * (0.9 + rand() * 0.3), k, k * 0.9));
+        const k = 0.85 + rand() * 0.27;
+        im.setColorAt(i, c.setRGB(k * (0.96 + rand() * 0.08), k, k * (0.9 + rand() * 0.1)));
       });
       im.computeBoundingSphere();
       im.castShadow = !far3;

@@ -176,7 +176,7 @@ export function Hud({
           </div>
         </div>
         <div className="pointer-events-auto mt-[0.5em] flex flex-wrap gap-[0.4em] text-[0.8em] font-semibold">
-          <button type="button" onClick={onReset} className="bg-ink/85 px-[0.9em] py-[0.5em] transition-colors hover:bg-hot hover:text-ink">
+          <button type="button" onClick={onReset} className="bg-ink/85 px-[0.9em] py-[0.5em] transition-colors hover:bg-hot hover:text-paper">
             Reset sesi
           </button>
           <button type="button" onClick={onPause} className="bg-ink/85 px-[0.9em] py-[0.5em] transition-colors hover:bg-paper hover:text-ink">
@@ -186,7 +186,7 @@ export function Hud({
             <button
               type="button"
               onClick={onReplay}
-              className="bg-hot px-[0.9em] py-[0.5em] font-extrabold text-ink transition-colors hover:bg-paper [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:text-xs"
+              className="bg-hot px-[0.9em] py-[0.5em] font-extrabold text-paper transition-colors hover:bg-paper hover:text-ink [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:text-xs"
             >
               Replay TV<span className="[@media(pointer:coarse)]:hidden"> [V]</span>
             </button>
@@ -204,14 +204,14 @@ export function Hud({
           +0.000
         </div>
         <div className="slab mt-[0.5em] w-full space-y-[0.25em] px-[1em] pb-[0.8em] pt-[0.7em]">
-          <Row label="BEST LAP" valueRef={best} tone="text-[#ff6a48]" />
+          <Row label="BEST LAP" valueRef={best} tone="text-hot" />
           <Row label="LAST LAP" valueRef={last} />
           <Row label="TOTAL TIME" valueRef={total} />
           <Row label="TOP SPEED" valueRef={topSpeed} />
         </div>
       </div>
 
-      <div ref={wrong} className="wide absolute left-1/2 top-[30%] -translate-x-1/2 bg-hot px-[1em] py-[0.4em] text-[1.5em] font-extrabold text-ink" style={{ display: "none" }}>
+      <div ref={wrong} className="wide absolute left-1/2 top-[30%] -translate-x-1/2 bg-hot px-[1em] py-[0.4em] text-[1.5em] font-extrabold text-paper" style={{ display: "none" }}>
         Salah arah
       </div>
 
@@ -254,7 +254,7 @@ export function Hud({
           {ticks.map((k) => {
             const [x, y] = polar(k / 18, 71);
             return (
-              <text key={k} x={x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill={k >= 16 ? "#ff6a48" : "#a9adb6"}>
+              <text key={k} x={x} y={y + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill={k >= 16 ? "#ff3d14" : "#a9adb6"}>
                 {k}
               </text>
             );

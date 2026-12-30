@@ -7,7 +7,7 @@
 export const CHECKPOINTS = 24;
 const recordKey = (id) => (id === 'tanjung' ? 'tanjung-angin-record-v1' : `record-v1-${id}`);
 
-function loadRecord(id) {
+export function loadRecord(id) {
   try {
     const v = parseFloat(localStorage.getItem(recordKey(id)));
     return Number.isFinite(v) && v > 10 ? v : null;

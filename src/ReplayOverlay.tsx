@@ -58,7 +58,7 @@ export function ReplayOverlay({ game, ref }: { game: Game; ref: Ref<ReplayOverla
             <div className="replay-lap mt-[0.5em] flex items-center justify-between gap-[1.25em] border-t-2 border-hot pt-[0.5em]">
               <div className="flex items-center gap-[0.5em] text-[0.8em] font-bold">
                 LAP {lap.lapNumber}
-                {lap.isBest && <span className="bg-hot px-[0.4em] text-[0.85em] font-extrabold text-ink">BEST</span>}
+                {lap.isBest && <span className="bg-hot px-[0.4em] text-[0.85em] font-extrabold text-paper">BEST</span>}
               </div>
               <span className="wide tnum text-[1.28em] font-extrabold leading-none">{formatTime(lap.duration)}</span>
             </div>

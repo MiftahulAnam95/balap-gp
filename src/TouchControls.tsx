@@ -107,7 +107,7 @@ export function TapButton({
     <button
       type="button"
       aria-label={label}
-      className={`${BTN} border-white/20 bg-ink/55 text-paper active:border-hot active:bg-hot active:text-ink ${flash ? "border-hot bg-hot/70 text-ink" : ""} ${className}`}
+      className={`${BTN} border-white/20 bg-ink/55 text-paper active:border-hot active:bg-hot active:text-paper ${flash ? "border-hot bg-hot/70 text-paper" : ""} ${className}`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={(e) => {
         e.preventDefault();
@@ -150,7 +150,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
           label="REM BLK"
           Icon={Disc2}
           className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-          activeClassName="border-hot bg-hot/90 text-ink"
+          activeClassName="border-hot bg-hot/90 text-paper"
         />
         <HoldButton
           game={game}
@@ -158,7 +158,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
           label="REM DPN"
           Icon={Disc}
           className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-          activeClassName="border-hot bg-hot/90 text-ink"
+          activeClassName="border-hot bg-hot/90 text-paper"
         />
         <HoldButton
           game={game}

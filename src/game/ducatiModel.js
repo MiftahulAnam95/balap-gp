@@ -248,6 +248,7 @@ export async function loadDucatiAsset() {
     sockets,
     tyreContacts,
     brakeMaterial,
+    liveryMaterial: materials.get('mat_livery001'),
     /** Roda berputar sekitar sumbu lokal z; setir mengikuti sumbu fork lokal y. */
     pose(wheelF, wheelR, steer) {
       for (const wheel of wheels) {

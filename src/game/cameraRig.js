@@ -110,7 +110,8 @@ export class CameraRig {
     // Menu/jeda selalu kembali ke orbit default, bukan offset tombol gameplay.
     this.look = this.lookWant = 0;
     this.orbit += dt * 0.07;
-    const a = s.course + Math.sin(this.orbit) * 0.75 + 2.5;
+    // Tiga perempat depan: nomor, helm, dan livery rider terlihat saat dipilih.
+    const a = s.course + Math.sin(this.orbit) * 0.35 + 0.75;
     const wide = cam.aspect > 1.2;
     const r = wide ? 3.7 : 5.2;
     cam.position.set(s.x + Math.sin(a) * r, 1.02, s.z + Math.cos(a) * r);

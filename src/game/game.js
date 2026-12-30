@@ -12,6 +12,7 @@ import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
 import { ReplaySystem } from './replay.js';
 import { PhotoMode } from './photoMode.js';
+import { findRider } from './riders.js';
 import { SurfaceFX, surfaceHeight } from './surfaceFx.js';
 
 const STEP = 1 / 120;
@@ -31,8 +32,9 @@ export class Game {
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {{onPhase:(p:Phase)=>void, onLap:(e:object)=>void, onMute:(m:boolean)=>void, onHud:(d:object)=>void}} cb
+   * @param {{trackId?:string, riderId?:string}} [initial]
    */
-  constructor(canvas, cb) {
+  constructor(canvas, cb, { trackId = 'tanjung', riderId } = {}) {
     this.canvas = canvas;
     this.cb = cb;
     this.phase = 'menu';
@@ -44,7 +46,7 @@ export class Game {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.12, 4200);
-    this.buildTrack('tanjung');
+    this.buildTrack(trackId);
 
     const sun = (this.sun = new THREE.DirectionalLight(0xffe6c4, 3.5));
     sun.castShadow = true;
@@ -56,6 +58,7 @@ export class Game {
     this.scene.add(new THREE.HemisphereLight(0xbcd6f0, 0x6b7152, 0.55));
 
     this.bike = new BikeModel();
+    this.bike.setRider(findRider(riderId));
     this.scene.add(this.bike.root);
     this.fx = new SurfaceFX(this.scene, this.track); // kerikil, rumput, dan debu dari ban
     this.rig = new CameraRig(this.camera);
@@ -152,6 +155,10 @@ export class Game {
     this.buildTrack(id);
     this.placeOnGrid();
     this.rig.snap = true;
+  }
+
+  setRider(id) {
+    this.bike.setRider(findRider(id));
   }
 
   // ---------------------------------------------------------------- Alur permainan
@@ -657,14 +664,21 @@ export class Game {
 }
 
 function disposeTree(root) {
+  const geometries = new Set();
+  const materials = new Set();
+  const textures = new Set();
   root.traverse((o) => {
-    o.geometry?.dispose();
+    if (o.geometry) geometries.add(o.geometry);
+    if (o.isInstancedMesh) o.dispose();
     for (const m of [].concat(o.material || [])) {
-      m.map?.dispose();
-      m.bumpMap?.dispose();
-      m.dispose();
+      if (m.map) textures.add(m.map);
+      if (m.bumpMap) textures.add(m.bumpMap);
+      materials.add(m);
     }
   });
+  for (const geometry of geometries) geometry.dispose();
+  for (const texture of textures) texture.dispose();
+  for (const material of materials) material.dispose();
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
