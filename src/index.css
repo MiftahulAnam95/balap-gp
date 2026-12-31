@@ -34,11 +34,16 @@ body,
   color-scheme: dark;
 }
 
-/* Cegah seleksi teks, callout, dan gestur browser saat menahan tombol virtual. */
-canvas {
-  user-select: none;
+/* Game bukan dokumen teks: tekan lama pada menu/HUD jangan memunculkan "Salin".
+   Jangan nonaktifkan touch-action secara global: panel tetap harus bisa di-scroll. */
+#root,
+#root * {
   -webkit-user-select: none;
+  user-select: none;
   -webkit-touch-callout: none;
+}
+
+canvas {
   -webkit-tap-highlight-color: transparent;
 }
 

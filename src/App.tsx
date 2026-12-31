@@ -509,6 +509,15 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
 }
 
 export default function App() {
+  useEffect(() => {
+    // CSS menutup callout seleksi di ponsel; event ini juga menutup klik kanan
+    // serta pintasan salin di desktop tanpa memblokir klik, sentuhan, atau scroll.
+    const prevent = (event: Event) => event.preventDefault();
+    const events = ["contextmenu", "selectstart", "copy", "cut"];
+    for (const type of events) document.addEventListener(type, prevent);
+    return () => { for (const type of events) document.removeEventListener(type, prevent); };
+  }, []);
+
   const [blocked, setBlocked] = useState(isMobilePortrait);
   // Jangan buat WebGL sebelum landscape pertama kali; setelah itu game tetap
   // terpasang agar sesi tidak ter-reset ketika pengguna memutar layar kembali.
