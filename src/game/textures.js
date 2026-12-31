@@ -164,9 +164,12 @@ export function concreteTexture() {
   );
 }
 
+// Merah resmi kerb dipakai juga oleh cat run-off Samudra agar keduanya satu warna.
+export const KERB_RED = '#d3200f';
+
 export function kerbTexture() {
   const [c, x] = canvas(64, 256);
-  x.fillStyle = '#d3200f';
+  x.fillStyle = KERB_RED;
   x.fillRect(0, 0, 64, 128);
   x.fillStyle = '#f1efe9';
   x.fillRect(0, 128, 64, 128);

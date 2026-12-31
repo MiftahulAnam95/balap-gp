@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createTrack, HALF_WIDTH, SURFACE } from '../src/game/track.js';
 import { BikePhysics } from '../src/game/physics.js';
+import { KERB_RED } from '../src/game/textures.js';
 import { mockImageElement } from './helpers/mockImageElement.mjs';
 
 // Lingkungan 3D sungguhan, dengan canvas dan pemanggangan WebGL disubstitusi.
@@ -151,8 +152,10 @@ test('marka merah dan hijau Samudra benar-benar tampak di kiri/kanan setelah gar
       assert.ok(red?.isMesh && green?.isMesh, `${side}: dua pita memang dibangun`);
       assert.ok(red.geometry.index.count > track.N * 4, `${side}: cat merah menyambung hampir satu lap`);
       assert.ok(green.geometry.index.count > 500, `${side}: beberapa sektor hijau terlihat`);
-      assert.equal(red.material.color.getHex(), 0xe64555);
-      assert.equal(green.material.color.getHex(), 0x3cdb79);
+      assert.equal(red.material.color.getHex(), new THREE.Color(KERB_RED).getHex(), 'merah sama dengan kerb');
+      assert.equal(green.material.color.getHex(), 0x3bf078, 'hijau cerah');
+      assert.equal(red.material.map, null, 'cat tidak teredup tekstur aspal gelap');
+      assert.equal(green.material.map, null, 'hijau tidak teredup tekstur aspal gelap');
       const plain = Math.round(1400 / track.ds);
       const colored = track.corners[4].apex; // tikungan 5
       const inner = (i, offset) => sd.dir * (HALF_WIDTH + sd.kerb[i] + offset);
@@ -168,10 +171,13 @@ test('marka merah dan hijau Samudra benar-benar tampak di kiri/kanan setelah gar
     assert.ok(hit(left, i, -9), 'marka merah di apron depan pitwall');
     const entry = Math.floor(((pit.sEntry0 + 12) % track.length) / track.ds);
     assert.equal(hit(left, entry, -8.5), false, 'mulut pitlane tidak tertutup cat merah');
+    const greenLeft = env.root.getObjectByName('Samudra green track limit left');
     env.setCondition('wet');
-    assert.equal(left.material.color.getHex(), 0xb73947, 'saat hujan cat basah meredup');
+    assert.equal(left.material.color.getHex(), 0xa91c13, 'saat hujan merah tetap satu hue, sedikit meredup');
+    assert.equal(greenLeft.material.color.getHex(), 0x2fc56a, 'hijau basah tetap terlihat jelas');
     env.setCondition('day');
-    assert.equal(left.material.color.getHex(), 0xe64555, 'siang kembali merah terang');
+    assert.equal(left.material.color.getHex(), new THREE.Color(KERB_RED).getHex(), 'siang kembali merah kerb');
+    assert.equal(greenLeft.material.color.getHex(), 0x3bf078, 'siang kembali hijau cerah');
   } finally {
     env.root.removeFromParent();
     env.dispose();

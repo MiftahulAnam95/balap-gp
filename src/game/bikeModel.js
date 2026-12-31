@@ -1256,10 +1256,12 @@ export class BikeModel {
     // saat tuck, lalu bangun tegap saat mengerem. Pitch dipakai juga oleh solver kontak jok.
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
     const classPitch = classPoseOffset(this.classId, tuck, brake);
-    // Bodi motor sudah berputar ke belakang saat wheelie: luruskan lagi badan
-    // terhadap motor agar tulang punggung tampak berdiri di dunia (seperti referensi).
+    // Bodi motor sudah berputar ke belakang saat wheelie: luruskan badan terhadap
+    // motor. Honda Moto3 perlu sedikit condong lebih jauh ke grip yang lebih rendah,
+    // agar kedua siku tetap menekuk tanpa melepas stang.
+    const wheelieTorsoPitch = this.classId === 'moto3' ? 0.06 : -0.035;
     const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch + classPitch.torsoPitch - brake * BRAKE_POSE.torsoPitch
-      + ah * 0.03 - stand * 0.1 - this.torsoRelief * (1 - brake);
+      + ah * 0.03 + stand * wheelieTorsoPitch - this.torsoRelief * (1 - brake);
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const exitPosture = clamp(Math.abs(pose.exitHang) / 0.42, 0, 1);
     const hipTarget = V(
@@ -1520,7 +1522,9 @@ export class BikeModel {
         headPosition: this.head.position.clone(),
         headQuaternion: this.head.quaternion.clone(),
         spineFlex: 1 + tuck * TUCK_POSE.spineFlex - brake * BRAKE_POSE.spineFlex - stand * 0.35,
-        armStretch: Math.max(brake, stand * 0.65),
+        // Saat wheelie jangan pakai lengan tegang gaya pengereman: clavicle
+        // boleh mendekat ke stang agar siku tetap sedikit tertekuk.
+        armStretch: brake,
         hang,
         gearKick,
         surface: this.topSurface ? this.surfaceProbe : null,
