@@ -192,6 +192,41 @@ test('grid start: enam slot berjenjang di belakang garis, di atas aspal', () => 
   }
 });
 
+test('gas menaikkan RPM di grid tanpa menggerakkan motor sebelum lampu hijau', () => {
+  const track = createTrack('sentul');
+  for (const classId of ['motogp', 'moto3']) {
+    const race = new Race(track, new BikePhysics(track, classId), {
+      player: RIDERS[0], rivals: classId === 'moto3' ? [] : RIDERS.slice(1), gridPos: 1, seed: 7,
+    });
+    const p = race.player.physics;
+    const positions = race.riders.map((r) => [r.physics.x, r.physics.z, r.physics.loc.s, r.physics.v, r.physics.wheelF, r.physics.wheelR]);
+    const assertGrid = () => {
+      assert.equal(race.clock, 0, 'waktu balapan belum dimulai');
+      race.riders.forEach((r, i) => assert.deepEqual(
+        [r.physics.x, r.physics.z, r.physics.loc.s, r.physics.v, r.physics.wheelF, r.physics.wheelR], positions[i],
+        `${classId}: motor ${i} tetap di grid`,
+      ));
+    };
+    for (let i = 0; i < 60; i++) race.step(STEP, { throttle: 1, brake: 1, rearBrake: 1, steer: 1 });
+    assert.ok(p.throttle > 0.9 && p.rpm > 10000, `${classId}: rev terlihat di HUD dan terdengar di mesin (${p.rpm.toFixed(0)} RPM)`);
+    assert.equal(p.gear, 1, 'kopling tidak memindahkan gigi');
+    assertGrid();
+
+    for (let i = 0; i < 60; i++) race.step(STEP); // lepas gas sebelum start
+    assert.ok(p.throttle < 0.05 && p.rpm < 4500, `${classId}: RPM turun saat gas dilepas`);
+    assertGrid();
+
+    while (race.state === 'countdown') race.step(STEP, { throttle: 1, brake: 0, rearBrake: 0, steer: 0 });
+    assertGrid(); // termasuk frame transisi saat lampu padam
+    assert.ok(p.rpm > 10000, 'RPM tetap tinggi saat siap start');
+    race.step(STEP, { throttle: 1, brake: 0, rearBrake: 0, steer: 0 });
+    assert.ok(p.v > 0 && race.clock > 0, 'motor baru berakselerasi setelah GO');
+    race.reset();
+    assert.equal(p.throttle, 0);
+    assert.equal(p.rpm, 4200);
+  }
+});
+
 test('lampu start menahan semua motor, lalu balapan selesai dengan klasemen lengkap', () => {
   const track = createTrack('sentul');
   const race = new Race(track, new BikePhysics(track), { player: RIDERS[0], rivals: RIDERS.slice(1), laps: 2, difficulty: 70, gridPos: 4, seed: 3, autoPlayer: 70 });

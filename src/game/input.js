@@ -64,6 +64,13 @@ export class Input {
     this.tap = (a) => onAction(a);
     this.lastSteer = 0;
     this.look = null;
+    // Drag/hold di area kamera mobile mengesampingkan J/K/L selama disentuh.
+    this.touchLook = null;
+    this.setTouchLook = (angle) => {
+      this.touchLook = typeof angle === 'number' && Number.isFinite(angle)
+        ? Math.max(-Math.PI, Math.min(Math.PI, angle)) : null;
+      this.updateLook();
+    };
     this.down = (e) => {
       const phase = getPhase();
       if (phase === 'photo') {
@@ -105,6 +112,7 @@ export class Input {
     };
     this.clear = () => {
       this.keys.clear();
+      this.touchLook = null;
       this.updateLook();
       for (const action in this.touch) this.touch[action] = false;
     };
@@ -123,8 +131,8 @@ export class Input {
       else if (action === 'lookLeft') look = 'left';
       else if (action === 'lookRight') look = 'right';
     }
-    this.look = look;
-    if (this.state) this.state.look = look;
+    this.look = this.touchLook ?? look;
+    if (this.state) this.state.look = this.look;
   }
 
   read() {

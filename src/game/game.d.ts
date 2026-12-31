@@ -29,6 +29,7 @@ export class Game {
   race: Race | null;
   input: {
     setTouch(action: 'left' | 'right' | 'throttle' | 'brake' | 'rearBrake', pressed: boolean): void;
+    setTouchLook(angle: number | null): void;
     tap(action: string): void;
     clear(): void;
   };
@@ -107,6 +108,7 @@ export class Game {
       count: number;
     };
   };
+  primeAudio(): void;
   start(): void;
   startRace(options?: Partial<RaceOptions>): void;
   pause(): void;

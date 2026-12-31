@@ -172,6 +172,9 @@ export class Race {
   // ---------------------------------------------------------------- Satu langkah fisika
   step(dt, playerInput = IDLE) {
     if (this.state === 'countdown') {
+      // Kopling ditahan di grid: gas menaikkan RPM (HUD + suara), tetapi fisika
+      // gerak, timer, dan posisi seluruh rider baru berjalan setelah lampu padam.
+      this.player.physics.rev(dt, playerInput.throttle);
       this.lightsT += dt;
       this.lights = clamp(Math.floor((this.lightsT - LIGHT_FIRST) / LIGHT_STEP) + 1, 0, 5);
       if (this.lightsT >= this.goAt) {

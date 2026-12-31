@@ -238,9 +238,14 @@ export class Game {
     this.cb.onPhase(p);
   }
 
+  /** WebAudio harus dibuat pada ketukan Mulai, bukan setelah animasi launch selesai. */
+  primeAudio() {
+    this.audio.start();
+  }
+
   /** Mulai Time Attack. */
   start() {
-    this.audio.start();
+    this.primeAudio();
     this.endRace();
     this.newSession();
     this.setPhase('running');
@@ -251,7 +256,7 @@ export class Game {
    * @param {{difficulty?:number, laps?:number, gridPos?:number}} [options] difficulty 0..100 (%)
    */
   startRace(options = {}) {
-    this.audio.start();
+    this.primeAudio();
     this.endRace();
     const player = findRider(this.riderId, this.classId);
     const rivals = ridersForClass(this.classId).filter((r) => r.id !== player.id).slice(0, RIVAL_COUNT);
