@@ -23,6 +23,19 @@ export class CameraRig {
     this.look = 0;
     this.lookWant = 0;
     this.t = 0;
+    this.track = null;
+    this.sight = null;
+    this.wallLoc = {};
+    this.riderLoc = {};
+    this.wallOffset = 0;
+    this.sightFraction = 1;
+  }
+
+  setTrack(track, sight) {
+    this.track = track;
+    this.sight = sight;
+    this.wallOffset = 0;
+    this.sightFraction = 1;
   }
 
   toggle() {
@@ -47,6 +60,8 @@ export class CameraRig {
     if (this.snap) {
       this.yaw = s.course;
       this.side = this.roll = this.lookYaw = 0;
+      this.wallOffset = 0;
+      this.sightFraction = 1;
       this.snap = false;
       this.fov = 60;
     }
@@ -72,6 +87,7 @@ export class CameraRig {
         cam.position.z + Math.cos(yaw) * 10,
       );
       this.fov = damp(this.fov, lerp(70, 88, speedN) + portrait * 14, 3, dt);
+      this.keepInsideWalls(dt, s, true);
       this.aim(this.roll * 0.62);
       return;
     }
@@ -104,7 +120,71 @@ export class CameraRig {
     this.target.set(s.x + fx * ahead - fz * tl, replayCloseUp ? 0.24 : 0.68, s.z + fz * ahead + fx * tl);
     const zoom = replayCloseUp ? 0.9 : 1;
     this.fov = damp(this.fov, lerp(58, 78, speedN * speedN * 0.55 + speedN * 0.45) * zoom + portrait * 22, 3, dt);
+    this.keepInsideWalls(dt, s);
     this.aim(this.roll * 0.2);
+  }
+
+  /** Jaga chase/helmet cam di sisi tembok yang sama dengan motor, tanpa melintasi panel. */
+  keepInsideWalls(dt, s, moveTarget = false) {
+    const { track, sight, camera: cam } = this;
+    if (!track || !Number.isFinite(s.s)) return;
+    const beforeX = cam.position.x;
+    const beforeZ = cam.position.z;
+    const { ds, N, sides, pit } = track;
+    const hint = Math.floor(s.s / ds) % N;
+    const loc = track.locate(cam.position.x, cam.position.z, hint, this.wallLoc);
+    const index = loc.s / ds;
+    const i = Math.floor(index) % N;
+    const j = (i + 1) % N;
+    const f = index - Math.floor(index);
+    const at = (values) => lerp(values[i], values[j], f);
+    const margin = 0.5; // jauh dari near plane kamera dan pagar di atas pitwall
+    let minD = -Infinity;
+    let maxD = Infinity;
+    if (sides[0].visible[i] && sides[0].visible[j]) minD = -at(sides[0].wall) + margin;
+    if (sides[1].visible[i] && sides[1].visible[j]) maxD = at(sides[1].wall) - margin;
+    if (pit?.wall[i] && pit.wall[j]) {
+      const rider = track.locate(s.x, s.z, hint, this.riderLoc);
+      const inner = at(pit.wallIn);
+      const outer = at(pit.wallOut);
+      if (rider.d >= (inner + outer) * 0.5) minD = Math.max(minD, inner + margin);
+      else maxD = Math.min(maxD, outer - margin);
+    }
+    if (minD > maxD) return;
+    const needed = clamp(loc.d, minD, maxD) - loc.d;
+    // Masuk menjauhi dinding segera, tetapi pulang ke posisi kamera normal dengan halus.
+    if (needed && (needed * this.wallOffset <= 0 || Math.abs(needed) >= Math.abs(this.wallOffset))) {
+      this.wallOffset = needed;
+    } else this.wallOffset = damp(this.wallOffset, needed, 6, dt);
+    const correction = clamp(loc.d + this.wallOffset, minD, maxD) - loc.d;
+    cam.position.x -= loc.tz * correction;
+    cam.position.z += loc.tx * correction;
+
+    // Di ujung pitwall atau tikungan rapat, proyeksi lateral saja belum cukup:
+    // segmen kamera-rider dapat memotong ujung tembok. Uji pada tinggi panel,
+    // bukan tinggi lensa (yang berada di atas tembok dan tak akan mengenai panel).
+    if (sight) {
+      const dx = cam.position.x - s.x;
+      const dz = cam.position.z - s.z;
+      const distance = Math.hypot(dx, dz);
+      const hit = sight.cast(s.x, 0.75, s.z, cam.position.x, 0.75, cam.position.z);
+      const allowed = hit < 1 && distance > 0.5 ? Math.max(0, hit - 0.4 / distance) : 1;
+      this.sightFraction = allowed < this.sightFraction ? allowed : damp(this.sightFraction, allowed, 6, dt);
+      cam.position.x = s.x + dx * this.sightFraction;
+      cam.position.z = s.z + dz * this.sightFraction;
+    }
+    // Helmet cam dipindah di atas cockpit saat kepala rebah menyentuh wall,
+    // bukan ditanam di dalam torso/tangki pada tinggi kepala yang sudah rendah.
+    // Pindahkan target pandang bersamanya agar arah kepala tidak berbelok.
+    if (moveTarget) {
+      const shiftX = cam.position.x - beforeX;
+      const shiftZ = cam.position.z - beforeZ;
+      const lift = Math.min(0.9, Math.hypot(shiftX, shiftZ) * 1.1);
+      cam.position.y += lift;
+      this.target.x += shiftX;
+      this.target.y += lift;
+      this.target.z += shiftZ;
+    }
   }
 
   /**

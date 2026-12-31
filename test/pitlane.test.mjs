@@ -64,6 +64,19 @@ test('dinding pemisah nyata memiliki panel vertikal yang menghadap kedua jalur',
     assert.ok(pitFace.geometry.index.count > 0 && top.geometry.index.count > 0, `${id}: sisi pit dan atap`);
     assert.equal(trackFace.material.side, THREE.FrontSide, `${id}: panel opak, bukan pagar transparan`);
     assert.equal(pitFace.material.transparent, false, `${id}: sisi pit opak`);
+    assert.equal(trackFace.material, pitFace.material, `${id}: satu sponsor di kedua sisi dinding`);
+    assert.equal(trackFace.material.name, 'RAJAWALI TYRES', `${id}: pitwall bukan oranye polos`);
+    assert.equal(trackFace.material.map.wrapS, THREE.RepeatWrapping, `${id}: sponsor berulang sepanjang dinding`);
+    const frontUV = trackFace.geometry.attributes.uv;
+    const backUV = pitFace.geometry.attributes.uv;
+    assert.ok(frontUV.getX(2) > frontUV.getX(0), `${id}: logo mengikuti panjang dinding`);
+    assert.equal(frontUV.getX(0), frontUV.getX(1), `${id}: bukan satu kolom warna yang ditarik sepanjang wall`);
+    assert.equal(frontUV.getY(0), 1, `${id}: tepi atas logo menghadap atas dari trek`);
+    assert.equal(frontUV.getY(1), 0, `${id}: tepi bawah logo menghadap bawah dari trek`);
+    assert.equal(backUV.getY(0), 0, `${id}: tepi bawah logo menghadap bawah dari pit`);
+    assert.equal(backUV.getY(1), 1, `${id}: tepi atas logo menghadap atas dari pit`);
+    assert.ok(backUV.getX(2) < backUV.getX(0), `${id}: tulisan sisi pit tidak dicerminkan`);
+    assert.ok(frontUV.getX(track.N * 2) - frontUV.getX(0) > 30, `${id}: sponsor menutupi seluruh panjang pitwall`);
 
     // Raycast dari 0,55 m di kedua jalan: panel tidak boleh terlihat hanya dari belakang.
     const pit = track.pit;

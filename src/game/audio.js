@@ -113,17 +113,22 @@ export class GameAudio {
     s.stop(t + dur + 0.05);
   }
 
-  /** Bunyi kait transmisi yang singkat dan bernada; tidak tertutup gemuruh mesin/angin. */
+  /** Bunyi mekanis transmisi; downshift tidak boleh seperti laser yang menurun nadanya. */
   gearClick(up) {
+    if (!up) {
+      // Klik pendek dari noise terfilter, bukan oscillator yang menyapu 780–340 Hz.
+      this.burst(900, 0.8, 0.17, 0.035);
+      return;
+    }
     const { ctx } = this;
     const t = ctx.currentTime;
     const tone = ctx.createOscillator();
     tone.type = 'triangle';
-    tone.frequency.setValueAtTime(up ? 1200 : 780, t);
-    tone.frequency.exponentialRampToValueAtTime(up ? 600 : 340, t + 0.065);
+    tone.frequency.setValueAtTime(1200, t);
+    tone.frequency.exponentialRampToValueAtTime(600, t + 0.065);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(up ? 0.3 : 0.34, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.3, t + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
     tone.connect(gain).connect(this.master);
     tone.start(t);
@@ -144,13 +149,12 @@ export class GameAudio {
       this.burst(2400, 1.5, 0.1, 0.03);
     } else if (ev.type === 'down') {
       this.gearClick(false);
+      // RPM motor sungguhan sudah naik saat masuk gigi lebih rendah; jangan
+      // menimpa blip itu dengan sweep nada serta tiga letupan yang bertumpuk.
       this.cut.gain.cancelScheduledValues(t);
-      this.cut.gain.setValueAtTime(0.35, t);
-      this.cut.gain.setTargetAtTime(1.25, t + 0.03, 0.012);
-      this.cut.gain.setTargetAtTime(1, t + 0.12, 0.05);
-      this.burst(300, 1, 0.42, 0.14, 'bandpass', 0.05);
-      this.burst(520, 1.4, 0.26, 0.08, 'bandpass', 0.13);
-      this.burst(1900, 2, 0.09, 0.03);
+      this.cut.gain.setValueAtTime(0.82, t);
+      this.cut.gain.setTargetAtTime(1, t + 0.018, 0.025);
+      this.burst(330, 0.7, 0.14, 0.085, 'lowpass', 0.016);
     } else if (ev.type === 'wall') {
       this.burst(200, 0.7, 0.9 * ev.power, 0.32, 'lowpass');
       this.burst(1800, 1, 0.4 * ev.power, 0.25);
