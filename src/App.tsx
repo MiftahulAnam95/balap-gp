@@ -147,7 +147,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
     };
     const boot = async () => {
       // Tulisan di papan sponsor & livery digambar ke canvas, jadi font harus siap dulu.
-      await document.fonts.load('900 expanded 40px "Archivo Variable"').catch(() => {});
+      await document.fonts.load('800 40px "Plus Jakarta Sans Variable"').catch(() => {});
       await new Promise((r) => setTimeout(r, 30));
       if (cancelled || isMobilePortrait() || !canvas.current) return;
       try {

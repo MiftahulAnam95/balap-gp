@@ -59,7 +59,7 @@ export class RiderPaint {
     x.fillStyle = rider.main;
     x.fillRect(0, 0, 256, 128);
     x.fillStyle = rider.accent;
-    x.font = '900 118px "Archivo Variable", Arial, sans-serif';
+    x.font = '800 118px "Plus Jakarta Sans Variable", Arial, sans-serif';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     x.fillText(String(rider.number), 128, 70);
