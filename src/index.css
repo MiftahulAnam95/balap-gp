@@ -80,6 +80,10 @@ canvas {
   font-weight: 720;
 }
 
+/* Ikon dan teks kamera mengecil bersama bar, tombol tetap memiliki area sentuh 44px. */
+.touch-camera .camera-switch svg { width: 24px; height: 24px; }
+.touch-camera .camera-switch span { font-size: 11px; }
+
 @media (orientation: landscape) and (pointer: coarse) {
   /* Kamera/area orbit berada paling atas; lampu start dan toast di bawahnya.
      Tombol fullscreen fallback di atas pedal agar tidak menutupi kontrol kamera. */
@@ -110,9 +114,9 @@ canvas {
 /* Saat browser belum mengizinkan fullscreen, ruang vertikal di ponsel kecil
    masih harus memuat kamera, lampu, tombol fallback, dan pedal tanpa tumpang tindih. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 300px) {
-  .touch-camera { height: 48px; }
-  .touch-camera .camera-switch svg { width: 24px; height: 24px; }
-  .touch-camera .camera-switch span { font-size: 10px; }
+  .touch-camera { height: 44px; }
+  .touch-camera .camera-switch svg { width: 20px; height: 20px; }
+  .touch-camera .camera-switch span { font-size: 9px; }
   .race-signals,
   .race-toast { top: calc(max(0.5rem, env(safe-area-inset-top)) + 3.625rem); }
   .fullscreen-prompt { bottom: max(6.5rem, calc(env(safe-area-inset-bottom) + 6.5rem)); }
