@@ -117,22 +117,33 @@ export const LAYOUTS = {
       [10, 44, 75, 78],
       [15, 38, 62, 95],
       [16, 44, 85, -16],
+      [17, 28, 42, 8],
     ],
     // Bahu aspal merah sepanjang dua sisi trek, tepat setelah kerb/garis tepi.
     // Batas hijau pada sejumlah sektor, [nomorTikungan, meter sebelum, meter sesudah].
     paintedRunoff: 3.5,
     greenTrackLimit: [
       [2, 48, 55], [5, 42, 46], [8, 48, 58],
-      [10, 52, 72], [13, 52, 58], [16, 46, 20],
+      [10, 52, 72], [13, 52, 58], [15, 36, 90], [16, 115, 20], [17, 32, 12],
     ],
-    // T1 tetap beralas aspal selebar run-off lama, tetapi tanpa motif batik.
+    // T1 tetap aspal polos. Pada T10 dan T15–T17, aspal luas juga berlanjut
+    // DI LUAR pita batik seperti foto udara; bukan motif di atas gravel.
     // [nomorTikungan, lebar ekstra di luar pita merah, sebelumMeter, sesudahMeter]
-    plainRunoff: [[1, 10.2, -16, 48]],
-    // Run-off bermotif batik melengkung mengikuti sisi luar tikungan (selain T1).
+    plainRunoff: [
+      [1, 10.2, -16, 48],
+      [10, 29, 42, 46],
+      [15, 24, 38, 85],
+      [16, 20, 120, -6],
+      [17, 21, 40, 8],
+    ],
+    // Batik putih-merah melengkung di luar tikungan. Jenis 1 = meander T10;
+    // jenis 2 = pita garis/siku di tiga tikungan terakhir (T15–T17).
+    // [nomorTikungan, lebar ekstra, sebelumMeter, sesudahMeter, jenis]
     batikRunoff: [
-      [10, 10.2, 42, 46],
-      [15, 10.0, 38, 42],
-      [16, 10.2, 44, -6],
+      [10, 10.2, 42, 46, 1],
+      [15, 10.0, 38, 85, 2],
+      [16, 10.2, 120, -6, 2],
+      [17, 10.2, 40, 8, 2],
     ],
     // Pagar terlihat dilepas di Tikungan 2; batas fisik tak terlihat tetap menjaga motor di area sirkuit.
     wallOpen: [{ corner: 2, before: 120, after: 45, collisionExtra: 14 }],
@@ -515,11 +526,12 @@ export function createTrack(id = 'tanjung') {
     // Lebarkan alas aspal di T1 (polos) dan di bawah motif lain dengan envelope
     // yang sama. Tak boleh ada motif yang mengambang di atas gravel atau pit exit.
     const batik = new Float32Array(N);
+    const batikStyle = new Uint8Array(N);
     const plain = new Float32Array(N);
     let batikMax = 0;
     const taperSteps = m(20);
-    const addShoulder = (regions, target) => {
-      for (const [num, widthM, beforeM, afterM] of regions ?? []) {
+    const addShoulder = (regions, target, styleTarget = null) => {
+      for (const [num, widthM, beforeM, afterM, style = 0] of regions ?? []) {
         const c = corners[num - 1];
         if (!c || c.dir * dir >= 0) continue; // hanya sisi luar tikungan
         const span = (c.end - c.start + N) % N;
@@ -530,11 +542,15 @@ export function createTrack(id = 'tanjung') {
           if (kStep < taperSteps) env = 0.5 - 0.5 * Math.cos((Math.PI * kStep) / taperSteps);
           else if (total - kStep < taperSteps) env = 0.5 - 0.5 * Math.cos((Math.PI * (total - kStep)) / taperSteps);
           const idx = (c.start - bSteps + kStep + N * 4) % N;
-          target[idx] = Math.max(target[idx], widthM * env);
+          const width = widthM * env;
+          if (width > target[idx]) {
+            target[idx] = width;
+            if (styleTarget) styleTarget[idx] = style;
+          }
         }
       }
     };
-    addShoulder(layout.batikRunoff, batik);
+    addShoulder(layout.batikRunoff, batik, batikStyle);
     addShoulder(layout.plainRunoff, plain);
 
     // Zona cat track-limit hijau menyusuri sisi KIRI DAN KANAN, memudar halus
@@ -602,9 +618,10 @@ export function createTrack(id = 'tanjung') {
       // Setelah penyesuaian pit/dinding, motif yang tersisa harus sepenuhnya
       // beralas aspal; jika area menyempit, pendekkan motif, bukan biarkan melayang.
       batik[i] = Math.min(batik[i], Math.max(0, runoff[i] - offset - 0.35));
+      if (batik[i] < 0.01) batikStyle[i] = 0;
       batikMax = Math.max(batikMax, batik[i]);
     }
-    return { dir, kerb, wall: wallS, collisionWall, visible, runoff, gravel, batik, batikMax, greenLimit };
+    return { dir, kerb, wall: wallS, collisionWall, visible, runoff, gravel, batik, batikStyle, batikMax, greenLimit };
   });
 
   // ---- Garis balap (minimum curvature) untuk jejak karet di aspal & papan jarak rem ----

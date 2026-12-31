@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTrack, HALF_WIDTH, SAMUDRA_BATIK_GAP, SAMUDRA_PAINT_WIDTH, startDistance, SURFACE } from '../src/game/track.js';
 import { BikePhysics } from '../src/game/physics.js';
+import { BATIK_RED, batikRunoffInk } from '../src/game/textures.js';
 
 test('Sentul uses the official 11-turn, 3.965 km centerline', () => {
   const track = createTrack('sentul');
@@ -55,7 +56,7 @@ test('Samudra memiliki run-off aspal dua sisi sepanjang lap dan track-limit hija
 
 test('T1 Samudra diganti aspal polos, motif sisanya tak menumpuk cat atau melayang di atas gravel', () => {
   const track = createTrack('samudra');
-  const outside = track.sides[0]; // T1, T10, T15, T16 menikung kanan: run-off di kiri
+  const outside = track.sides[0]; // T1, T10, T15, T16: di kiri; T17 di kanan
   const first = track.corners[0];
   for (let i = first.start; i <= first.end; i++) {
     assert.equal(outside.batik[i], 0, `T1 sampel ${i}: tak ada motif`);
@@ -67,9 +68,19 @@ test('T1 Samudra diganti aspal polos, motif sisanya tak menumpuk cat atau melaya
   }
   assert.equal(track.pit.active[first.apex], 1, 'T1 masih di mulut pit exit');
   assert.ok(track.sides[1].runoff[first.apex] > 3.4, 'sisi seberang tidak berubah');
-  for (const num of [10, 15, 16]) {
-    assert.ok(outside.batik[track.corners[num - 1].apex] > 9.5, `T${num}: batik tetap ada`);
+  for (const num of [10, 15, 16, 17]) {
+    const sd = track.sides[num === 17 ? 1 : 0];
+    const i = track.corners[num - 1].apex;
+    assert.ok(sd.batik[i] > 9.5, `T${num}: batik tetap ada`);
+    assert.equal(sd.batikStyle[i], num === 10 ? 1 : 2, `T${num}: gaya motif sesuai foto`);
+    assert.equal(track.sides[num === 17 ? 0 : 1].batik[i], 0, `T${num}: tidak ada batik di sisi dalam`);
+    assert.ok(sd.runoff[i] > SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP + sd.batik[i] + 2,
+      `T${num}: aspal masih tersedia di luar pita motif`);
+    const outer = HALF_WIDTH + sd.kerb[i] + SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP + sd.batik[i] + 1;
+    assert.equal(track.surfaceAt(i, sd.dir * outer), SURFACE.RUNOFF,
+      `T${num}: area di luar motif tidak gravel`);
   }
+  assert.equal(outside.batikStyle[first.apex], 0, 'T1 tidak memakai gaya batik');
   let samples = 0;
   for (const sd of track.sides) {
     for (let i = 0; i < track.N; i++) {
@@ -90,24 +101,45 @@ test('T1 Samudra diganti aspal polos, motif sisanya tak menumpuk cat atau melaya
   assert.ok(samples > 140, 'batik di tikungan lain masih cukup panjang');
 });
 
+test('motif geometris T10 dan T15–T17 berbeda, bergaris merah di atas dasar putih', () => {
+  assert.equal(BATIK_RED, '#eb3367', 'merah muda mengacu foto udara');
+  for (const style of [1, 2]) {
+    let red = 0, white = 0;
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const ink = batikRunoffInk((x + 0.5) / 256, (y + 0.5) / 256, style);
+      if (ink) red++;
+      else white++;
+    }
+    assert.ok(red > 9000 && red < 24000, `gaya ${style}: garis merah bukan blok penuh (${red})`);
+    assert.ok(white > 35000, `gaya ${style}: dasar putih mendominasi (${white})`);
+    assert.equal(batikRunoffInk(0.5, -0.01, style), false, 'di luar UV tidak dicat');
+    assert.equal(batikRunoffInk(0.5, 1.01, style), false, 'di luar UV tidak dicat');
+  }
+  const sample = Array.from({ length: 25 }, (_, i) => (i + 0.5) / 25);
+  assert.ok(sample.some((u) => sample.some((v) => batikRunoffInk(u, v, 1) !== batikRunoffInk(u, v, 2))),
+    'garis T10 dan garis tiga tikungan terakhir tidak identik');
+});
+
 test('motor bisa melintasi cat menuju batik dan melaju di bekas batik T1 tanpa glitch', () => {
   const track = createTrack('samudra');
   for (const classId of ['motogp', 'moto3']) {
-    for (const turn of [1, 10, 15]) {
+    for (const turn of [1, 10, 15, 16, 17]) {
+      const side = track.sides[turn === 17 ? 1 : 0];
       const bike = new BikePhysics(track, classId);
-      bike.placeAt(track.corners[turn - 1].apex * track.ds, -8.5);
+      bike.placeAt(track.corners[turn - 1].apex * track.ds, side.dir * 8.5);
       bike.assist = false;
       bike.v = 12;
       bike.gear = 2;
       bike.rpm = bike.gearRpm(2);
-      bike.course += 0.3; // menyilang pita merah menuju area luar tikungan
+      bike.course += side.dir * -0.3; // menyilang pita merah ke luar, T17 arah sebaliknya
       let motifFrames = 0;
       for (let frame = 0; frame < 180; frame++) {
         const oldX = bike.x, oldZ = bike.z, oldV = bike.v;
         bike.step(1 / 120, { throttle: 0, brake: 0, rearBrake: 0, steer: 0, wheelie: 0 });
-        const i = bike.loc.i, sd = track.sides[0];
-        const motifStart = HALF_WIDTH + sd.kerb[i] + SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP;
-        if (-bike.loc.d > motifStart + 0.2 && -bike.loc.d < motifStart + sd.batik[i] - 0.2) motifFrames++;
+        const i = bike.loc.i;
+        const motifStart = HALF_WIDTH + side.kerb[i] + SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP;
+        const lateral = side.dir * bike.loc.d;
+        if (lateral > motifStart + 0.2 && lateral < motifStart + side.batik[i] - 0.2) motifFrames++;
         assert.equal(bike.surface, SURFACE.RUNOFF, `${classId} T${turn} frame ${frame}: permukaan aspal`);
         assert.equal(bike.wallTouch, 0, `${classId} T${turn}: tidak menabrak dinding tak terlihat`);
         assert.ok(Math.hypot(bike.x - oldX, bike.z - oldZ) <= oldV / 120 + 0.05,

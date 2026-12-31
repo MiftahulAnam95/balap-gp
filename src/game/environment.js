@@ -100,12 +100,13 @@ function batikBase(track, sd, k) {
 }
 
 /** Pita run-off bermotif batik yang melengkung mengikuti radius luar tikungan tanpa distorsi aspek. */
-function batikRibbon(track, sd) {
+function batikRibbon(track, sd, style) {
   const { N, px, pz, tx, tz } = track;
   const D = sd.dir;
   const maxW = sd.batikMax;
-  const tileLen = (48 / 28) * maxW;
-  const cols = 8;
+  const tileLen = style === 1 ? 30 : 44; // detail T10 lebih rapat dari pita di tikungan terakhir
+  const cols = 12;
+  const width = (k) => sd.batikStyle[k] === style ? sd.batik[k] : 0;
   const pos = [];
   const uv = [];
   const index = [];
@@ -115,12 +116,12 @@ function batikRibbon(track, sd) {
   for (let i = 0; i <= N; i++) {
     const k = i % N;
     const baseD = batikBase(track, sd, k);
-    const bw = sd.batik[k];
+    const bw = width(k);
     const midD = D * (baseD + maxW * 0.5);
     const mx = px[k] - tz[k] * midD;
     const mz = pz[k] + tx[k] * midD;
     if (i > 0) {
-      if (bw <= 0.01 && sd.batik[(i - 1) % N] <= 0.01) arc = 0;
+      if (bw <= 0.01 && width((i - 1) % N) <= 0.01) arc = 0;
       else arc += Math.hypot(mx - prevMx, mz - prevMz);
     }
     prevMx = mx;
@@ -135,7 +136,7 @@ function batikRibbon(track, sd) {
     }
     if (i < N) {
       const n = (i + 1) % N;
-      if (bw < 0.03 && sd.batik[n] < 0.03) continue;
+      if (bw < 0.03 && width(n) < 0.03) continue;
       const w = cols + 1;
       for (let c = 0; c < cols; c++) {
         const p = i * w + c;
@@ -323,7 +324,8 @@ export function buildEnvironment(track, renderer, scene) {
   const gravelMat = lit({ map: TX.gravelTexture(), color: 0xffe5ba, bumpMap: bump, bumpScale: 0.9, roughness: 1 });
   const hasBatik = sides.some((sd) => sd.batikMax > 0);
   const batikMat = hasBatik
-    ? lit({ map: TX.batikRunoffTexture(), bumpMap: bump, bumpScale: 0.35, roughness: 0.78, polygonOffset: true, polygonOffsetFactor: -1 })
+    ? [1, 2].map((style) => lit({ map: TX.batikRunoffTexture(style), bumpMap: bump,
+      bumpScale: 0.35, roughness: 0.78, polygonOffset: true, polygonOffsetFactor: -1 }))
     : null;
   for (const sd of sides) {
     const D = sd.dir;
@@ -341,10 +343,11 @@ export function buildEnvironment(track, renderer, scene) {
       mesh(ribbon(track, e2, e3, { ya: 0.004, yb: 0.002, worldUv: 3 }), gravelMat);
     }
     if (sd.batikMax > 0 && batikMat) {
-      const bg = batikRibbon(track, sd);
-      if (bg) {
-        const motif = mesh(bg, batikMat);
-        motif.name = `Samudra batik run-off ${D < 0 ? 'left' : 'right'}`;
+      for (const style of [1, 2]) {
+        const bg = batikRibbon(track, sd, style);
+        if (!bg) continue;
+        const motif = mesh(bg, batikMat[style - 1]);
+        motif.name = `Samudra batik run-off ${D < 0 ? 'left' : 'right'}${style === 2 ? ' final' : ''}`;
       }
       const noBatik = (i) => sd.batik[i % N] < 0.04;
       const bBase = (i) => batikBase(track, sd, i % N);
@@ -376,7 +379,7 @@ export function buildEnvironment(track, renderer, scene) {
   // terdalam; bagian merah tersisa tetap menyambung tanpa celah. Aspal di
   // bawahnya sudah diperlebar di track.js (permukaan dan grip tetap konsisten).
   // Cat tidak menutup mulut pitlane kiri ataupun motif batik. Pigmen merahnya
-  // sama dengan dasar motif; tidak dikalikan tekstur aspal gelap.
+  // sama dengan garis motif (putih adalah dasarnya); tidak dikalikan aspal gelap.
   let redRunoffMat = null;
   let greenLimitMat = null;
   const limitGreen = 0x2fca6a;
@@ -409,6 +412,24 @@ export function buildEnvironment(track, renderer, scene) {
         ya: 0.024, yb: 0.022, worldUv: 3.5, skip: (i) => green(i) < 0.06,
       }), greenLimitMat);
       limit.name = `Samudra green track limit ${D < 0 ? 'left' : 'right'}`;
+
+      // Foto tiga tikungan terakhir: hamparan merah di sisi LUAR pita putih
+      // melebar di apex, lalu meruncing di lurus. Batasi ke alas aspal aktual,
+      // jangan sampai menimpa motif, gravel, pit entry, atau T1 yang polos.
+      const flare = new Float32Array(N);
+      const apexes = track.corners.slice(-3).filter((c) => c.dir * D < 0).map((c) => c.apex);
+      for (let i = 0; i < N; i++) {
+        if (sd.batikStyle[i] !== 2 || sd.batik[i] < 1) continue;
+        const dist = Math.min(...apexes.map((apex) => Math.min((i - apex + N) % N, (apex - i + N) % N) * track.ds));
+        const fade = 1 - THREE.MathUtils.smoothstep(dist, 22, 65);
+        flare[i] = Math.min(8 * fade,
+          Math.max(0, sd.runoff[i] - SAMUDRA_PAINT_WIDTH - SAMUDRA_BATIK_GAP - sd.batik[i] - 0.7));
+      }
+      const flareBase = (i) => batikBase(track, sd, i) + sd.batik[i] + 0.3;
+      const patch = mesh(ribbon(track, (i) => D * flareBase(i), (i) => D * (flareBase(i) + flare[i]), {
+        ya: 0.015, yb: 0.013, skip: (i) => flare[i] < 0.08,
+      }), redRunoffMat);
+      patch.name = `Samudra red batik flare ${D < 0 ? 'left' : 'right'}`;
     }
   }
 
@@ -1047,10 +1068,10 @@ export function buildEnvironment(track, renderer, scene) {
         redRunoffMat.color.copy(wet ? wetRed : dryRed);
         redRunoffMat.roughness = wet ? 0.46 : 0.78;
         redRunoffMat.bumpScale = wet ? 0.12 : 0.35;
-        if (batikMat) {
-          batikMat.color.setHex(wet ? 0xd9d9d9 : 0xffffff);
-          batikMat.roughness = redRunoffMat.roughness;
-          batikMat.bumpScale = redRunoffMat.bumpScale;
+        for (const mat of batikMat ?? []) {
+          mat.color.setHex(wet ? 0xd9d9d9 : 0xffffff);
+          mat.roughness = redRunoffMat.roughness;
+          mat.bumpScale = redRunoffMat.bumpScale;
         }
         greenLimitMat.color.setHex(wet ? 0x259959 : limitGreen);
         greenLimitMat.roughness = wet ? 0.48 : 0.83;
