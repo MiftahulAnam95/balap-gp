@@ -15,6 +15,7 @@ import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
 import { renderQuality } from './renderQuality.js';
 import { RaceReplaySystem } from './raceReplay.js';
+import { replayPoseInterval } from './replayPose.js';
 import { Sightline } from './sightline.js';
 import { PhotoMode } from './photoMode.js';
 import { findRider, ridersForClass } from './riders.js';
@@ -91,7 +92,7 @@ export class Game {
     this.rig.setTrack(this.track, this.sight);
     this.post = new PostFX(renderer);
     this.post.reflection = this.env.reflection;
-    this.audio = new GameAudio();
+    this.audio = new GameAudio(this.classId);
     this.kerbContact = new KerbContact(this.track);
     this.kerbHaptics = new KerbHaptics();
     this.photo = null;
@@ -223,6 +224,7 @@ export class Game {
     if (next === this.classId) return this.setRider(riderId);
     this.classId = next;
     this.physics.setClass(next);
+    this.audio.setClass(next);
     this.timer.setClass(next, this.physics.loc.s);
     this.replay.reset();
     this.setRider(riderId);
@@ -408,6 +410,7 @@ export class Game {
 
     this.input.clear();
     this.rig.setLook(null);
+    this.audio.setClass(this.classId);
     this.audio.start();
     this.audio.resume();
     if (this.race) this.replay.startRacePlayback();
@@ -415,6 +418,7 @@ export class Game {
       this.replay.startPlayback();
       if (lapId) this.replay.selectLap(lapId);
     }
+    this.rivals.forEach((rival) => { rival.replayDt = 0; });
     this.replayFocusDirty = true;
     this.fx.clear();
     this.post.valid = false;
@@ -439,6 +443,7 @@ export class Game {
     }
     this.rig.snap = true;
     this.rig.setLook(null);
+    this.audio.setClass(this.classId);
     this.post.valid = false;
     this.input.clear();
 
@@ -522,6 +527,8 @@ export class Game {
   setReplayFocus(index) {
     if (!this.replay.isRaceReplay) return;
     this.replay.setRaceFocus(index);
+    const rider = this.replay.raceClip.riders[this.replay.focusIndex];
+    this.audio.setClass(rider?.info?.classId ?? this.classId);
     this.rig.snap = true;
     this.replayFocusDirty = true;
     this.fx.clear();
@@ -548,6 +555,12 @@ export class Game {
       }
       this.photo = new PhotoMode(this.camera, rp);
       rp.playing = false;
+      if (this.condition === 'wet') {
+        // Mode foto dapat mengorbit menjauhi lensa TV: bekukan satu volume hujan
+        // di sekitar subjek, bukan di posisi kamera siaran yang mungkin jauh.
+        this.fx.rain.reset();
+        this.fx.rain.update(STEP, rp.sample);
+      }
       this.updateSun(rp.sample, 2);
       if (rp.isRaceReplay) {
         this.bike.setFirstPerson(false);
@@ -589,8 +602,10 @@ export class Game {
     this.post.setScale(Math.max(this.minScale, this.photoScale));
     this.post.valid = false;
     this.last = 0;
-    if (this.phase === 'replay') this.setReplayPlaying(resume);
-    else this.cb.onReplayChange?.(); // buka kembali panel jeda tanpa menghidupkan balapan/audio
+    if (this.phase === 'replay') {
+      this.replay.justCut = true; // pulihkan volume hujan ke lensa replay setelah foto
+      this.setReplayPlaying(resume);
+    } else this.cb.onReplayChange?.(); // buka kembali panel jeda tanpa menghidupkan balapan/audio
   }
 
   setPhotoPanning(enabled) {
@@ -750,13 +765,15 @@ export class Game {
     return index <= 0 ? this.bike : this.rivals[index - 1]?.model ?? this.bike;
   }
 
-  /** Pasang seluruh motor pada sampel replay balapan. Kamera mengikuti motor fokus. */
-  updateRaceReplay(dt, force = false) {
+  /** Fokus dipasang sebelum kamera (gyro/helmet memakai socket motor); AI lain
+   * dipasang sesudahnya agar LOD dan visibilitas memakai bidikan TV/heli terbaru. */
+  updateRaceReplay(dt, force = false, pass = 'all', cameraCut = false) {
     const rp = this.replay;
     const cam = this.camera.position;
     const fwd = this.camera.getWorldDirection(R1);
-    this.frameNo = (this.frameNo ?? 0) + 1;
+    if (pass !== 'others') this.frameNo = (this.frameNo ?? 0) + 1;
     for (let i = 0; i < rp.samples.length; i++) {
+      if ((pass === 'focus' && i !== rp.focusIndex) || (pass === 'others' && i === rp.focusIndex)) continue;
       const model = this.replayModelFor(i);
       const smp = rp.samples[i];
       const { root } = model;
@@ -765,21 +782,29 @@ export class Game {
       const dist = Math.hypot(dx, dz);
       const ahead = dx * fwd.x + dz * fwd.z;
       const focus = i === rp.focusIndex;
+      const rival = i > 0 ? this.rivals[i - 1] : null;
+      const wasVisible = root.visible;
       root.visible = force || focus || dist < 30 || (dist < 450 && ahead > -4);
-      if (!root.visible) continue;
+      if (!root.visible) {
+        if (rival) rival.replayDt = 0;
+        continue;
+      }
       root.position.set(smp.x, 0, smp.z);
       root.rotation.y = smp.course - smp.slip;
       if (model.root.userData.replayGear !== smp.gear) {
         if (model.root.userData.replayGear !== undefined && !force) model.gearShift(smp.gear > model.root.userData.replayGear ? 1 : -1);
         model.root.userData.replayGear = smp.gear;
       }
-      model.groundY = THREE.MathUtils.damp(model.groundY, surfaceHeight(smp.surface), 25, dt);
-      const rival = i > 0 ? this.rivals[i - 1] : null;
-      const fresh = force || Boolean(rival?.fresh);
-      const every = focus ? 1 : smp.v < 1 || ahead < -0.5 ? 4 : dist < 16 ? 1 : dist < 60 ? 2 : dist < 160 ? 3 : 5;
+      model.groundY = THREE.MathUtils.damp(model.groundY, surfaceHeight(smp.surface), 25, force || cameraCut ? 1 : dt);
+      const fresh = force || cameraCut || !wasVisible || Boolean(rival?.fresh);
+      const every = focus ? 1 : replayPoseInterval(this.camera, smp, dist, ahead);
+      if (rival) rival.replayDt = force || cameraCut ? 0 : (rival.replayDt ?? 0) + dt;
       if (!fresh && (this.frameNo + i) % every !== 0) continue;
       if (rival) rival.fresh = false;
-      model.update(dt, smp);
+      // Saat LOD melewatkan pose, waktu animasi yang terlewat ikut dihitung.
+      // Cut/seek langsung menyamakan pose; motor yang terlihat selalu 60 Hz.
+      model.update(force || cameraCut ? 1 : rival ? Math.min(rival.replayDt, 0.15) : dt, smp);
+      if (rival) rival.replayDt = 0;
     }
   }
 
@@ -829,17 +854,9 @@ export class Game {
       }
       const force = Boolean(this.replayFocusDirty || rp.justCut);
       if (raceReplay) {
-        if (playbackDt || force) this.updateRaceReplay(playbackDt || 1, force);
+        if (playbackDt || force) this.updateRaceReplay(playbackDt || 1, force, 'focus');
       } else if (playbackDt || rp.justCut) this.updateReplayBike(playbackDt || 1);
       this.replayFocusDirty = false;
-      if (raceReplay && this.condition === 'wet' && playbackDt > 0) {
-        for (let i = 1; i < rp.samples.length; i++) {
-          const sample = rp.samples[i];
-          if (!this.replayModelFor(i).root.visible || Math.hypot(sample.x - this.camera.position.x, sample.z - this.camera.position.z) > 95) continue;
-          this.fx.emitRivalWater(playbackDt, sample, Math.floor(sample.s / this.track.ds) % this.track.N, i - 1);
-        }
-      }
-      this.fx.update(playbackDt, s, Math.floor(s.s / this.track.ds) % this.track.N);
       const first = rp.mode === 'first';
       if (raceReplay) {
         for (let i = 0; i < rp.samples.length; i++) {
@@ -853,6 +870,19 @@ export class Game {
         this.wasFirst = first;
       }
       const { cut } = rp.updateCamera(playbackDt, this.camera, this.rig, focusModel, this.mobileLandscape);
+      if (raceReplay && (playbackDt || force || cut)) {
+        this.updateRaceReplay(playbackDt || 1, force, 'others', cut);
+      }
+      // Hujan replay mengisi volume kamera yang BARU, bukan posisi motor atau kamera
+      // pada frame sebelumnya. Semprotan ban tetap berasal dari tiap roda.
+      if (raceReplay && this.condition === 'wet' && playbackDt > 0) {
+        for (let i = 1; i < rp.samples.length; i++) {
+          const sample = rp.samples[i];
+          if (!this.replayModelFor(i).root.visible || Math.hypot(sample.x - this.camera.position.x, sample.z - this.camera.position.z) > 95) continue;
+          this.fx.emitRivalWater(playbackDt, sample, Math.floor(sample.s / this.track.ds) % this.track.N, i - 1);
+        }
+      }
+      this.fx.update(playbackDt, s, Math.floor(s.s / this.track.ds) % this.track.N, this.camera, cut);
       const ext = rp.mode === 'tv' || rp.mode === 'heli' || rp.mode === 'dolly';
       this.updateSun(s, ext ? 4 : 14);
       if (rp.playing) {

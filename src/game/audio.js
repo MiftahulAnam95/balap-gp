@@ -1,13 +1,54 @@
 import { RPM_LIMIT } from './physics.js';
 import { SURFACE } from './track.js';
+import { normalizeClass } from './classes.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+// Satu voice WebAudio per motor yang terdengar; harmoniknya membedakan V4
+// MotoGP (empat pengapian per dua putaran) dari single-cylinder Moto3 (satu).
+// RPM fisika kedua kelas tetap sama: yang berubah hanya karakter akustiknya.
+const ENGINES = {
+  motogp: {
+    amps: [0, 0.2, 0.42, 0.26, 1, 0.3, 0.42, 0.22, 0.72, 0.2, 0.26, 0.13, 0.42, 0.1, 0.14, 0.07, 0.24, 0.05, 0.08, 0.04, 0.14],
+    phase: 0.7, peak: 6, peakBase: 700, peakRun: 900,
+    lpBase: 700, lpRun: 2600, lpThrottle: 3600, body: 1, grit: 1, gritBase: 500,
+    rivalBase: 450, rivalRun: 1700,
+  },
+  moto3: {
+    amps: [0, 0.88, 0.58, 0.76, 0.22, 0.46, 0.28, 0.38, 0.16, 0.22, 0.12, 0.14, 0.08, 0.1, 0.06],
+    phase: 0.37, peak: 3.5, peakBase: 1350, peakRun: 950,
+    lpBase: 950, lpRun: 3000, lpThrottle: 2900, body: 0.92, grit: 0.7, gritBase: 850,
+    rivalBase: 700, rivalRun: 2100,
+  },
+};
+
+function engineWave(ctx, sound) {
+  const re = new Float32Array(sound.amps.length);
+  const im = new Float32Array(sound.amps.length);
+  sound.amps.forEach((amp, i) => {
+    re[i] = amp * Math.cos(i * i * sound.phase);
+    im[i] = amp * Math.sin(i * i * sound.phase);
+  });
+  return ctx.createPeriodicWave(re, im);
+}
+
 /** Semua suara disintesis dengan WebAudio, digerakkan langsung oleh keadaan fisika. */
 export class GameAudio {
-  constructor() {
+  constructor(classId = 'motogp') {
     this.muted = false;
     this.ctx = null;
+    this.classId = normalizeClass(classId);
+  }
+
+  /** Ganti timbre tanpa membangun ulang AudioContext atau menambah oscillator. */
+  setClass(classId) {
+    const next = normalizeClass(classId);
+    if (next === this.classId) return;
+    this.classId = next;
+    if (!this.ctx || !this.waves) return;
+    this.wave = this.waves[next];
+    for (const osc of this.osc) osc.setPeriodicWave(this.wave);
+    this.engPeak.gain.setTargetAtTime(ENGINES[next].peak, this.ctx.currentTime, 0.05);
   }
 
   /** Harus dipanggil dari interaksi pengguna. */
@@ -29,18 +70,16 @@ export class GameAudio {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noiseBuf = nb;
 
-    // ---- mesin: gelombang dasar = satu siklus kerja (rpm/120), harmonik ke-4 = pengapian V4
-    const amps = [0, 0.2, 0.42, 0.26, 1, 0.3, 0.42, 0.22, 0.72, 0.2, 0.26, 0.13, 0.42, 0.1, 0.14, 0.07, 0.24, 0.05, 0.08, 0.04, 0.14];
-    const re = new Float32Array(amps.length);
-    const im = new Float32Array(amps.length);
-    amps.forEach((a, i) => {
-      re[i] = a * Math.cos(i * i * 0.7);
-      im[i] = a * Math.sin(i * i * 0.7);
-    });
-    const wave = (this.wave = ctx.createPeriodicWave(re, im));
+    // ---- mesin: dasar = satu siklus kerja (rpm/120); bentuk gelombang
+    // menyediakan harmoni pengapian masing-masing kelas tanpa sample/audio baru.
+    this.waves = {
+      motogp: engineWave(ctx, ENGINES.motogp),
+      moto3: engineWave(ctx, ENGINES.moto3),
+    };
+    this.wave = this.waves[this.classId];
     this.osc = [0, 7, -9].map((det) => {
       const o = ctx.createOscillator();
-      o.setPeriodicWave(wave);
+      o.setPeriodicWave(this.wave);
       o.detune.value = det;
       o.start();
       return o;
@@ -60,8 +99,8 @@ export class GameAudio {
     this.engLP.Q.value = 0.8;
     this.engPeak = ctx.createBiquadFilter();
     this.engPeak.type = 'peaking';
-    this.engPeak.frequency.value = 1150;
-    this.engPeak.gain.value = 6;
+    this.engPeak.frequency.value = this.classId === 'moto3' ? 1750 : 1150;
+    this.engPeak.gain.value = ENGINES[this.classId].peak;
     this.engGain = ctx.createGain();
     this.engGain.gain.value = 0;
     this.cut = ctx.createGain();
@@ -182,12 +221,13 @@ export class GameAudio {
     const windMul = mod?.external ? 0.28 : 1;
 
     const r = clamp(p.rpm / RPM_LIMIT, 0, 1.05);
+    const sound = ENGINES[this.classId];
     for (const o of this.osc) set(o.frequency, (p.rpm / 120) * doppler, 0.014);
-    set(this.engLP.frequency, (700 + r * 2600 + p.throttle * 3600 * (0.4 + r)) * clamp(gain + 0.25, 0.55, 1.1), 0.04);
-    set(this.engPeak.frequency, (700 + r * 900) * doppler);
-    set(this.engGain.gain, (0.085 + 0.1 * r) * (0.45 + 0.55 * p.throttle) * gain, 0.04);
-    set(this.grit.out.gain, (0.1 + 0.34 * r * p.throttle + 0.2 * p.wheelspin) * gain);
-    set(this.grit.f.frequency, 500 + r * 1500);
+    set(this.engLP.frequency, (sound.lpBase + r * sound.lpRun + p.throttle * sound.lpThrottle * (0.4 + r)) * clamp(gain + 0.25, 0.55, 1.1), 0.04);
+    set(this.engPeak.frequency, (sound.peakBase + r * sound.peakRun) * doppler);
+    set(this.engGain.gain, (0.085 + 0.1 * r) * (0.45 + 0.55 * p.throttle) * gain * sound.body, 0.04);
+    set(this.grit.out.gain, (0.1 + 0.34 * r * p.throttle + 0.2 * p.wheelspin) * gain * sound.grit);
+    set(this.grit.f.frequency, sound.gritBase + r * 1500);
 
     const vn = clamp(p.v / 92, 0, 1.05);
     set(this.wind.out.gain, vn * vn * 0.34 * windMul * gain, 0.1);
@@ -234,6 +274,8 @@ export class GameAudio {
       this.rival?.gain.gain.setTargetAtTime(0, t, 0.08);
       return;
     }
+    const classId = normalizeClass(q.classId ?? this.classId);
+    const sound = ENGINES[classId];
     if (!this.rival) {
       const ctx = this.ctx;
       const lp = ctx.createBiquadFilter();
@@ -243,22 +285,25 @@ export class GameAudio {
       gain.gain.value = 0;
       const osc = [0, 11].map((det) => {
         const o = ctx.createOscillator();
-        o.setPeriodicWave(this.wave);
+        o.setPeriodicWave(this.waves[classId]);
         o.detune.value = det;
         o.connect(lp);
         o.start();
         return o;
       });
       lp.connect(gain).connect(this.master);
-      this.rival = { osc, lp, gain };
+      this.rival = { osc, lp, gain, classId };
+    } else if (this.rival.classId !== classId) {
+      for (const o of this.rival.osc) o.setPeriodicWave(this.waves[classId]);
+      this.rival.classId = classId;
     }
     const { osc, lp, gain } = this.rival;
     const r = clamp(q.rpm / RPM_LIMIT, 0, 1.05);
     const near = 1 / (1 + (dist / 7) ** 2); // 7 m = setengah keras, 30 m nyaris tak terdengar
     const doppler = 343 / (343 - clamp(closing, -70, 70));
     for (const o of osc) o.frequency.setTargetAtTime((q.rpm / 120) * doppler, t, 0.02);
-    lp.frequency.setTargetAtTime(450 + r * 1700 + q.throttle * 1900 * near, t, 0.05);
-    gain.gain.setTargetAtTime((0.05 + 0.07 * r) * (0.5 + 0.5 * q.throttle) * near, t, 0.06);
+    lp.frequency.setTargetAtTime(sound.rivalBase + r * sound.rivalRun + q.throttle * 1900 * near, t, 0.05);
+    gain.gain.setTargetAtTime((0.05 + 0.07 * r) * (0.5 + 0.5 * q.throttle) * near * sound.body, t, 0.06);
   }
 
   setMuted(m) {
