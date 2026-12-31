@@ -554,17 +554,18 @@ export class Game {
     else this.cb.onReplayChange?.(); // buka kembali panel jeda tanpa menghidupkan balapan/audio
   }
 
-  setPhotoDolly(enabled, auto = false) {
+  setPhotoPanning(enabled) {
     if (!this.photo) return;
-    this.photo.dolly = enabled;
-    this.photo.auto = enabled && auto;
+    this.photo.setPanning(enabled);
     this.cb.onReplayChange?.();
   }
 
   async capturePhoto() {
     if (!this.photo) throw new Error('Mode foto tidak aktif');
     this.photo.update(0, this.camera.aspect);
-    return this.post.capture(this.scene, this.photo.camera);
+    return this.post.capture(this.scene, this.photo.camera,
+      this.photo.panning ? this.photo.panningStrength : 0,
+      this.photo.panning ? 0 : this.photo.camera.focus);
   }
 
   placeOnGrid() {
@@ -758,10 +759,12 @@ export class Game {
     const dt = clamp(raw, 0, 0.1);
 
     if (this.photo) {
-      // Hanya kamera yang bergerak. Tidak ada pembaruan waktu, pose, atau audio.
+      // Hanya kamera/efek foto berubah; pose, waktu, dan audio tetap beku.
       if (this.photo.update(dt, this.camera.aspect)) {
         const { camera } = this.photo;
-        this.post.render(this.scene, camera, dt, 0, camera.focus);
+        this.post.render(this.scene, camera, dt, 0,
+          this.photo.panning ? 0 : camera.focus,
+          this.photo.panning ? this.photo.panningStrength : 0);
         this.cb.onHud(this);
       }
       return;

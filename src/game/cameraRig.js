@@ -27,8 +27,10 @@ export class CameraRig {
     this.sight = null;
     this.wallLoc = {};
     this.riderLoc = {};
+    this.orbitLoc = {};
     this.wallOffset = 0;
     this.sightFraction = 1;
+    this.sightYaw = 0;
   }
 
   setTrack(track, sight) {
@@ -36,6 +38,7 @@ export class CameraRig {
     this.sight = sight;
     this.wallOffset = 0;
     this.sightFraction = 1;
+    this.sightYaw = 0;
   }
 
   toggle() {
@@ -62,6 +65,7 @@ export class CameraRig {
       this.side = this.roll = this.lookYaw = 0;
       this.wallOffset = 0;
       this.sightFraction = 1;
+      this.sightYaw = 0;
       this.snap = false;
       this.fov = 60;
     }
@@ -160,18 +164,70 @@ export class CameraRig {
     cam.position.x -= loc.tz * correction;
     cam.position.z += loc.tx * correction;
 
-    // Di ujung pitwall atau tikungan rapat, proyeksi lateral saja belum cukup:
-    // segmen kamera-rider dapat memotong ujung tembok. Uji pada tinggi panel,
-    // bukan tinggi lensa (yang berada di atas tembok dan tak akan mengenai panel).
+    // Uji pandang pada tinggi panel. Ketika motor menyilang ujung pitwall,
+    // pemendekan jarak sepanjang ray bisa membuat kamera teleport ke dalam
+    // rider (hit ~0). Cari orbit terdekat yang bebas halangan terlebih dulu.
     if (sight) {
       const dx = cam.position.x - s.x;
       const dz = cam.position.z - s.z;
       const distance = Math.hypot(dx, dz);
       const hit = sight.cast(s.x, 0.75, s.z, cam.position.x, 0.75, cam.position.z);
-      const allowed = hit < 1 && distance > 0.5 ? Math.max(0, hit - 0.4 / distance) : 1;
-      this.sightFraction = allowed < this.sightFraction ? allowed : damp(this.sightFraction, allowed, 6, dt);
-      cam.position.x = s.x + dx * this.sightFraction;
-      cam.position.z = s.z + dz * this.sightFraction;
+      let clear = false;
+      if (!moveTarget && hit < 1 && distance > 1.5) {
+        const yaw = Math.atan2(dx, dz);
+        const prefer = this.sightYaw < 0 ? -1 : 1;
+        const canOrbit = (angle, radius) => {
+          const x = s.x + Math.sin(yaw + angle) * radius;
+          const z = s.z + Math.cos(yaw + angle) * radius;
+          const pos = track.locate(x, z, hint, this.orbitLoc);
+          const sample = pos.s / ds;
+          const a = Math.floor(sample) % N;
+          const b = (a + 1) % N;
+          const f = sample - Math.floor(sample);
+          const value = (arr) => lerp(arr[a], arr[b], f);
+          if (sides[0].visible[a] && sides[0].visible[b] && pos.d < -value(sides[0].wall) + margin) return false;
+          if (sides[1].visible[a] && sides[1].visible[b] && pos.d > value(sides[1].wall) - margin) return false;
+          if (pit?.wall[a] && pit.wall[b]) {
+            const rider = track.locate(s.x, s.z, hint, this.riderLoc);
+            const middle = (value(pit.wallIn) + value(pit.wallOut)) / 2;
+            if (rider.d >= middle && pos.d < value(pit.wallIn) + margin) return false;
+            if (rider.d < middle && pos.d > value(pit.wallOut) - margin) return false;
+          }
+          if (sight.cast(s.x, 0.75, s.z, x, 0.75, z) < 1) return false;
+          cam.position.x = x;
+          cam.position.z = z;
+          this.sightYaw = angle;
+          this.sightFraction = 1;
+          return true;
+        };
+        for (const radius of [distance, Math.max(2, distance * 0.7)]) {
+          for (let step = 1; step <= 24 && !clear; step++) {
+            const angle = step * 0.11;
+            for (const sign of [prefer, -prefer]) {
+              if (!canOrbit(sign * angle, radius)) continue;
+              let lo = angle - 0.11, hi = angle;
+              // Temukan sudut terkecil yang masih bebas halangan agar lensa
+              // tidak tersentak saat tembok baru memotong belakang motor.
+              for (let k = 0; k < 3; k++) {
+                const mid = (lo + hi) / 2;
+                if (canOrbit(sign * mid, radius)) hi = mid;
+                else lo = mid;
+              }
+              canOrbit(sign * (hi + 0.015), radius) || canOrbit(sign * hi, radius);
+              clear = true;
+              break;
+            }
+          }
+          if (clear) break;
+        }
+      }
+      if (!clear) {
+        const allowed = hit < 1 && distance > 0.5 ? Math.max(0, hit - 0.4 / distance) : 1;
+        this.sightFraction = allowed < this.sightFraction ? allowed : damp(this.sightFraction, allowed, 6, dt);
+        cam.position.x = s.x + dx * this.sightFraction;
+        cam.position.z = s.z + dz * this.sightFraction;
+        this.sightYaw = 0;
+      }
     }
     // Helmet cam dipindah di atas cockpit saat kepala rebah menyentuh wall,
     // bukan ditanam di dalam torso/tangki pada tinggi kepala yang sudah rendah.

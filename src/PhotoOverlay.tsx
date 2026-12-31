@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type Ref } from "react";
-import { ArrowLeft, Check, Download, Grid3x3, Maximize2, Minimize2, MoveHorizontal, Pause, Play, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, Check, Download, Grid3x3, Maximize2, Minimize2, MoveHorizontal, RotateCcw, X } from "lucide-react";
 import type { Game } from "./game/game.js";
-import { DOLLY_FAR, DOLLY_NEAR, MAX_ZOOM, MIN_ZOOM, type PhotoMode } from "./game/photoMode.js";
+import { MAX_ZOOM, MIN_ZOOM, type PhotoMode } from "./game/photoMode.js";
 import { syncRange, type ReplayOverlayHandle } from "./ReplayOverlay";
 
 type PhotoProps = {
@@ -26,12 +26,12 @@ export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreen
   const previewClose = useRef<HTMLButtonElement>(null);
   const previewTrigger = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState(false);
-  const { dolly, auto } = photo;
+  const { panning } = photo;
 
   const sync = () => {
-    const value = dolly ? photo.distance : photo.zoom;
+    const value = panning ? Math.round(photo.panningStrength * 100) : photo.zoom;
     syncRange(slider.current, value);
-    if (readout.current) readout.current.value = value.toFixed(dolly ? 1 : 2).replace(".", ",") + (dolly ? " m" : "x");
+    if (readout.current) readout.current.value = panning ? `${value}%` : `${value.toFixed(2).replace(".", ",")}x`;
   };
   useImperativeHandle(ref, () => ({ update: sync }));
   useLayoutEffect(sync);
@@ -172,8 +172,8 @@ export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreen
           </button>
           <div className="photo-label">
             <h2 className="wide font-extrabold uppercase">Mode Foto</h2>
-            <p className="text-mute [@media(pointer:coarse)]:hidden">Seret untuk memutar, gulir untuk zoom</p>
-            <p className="hidden text-mute [@media(pointer:coarse)]:block">Geser untuk memutar, cubit untuk zoom</p>
+            <p className="text-mute [@media(pointer:coarse)]:hidden">{panning ? "Motor tajam, latar bergerak • seret untuk memutar" : "Seret untuk memutar, gulir untuk zoom"}</p>
+            <p className="hidden text-mute [@media(pointer:coarse)]:block">{panning ? "Motor tajam, latar bergerak" : "Geser untuk memutar, cubit untuk zoom"}</p>
           </div>
         </div>
 
@@ -184,7 +184,7 @@ export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreen
             </button>
             <button type="button" aria-label="Reset kamera" title="Reset kamera" onClick={() => {
               photo.reset();
-              game.setPhotoDolly(false);
+              game.setPhotoPanning(false);
             }}>
               <RotateCcw size={17} />
             </button>
@@ -219,40 +219,31 @@ export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreen
 
       <div className="photo-tools slab absolute flex items-center">
         <div className="flex items-center gap-0.5">
-          <button type="button" aria-pressed={!dolly} onClick={() => game.setPhotoDolly(false)}>Bebas</button>
-          <button type="button" aria-pressed={dolly} onClick={() => {
-            if (!dolly) game.setPhotoDolly(true, !matchMedia("(prefers-reduced-motion: reduce)").matches);
-          }}>
-            <MoveHorizontal size={16} /> Dolly Zoom
+          <button type="button" aria-pressed={!panning} onClick={() => game.setPhotoPanning(false)}>Bebas</button>
+          <button type="button" aria-pressed={panning} onClick={() => game.setPhotoPanning(true)}>
+            <MoveHorizontal size={16} /> Panning
           </button>
         </div>
         <label className="photo-adjust flex min-w-0 flex-1 items-center gap-2">
-          {dolly ? "Jarak" : "Zoom"}
+          {panning ? "Intensitas" : "Zoom"}
           <input
-            key={dolly ? "distance" : "zoom"}
+            key={panning ? "panning" : "zoom"}
             ref={slider}
             type="range"
-            min={dolly ? DOLLY_NEAR : MIN_ZOOM}
-            max={dolly ? DOLLY_FAR : MAX_ZOOM}
-            step="0.01"
-            aria-label={dolly ? "Jarak dolly zoom" : "Zoom foto"}
-            defaultValue={dolly ? photo.distance : photo.zoom}
-            onPointerDown={() => { if (auto) game.setPhotoDolly(true); }}
+            min={panning ? 0 : MIN_ZOOM}
+            max={panning ? 100 : MAX_ZOOM}
+            step={panning ? 1 : 0.01}
+            aria-label={panning ? "Intensitas panning latar" : "Zoom foto"}
+            defaultValue={panning ? Math.round(photo.panningStrength * 100) : photo.zoom}
             onChange={(e) => {
-              if (dolly) {
-                if (auto) game.setPhotoDolly(true);
-                photo.setDistance(e.currentTarget.valueAsNumber);
-              } else photo.setZoom(e.currentTarget.valueAsNumber);
+              if (panning) photo.setPanningStrength(e.currentTarget.valueAsNumber / 100);
+              else photo.setZoom(e.currentTarget.valueAsNumber);
+              sync();
             }}
             className="replay-range min-w-0 flex-1"
           />
           <output ref={readout} className="tnum w-11 text-right" aria-live="off" />
         </label>
-        {dolly && (
-          <button type="button" aria-label={auto ? "Jeda dolly zoom" : "Putar dolly zoom"} onClick={() => game.setPhotoDolly(true, !auto)}>
-            {auto ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-          </button>
-        )}
       </div>
 
       {saved && preview && (
