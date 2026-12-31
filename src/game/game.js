@@ -78,6 +78,7 @@ export class Game {
     this.applyMenuStage(true);
     this.fx = new SurfaceFX(this.scene, this.track); // kerikil, rumput, dan debu dari ban
     this.rig = new CameraRig(this.camera);
+    this.rig.setTrack(this.track, this.sight);
     this.post = new PostFX(renderer);
     this.audio = new GameAudio();
     this.kerbContact = new KerbContact(this.track);
@@ -166,6 +167,7 @@ export class Game {
     // Uji pandang kamera terhadap tembok, tribun, dan gedung sirkuit ini.
     this.sight = new Sightline(this.env.root);
     this.replay.sight = this.sight;
+    this.rig?.setTrack(this.track, this.sight);
   }
 
   /** Ganti sirkuit saat di menu: dunia lama dibuang lalu dibangun ulang. */
@@ -406,6 +408,7 @@ export class Game {
     const a = this.acc / STEP;
     const v = this.view;
     for (const k of FIELDS) v[k] = lerp(this.prev[k], p[k], a);
+    v.s = p.loc.s;
     v.speed = v.v;
     v.steer = p.steer;
     v.throttle = p.throttle;
@@ -830,6 +833,7 @@ export class Game {
     const a = this.acc / STEP;
     const v = this.view;
     for (const k of FIELDS) v[k] = lerp(this.prev[k], p[k], a);
+    v.s = p.loc.s; // hint proyeksi chase cam di dekat wall; replay sudah menyimpan s
     v.speed = v.v;
     v.steer = p.steer;
     v.throttle = p.throttle;

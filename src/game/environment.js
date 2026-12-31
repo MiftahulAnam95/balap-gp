@@ -37,7 +37,7 @@ const M4 = new THREE.Matrix4();
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
 /** Pita sepanjang lintasan antara offset lateral a(i) dan b(i). */
-function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong = 4, color, worldUv = 0, skip = null, vertical = false } = {}) {
+function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong = 4, color, worldUv = 0, skip = null, vertical = false, reverseUv = false } = {}) {
   const { N, px, pz, tx, tz, length } = track;
   const pos = [];
   const uv = [];
@@ -55,7 +55,12 @@ function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong =
       const z = pz[k] + tx[k] * d;
       pos.push(x, ya + (yb - ya) * f, z);
       if (worldUv) uv.push(x / worldUv, z / worldUv);
-      else uv.push(f * uvAcross, (i / N) * rep);
+      else if (vertical) {
+        // Banner dinding: U mengikuti panjang lintasan, V mengikuti tinggi.
+        // Pemetaan horizontal akan mengambil satu kolom piksel banner saja dan
+        // membuat seluruh pitwall terlihat seperti bidang warna polos.
+        uv.push((reverseUv ? -1 : 1) * (i / N) * rep, (ya > yb ? 1 - f : f) * uvAcross);
+      } else uv.push(f * uvAcross, (i / N) * rep);
       if (color) col.push(...color(k, d));
     }
     if (i < N) {
@@ -538,6 +543,7 @@ export function buildEnvironment(track, renderer, scene) {
   const trackTitle = track.name.replace('Sirkuit ', '').toUpperCase();
   const banA = lit({ map: rep(TX.bannerTexture(trackTitle, '#14161c', '#f4f2ec')), roughness: 0.6 });
   const banB = lit({ map: rep(TX.bannerTexture('RAJAWALI TYRES', '#143fae', '#ffd60a')), roughness: 0.6 });
+  banB.name = 'RAJAWALI TYRES';
   const banC = lit({ map: rep(TX.bannerTexture('VOLTARA', '#ff3d14', '#ffffff')), roughness: 0.6 });
   const banners = [banA, banB, banC];
 
@@ -615,10 +621,12 @@ export function buildEnvironment(track, renderer, scene) {
         const pwTop = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 1.05, uvAlong: 3, skip: noWall }), concrete);
         pwTop.name = 'Pitwall top';
         pwTop.castShadow = true;
-        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 0, uvAlong: 3, skip: noWall, vertical: true }), banC);
+        // Satu sponsor biru menyelimuti kedua sisi pitwall dari entry hingga exit.
+        // Setiap logo menempati ~8 m; sisi pit dibalik agar teks tidak tercermin.
+        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 0, uvAlong: 8, skip: noWall, vertical: true }), banB);
         pwTrackSide.name = 'Pitwall track face';
         pwTrackSide.castShadow = true;
-        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], { ya: 0, yb: 1.05, uvAlong: 3, skip: noWall, vertical: true }), banA);
+        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], { ya: 0, yb: 1.05, uvAlong: 8, skip: noWall, vertical: true, reverseUv: true }), banB);
         pwPitSide.name = 'Pitwall pit face';
         pwPitSide.castShadow = true;
         // Tiang & pagar pengaman tipis di atas pitwall, serta bantalan ujung masuk dan keluar pitwall.
@@ -653,7 +661,7 @@ export function buildEnvironment(track, renderer, scene) {
           mesh(fg, new THREE.MeshBasicMaterial({ map: TX.fenceTexture(), transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }), false);
         }
         for (const sEnd of [pit.sWall0, pit.sWall1]) {
-          batch.add(banC, box(1.2, 1.15, 0.85, 0, 0.575, 0), frameAt(sEnd, -11.1));
+          batch.add(banB, box(1.2, 1.15, 0.85, 0, 0.575, 0), frameAt(sEnd, -11.1));
         }
       } else {
         const gap = 8;

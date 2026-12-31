@@ -4,17 +4,17 @@ import { GameAudio } from '../src/game/audio.js';
 import { BikePhysics } from '../src/game/physics.js';
 import { createTrack } from '../src/game/track.js';
 
-test('upshift and downshift events include a short, distinct mechanical click over the engine', () => {
+test('upshift clicks; downshift is a short mechanical clack without a falling-pitch whistle or layered explosions', () => {
   const tones = [];
   const bursts = [];
   const param = () => {
     const calls = [];
     return {
       calls,
-      cancelScheduledValues() {},
-      setValueAtTime(v) { calls.push(['set', v]); },
-      exponentialRampToValueAtTime(v) { calls.push(['ramp', v]); },
-      setTargetAtTime() {},
+      cancelScheduledValues(t) { calls.push(['cancel', t]); },
+      setValueAtTime(v, t) { calls.push(['set', v, t]); },
+      exponentialRampToValueAtTime(v, t) { calls.push(['ramp', v, t]); },
+      setTargetAtTime(v, t, tau) { calls.push(['target', v, t, tau]); },
     };
   };
   const audio = new GameAudio();
@@ -35,18 +35,24 @@ test('upshift and downshift events include a short, distinct mechanical click ov
   assert.equal(physics.shift(1, true), true);
   assert.deepEqual(physics.events.map((e) => e.type), ['up']);
   audio.event(physics.events[0]);
+  const upBursts = bursts.length;
   physics.events.length = 0;
   assert.equal(physics.shift(-1, true), true);
   assert.deepEqual(physics.events.map((e) => e.type), ['down']);
   audio.event(physics.events[0]);
 
-  assert.equal(tones.length, 2, 'both gear directions synthesize a pitched transient');
-  assert.deepEqual(tones.map((o) => o.type), ['triangle', 'triangle']);
-  assert.ok(tones[0].frequency.calls[0][1] > tones[1].frequency.calls[0][1], 'upshift clicks at a higher pitch');
-  assert.ok(tones.every((o) => o.stopped - o.started <= 0.11), 'sounds stay short');
-  assert.ok(bursts.length >= 5, 'existing quickshifter and downshift exhaust bursts remain');
-  for (const tone of tones) {
-    tone.onended();
-    assert.equal(tone.disconnected, true, 'audio nodes are released');
-  }
+  assert.equal(tones.length, 1, 'upshift keeps its audible tone; downshift has no pitch-sweeping oscillator');
+  assert.equal(tones[0].type, 'triangle');
+  assert.ok(tones[0].stopped - tones[0].started <= 0.11);
+  assert.equal(upBursts, 2, 'upshift quickshifter remains unchanged');
+  assert.equal(bursts.length - upBursts, 2, 'only a click and a single low exhaust thump on downshift');
+  const [click, exhaust] = bursts.slice(upBursts);
+  assert.ok(click[0] <= 1000 && click[3] <= 0.04, 'clack is short and has no high whistle');
+  assert.equal(exhaust[4], 'lowpass');
+  assert.ok(exhaust[2] < 0.2 && exhaust[3] < 0.1, 'the engine stays louder than the exhaust transient');
+  const downGain = audio.cut.gain.calls.slice(-3);
+  assert.deepEqual(downGain.map(([name]) => name), ['cancel', 'set', 'target']);
+  assert.equal(downGain[2][1], 1, 'rev-match returns to normal volume instead of overshooting');
+  tones[0].onended();
+  assert.equal(tones[0].disconnected, true, 'audio nodes are released');
 });
