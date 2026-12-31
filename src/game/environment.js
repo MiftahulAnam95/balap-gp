@@ -373,9 +373,12 @@ export function buildEnvironment(track, renderer, scene) {
   // Cat tidak menutup mulut pitlane kiri ataupun dinding dan motif batik lama.
   let redRunoffMat = null;
   let greenLimitMat = null;
+  const brightGreen = 0x3bf078;
   if (track.id === 'samudra') {
-    redRunoffMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.16, color: 0xe64555, roughness: 0.8 });
-    greenLimitMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.12, color: 0x3cdb79, roughness: 0.83 });
+    // Cat terang tak dikalikan tekstur aspal gelap (~50% intensitas). Merahnya
+    // memakai pigmen kerb yang sama; bump tetap memberi butiran aspal di bawah cat.
+    redRunoffMat = lit({ bumpMap: bump, bumpScale: 0.16, color: TX.KERB_RED, roughness: 0.8 });
+    greenLimitMat = lit({ bumpMap: bump, bumpScale: 0.12, color: brightGreen, roughness: 0.83 });
     for (const sd of sides) {
       const D = sd.dir;
       const width = (i) => {
@@ -1032,9 +1035,9 @@ export function buildEnvironment(track, renderer, scene) {
       runMat.color.setHex(wet ? 0x79858f : 0xb2b6bc);
       runMat.roughness = wet ? 0.42 : 0.92;
       if (redRunoffMat) {
-        redRunoffMat.color.setHex(wet ? 0xb73947 : 0xe64555);
+        redRunoffMat.color.set(wet ? 0xa91c13 : TX.KERB_RED);
         redRunoffMat.roughness = wet ? 0.46 : 0.8;
-        greenLimitMat.color.setHex(wet ? 0x28995d : 0x3cdb79);
+        greenLimitMat.color.setHex(wet ? 0x2fc56a : brightGreen);
         greenLimitMat.roughness = wet ? 0.48 : 0.83;
       }
       if (pitRoadMat) {
