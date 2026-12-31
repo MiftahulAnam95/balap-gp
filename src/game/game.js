@@ -47,7 +47,7 @@ export class Game {
     this.phase = 'menu';
     /** @type {'timeattack'|'race'} */
     this.mode = 'timeattack';
-    this.condition = 'day'; // dipilih bersama sirkuit Quick Race; Time Attack tetap normal
+    this.condition = 'day'; // dipilih bersama sirkuit pada Time Attack atau Quick Race
     this.sunDirection = new THREE.Vector3().fromArray(RACE_CONDITIONS.day.sunDirection).normalize();
     this.race = null; // Quick Race yang sedang berjalan (lihat race.js)
     this.rivals = []; // model 3D motor AI: dibuat saat Quick Race pertama, lalu dipakai ulang
@@ -174,7 +174,7 @@ export class Game {
     this.physics.auto = this.autoShift ?? true;
     this.lampState = undefined;
     this.fx?.setTrack(this.track);
-    this.timer = new LapTimer(this.track.length, id, this.classId);
+    this.timer = new LapTimer(this.track.length, id, this.classId, this.condition);
     if (this.replay) this.replay.setTrack(this.track);
     else this.replay = new RaceReplaySystem(this.track);
     // Uji pandang kamera terhadap tembok, tribun, dan gedung sirkuit ini.
@@ -282,11 +282,11 @@ export class Game {
     this.audio.start();
   }
 
-  /** Mulai Time Attack. */
-  start() {
+  /** Mulai Time Attack pada kondisi yang dipilih; pemanggil lama tetap Normal. */
+  start(condition = 'day') {
     this.primeAudio();
     this.endRace();
-    this.setCondition('day');
+    this.setCondition(condition);
     this.newSession();
     this.setPhase('running');
   }
@@ -375,8 +375,8 @@ export class Game {
       this.physics.auto = this.autoShift ?? true;
       this.snapshot();
     } else this.placeOnGrid();
+    this.timer.setCondition(this.condition, this.physics.loc.s);
     this.timer.persist = !this.race;
-    this.timer.reset(this.physics.loc.s);
     this.replay.reset();
     if (this.race) this.replay.startRaceRecording(this.race);
     this.input.clear();
