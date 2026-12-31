@@ -91,15 +91,15 @@ canvas {
 
 @media (orientation: landscape) and (pointer: coarse) {
   /* Kamera/area orbit berada paling atas; lampu start dan toast di bawahnya.
-     Tombol fullscreen fallback di atas pedal agar tidak menutupi kontrol kamera. */
+     Retry fullscreen hanya ikon kecil di sebelah kontrol kamera. */
   .race-signals,
   .race-toast {
     top: calc(max(0.5rem, env(safe-area-inset-top)) + 4.5rem);
   }
 
-  .fullscreen-prompt {
-    top: auto;
-    bottom: max(7.25rem, calc(env(safe-area-inset-bottom) + 7.25rem));
+  .fullscreen-retry {
+    top: max(0.5rem, env(safe-area-inset-top));
+    left: calc(50% + min(18vw, 6rem) + 0.5rem);
   }
 
   .game-panel {
@@ -116,24 +116,24 @@ canvas {
   .panel-help { display: none; }
 }
 
-/* Saat browser belum mengizinkan fullscreen, ruang vertikal di ponsel kecil
-   masih harus memuat kamera, lampu, tombol fallback, dan pedal tanpa tumpang tindih. */
+/* Pada layar sempit ikon retry pindah ke bawah kokpit agar tidak menabrak HUD. */
+@media (orientation: landscape) and (pointer: coarse) and (max-width: 600px) {
+  .fullscreen-retry {
+    top: auto;
+    left: 50%;
+    bottom: max(6.5rem, calc(env(safe-area-inset-bottom) + 6.5rem));
+    transform: translateX(-50%);
+  }
+}
+
+/* Kamera, lampu, ikon retry, dan pedal harus tetap muat di ponsel pendek. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 300px) {
   .touch-camera { height: 44px; }
   .touch-camera .camera-switch svg { width: 20px; height: 20px; }
   .touch-camera .camera-switch span { font-size: 9px; }
   .race-signals,
   .race-toast { top: calc(max(0.5rem, env(safe-area-inset-top)) + 3.625rem); }
-  .fullscreen-prompt { bottom: max(6.5rem, calc(env(safe-area-inset-bottom) + 6.5rem)); }
   .touch-controls button[aria-label="GAS"] { height: 80px; }
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 260px) {
-  .fullscreen-prompt {
-    bottom: max(6.25rem, calc(env(safe-area-inset-bottom) + 6.25rem));
-    padding: 5px 9px;
-    font-size: 0; /* ikon tetap dapat diklik, nama aksesibel tetap tersedia */
-  }
 }
 
 @media (pointer: coarse) {

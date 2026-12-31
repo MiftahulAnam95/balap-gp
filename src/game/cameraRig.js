@@ -80,14 +80,17 @@ export class CameraRig {
 
     if (this.mode === 'first') {
       bike.chassis.updateWorldMatrix(true, false);
-      this.probe.set(-s.lean * 0.1, 1.245 - s.brake * 0.01, 0.13).applyMatrix4(bike.chassis.matrixWorld);
+      // Posisi kepala Moto3 lebih rendah daripada MotoGP. Kamera di belakang
+      // kepala, sedikit menunduk, agar grip dan kedua tangan masuk bingkai.
+      const moto3 = bike.classId === 'moto3';
+      this.probe.set(-s.lean * 0.1, (moto3 ? 1.12 : 1.245) - s.brake * 0.01, moto3 ? -0.04 : 0.04).applyMatrix4(bike.chassis.matrixWorld);
       cam.position.copy(this.probe);
       this.lookYaw = damp(this.lookYaw, clamp(s.yawRate * 0.34, -0.3, 0.3), 5, dt);
       // Helmet cam tetap di kokpit: gestur memutar pandangan kepala, bukan posisi kamera.
       const yaw = s.course - this.lookYaw - this.look;
       this.target.set(
         cam.position.x + Math.sin(yaw) * 10,
-        cam.position.y - 0.95 - s.accel * 0.012,
+        cam.position.y - 2.8 - s.accel * 0.012,
         cam.position.z + Math.cos(yaw) * 10,
       );
       this.fov = damp(this.fov, lerp(70, 88, speedN) + portrait * 14, 3, dt);

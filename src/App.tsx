@@ -401,11 +401,10 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
         <button
           type="button"
           onClick={fullscreen}
-          className="fullscreen-prompt pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 hidden -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-paper/20 bg-hot px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wide text-paper shadow-[0_6px_20px_rgb(0_0_0_/_0.45)] transition-colors hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
+          className="fullscreen-retry pointer-events-auto absolute z-30 hidden size-11 items-center justify-center rounded-xl border border-paper/25 bg-ink/70 text-paper/80 shadow-[0_8px_24px_rgb(0_0_0/0.35)] backdrop-blur-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
           aria-label="Aktifkan layar penuh"
         >
-          <Maximize2 className="size-4" strokeWidth={2.5} aria-hidden="true" />
-          Layar penuh
+          <Maximize2 className="size-5" strokeWidth={2.5} aria-hidden="true" />
         </button>
       )}
 

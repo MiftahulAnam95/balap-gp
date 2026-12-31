@@ -48,15 +48,20 @@ test('profil Moto3 mencapai sekitar setengah kecepatan MotoGP di kedua mode', ()
   const moto3 = new BikePhysics(track, 'moto3');
   assert.equal(gp.topSpeedKmh, TOP_SPEED_KMH.motogp);
   assert.equal(moto3.topSpeedKmh, TOP_SPEED_KMH.moto3);
-  assert.equal(moto3.gearRpm(6, 50), gp.gearRpm(6, 100), 'gigi enam Moto3 tetap separuh MotoGP');
+  assert.ok(moto3.gearRpm(6, 50) < gp.gearRpm(6, 100), 'gigi enam punya ruang RPM di atas target 175 km/jam');
   assert.ok(moto3.gearRpm(1, 20) < gp.gearRpm(1, 40), 'gigi bawah Moto3 lebih panjang agar upshift tidak beruntun');
+  const gearLimits = [80, 108, 135, 155, 170, 181];
+  for (let gear = 1; gear <= 6; gear++) {
+    assert.ok(Math.abs(moto3.gearRpm(gear, gearLimits[gear - 1] / 3.6) - RPM_LIMIT) < 1,
+      `rentang gigi ${gear} mencapai ${gearLimits[gear - 1]} km/jam sebelum limiter`);
+  }
   const upshifts = [];
   let redline = null;
   for (let i = 0; i < 35 / STEP; i++) {
     gp.step(STEP, GO);
     const previous = moto3.gear;
     moto3.step(STEP, GO);
-    if (moto3.gear > previous) upshifts.push((i + 1) * STEP);
+    if (moto3.gear > previous) upshifts.push({ time: (i + 1) * STEP, speed: moto3.v * 3.6 });
     if (redline === null && moto3.rpm >= RPM_LIMIT) redline = (i + 1) * STEP;
     if (i === 8 / STEP - 1) {
       assert.ok(moto3.gear < 6, 'di detik 8 belum langsung mencapai gigi tertinggi');
@@ -64,8 +69,16 @@ test('profil Moto3 mencapai sekitar setengah kecepatan MotoGP di kedua mode', ()
     }
   }
   assert.equal(upshifts.length, 5, 'transmisi otomatis tetap mencapai gigi enam');
-  assert.ok(upshifts[4] > 8 && upshifts[4] < 11, `gigi enam di ${upshifts[4].toFixed(1)} dtk`);
-  assert.ok(redline > 14 && redline < 25, `RPM maksimum di ${redline?.toFixed(1)} dtk`);
+  assert.ok(upshifts[0].time > 2.2 && upshifts[1].time > 3.4 && upshifts[2].time > 5.2,
+    'gigi awal tidak langsung habis saat meluncur');
+  assert.ok(upshifts[4].time > 11 && upshifts[4].time < 14, `gigi enam di ${upshifts[4].time.toFixed(1)} dtk`);
+  for (let i = 0; i < upshifts.length; i++) {
+    const shiftKmh = gearLimits[i] * 17500 / RPM_LIMIT;
+    assert.ok(Math.abs(upshifts[i].speed - shiftKmh) < 2,
+      `gigi ${i + 1} naik di ${upshifts[i].speed.toFixed(1)} km/jam`);
+  }
+  assert.equal(redline, null, 'gigi enam tidak cepat menyentuh limiter di trek lurus');
+  assert.ok(moto3.rpm < RPM_LIMIT * 0.98, 'RPM terminal masih menyisakan ruang');
   const gpKmh = gp.v * 3.6;
   const moto3Kmh = moto3.v * 3.6;
   assert.ok(gpKmh > 330 && gpKmh < 356, `MotoGP: ${gpKmh.toFixed(1)} km/jam`);

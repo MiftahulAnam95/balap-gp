@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createTrack, SURFACE } from '../src/game/track.js';
+import { createTrack, HALF_WIDTH, SURFACE } from '../src/game/track.js';
+import { BikePhysics } from '../src/game/physics.js';
 
 // Lingkungan 3D sungguhan, dengan canvas dan pemanggangan WebGL disubstitusi.
 const gradient = { addColorStop() {} };
@@ -47,6 +48,31 @@ test('pit entry, garasi, pitwall, dan pit exit ada di ketiga sirkuit', () => {
     assert.equal(pit.active[exit], 1, `${id}: jalur keluar`);
     assert.equal(pit.wall[entry], 0, `${id}: pintu masuk terbuka`);
     assert.equal(pit.wall[exit], 0, `${id}: pintu keluar terbuka`);
+  }
+});
+
+test('aspal antara pitwall dan trek adalah run-off (bukan rumput) di semua sirkuit', () => {
+  for (const id of ids) {
+    const track = createTrack(id);
+    const { pit } = track;
+    for (const s of [pit.sWall0 + 8, pit.sGar0 + 15, (pit.sGar0 + pit.sGar1) / 2, pit.sWall1 - 8]) {
+      const i = Math.floor((s % track.length) / track.ds) % track.N;
+      assert.equal(pit.wall[i], 1, `${id}: pitwall ada di ${s}`);
+      assert.equal(track.surfaceAt(i, -HALF_WIDTH + 0.05), SURFACE.TRACK, 'garis trek tetap aspal utama');
+      for (const d of [-HALF_WIDTH - 0.02, (pit.wallIn[i] - HALF_WIDTH) / 2, pit.wallIn[i] + 0.05]) {
+        assert.equal(track.surfaceAt(i, d), SURFACE.RUNOFF, `${id}: d=${d.toFixed(2)} di depan pitwall`);
+      }
+      assert.equal(track.surfaceAt(i, pit.out[i] + 1), SURFACE.TRACK, 'jalan pit tetap aspal');
+      assert.notEqual(track.surfaceAt(i, HALF_WIDTH + 13), SURFACE.RUNOFF, 'sisi kanan tidak boleh menjadi aspal pit');
+    }
+    const s = (pit.sGar0 + pit.sGar1) / 2;
+    const bike = new BikePhysics(track, 'moto3');
+    bike.placeAt(s, -9);
+    const input = { throttle: 0, brake: 0, rearBrake: 0, steer: 0 };
+    bike.step(1 / 120, input);
+    assert.equal(bike.surface, SURFACE.RUNOFF, `${id}: motor benar-benar membaca aspal run-off`);
+    bike.step(1 / 120, input);
+    assert.equal(bike.offLean, 0, `${id}: lean tidak dibatasi seperti di rumput`);
   }
 });
 

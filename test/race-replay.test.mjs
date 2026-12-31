@@ -30,6 +30,22 @@ function recordRace(trackId, options = {}) {
   return { track, race, replay, clip };
 }
 
+test('penanda finish pada tick fisika ganjil tidak terpotong oleh sampel replay 60 Hz', () => {
+  const track = createTrack('tanjung');
+  const race = new Race(track, new BikePhysics(track), { player: RIDERS[0], rivals: [], laps: 1 });
+  const replay = new RaceReplaySystem(track);
+  replay.startRaceRecording(race);
+  // Finish tiba sesudah frame rekaman terakhir, sebelum sampel 60 Hz berikutnya.
+  race.clock = 10 + STEP;
+  race.player.finished = true;
+  race.player.finishTime = race.clock;
+  replay.markRaceEvent({ type: 'finish', rider: race.player, position: 1 }, race.clock, race);
+  const clip = replay.finishRaceRecording(race);
+  assert.equal(clip.duration, race.clock);
+  assert.equal(clip.riders[0].data[(clip.riders[0].count - 1) * 28], Math.fround(race.clock));
+  assert.ok(clip.events.some((event) => event.type === 'finish'), 'penanda finish ikut sampai akhir klip');
+});
+
 test('Quick Race merekam keenam motor dalam satu garis waktu dan bisa diputar setelah finish', () => {
   const { replay, clip, race } = recordRace('tanjung');
   assert.ok(clip, 'klip terbentuk');

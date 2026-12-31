@@ -261,8 +261,7 @@
 .photo-actions button:not(.save) { padding: 0; background-color: var(--surface); }
 .photo-actions button[aria-pressed="true"]:not(.save) { background-color: var(--color-paper); }
 .photo-actions .save:disabled { cursor: wait; }
-.photo-mode .photo-restore { background: var(--color-hot); color: var(--color-ink); }
-.photo-mode :is(.photo-toast, .photo-preview-close) { background: var(--surface); }
+.photo-mode .photo-preview-close { background: var(--surface); }
 
 .photo-tools {
   bottom: var(--bottom);
