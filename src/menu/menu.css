@@ -505,3 +505,16 @@
   .gp-mode-list--menu .gp-mode-body strong { margin-top: 1px; font-size: 14px; }
   .gp-mode-list--menu .gp-mode-desc { display: none; }
 }
+
+/* Ponsel landscape: logo header saja; sisakan ruang bagi rider dan motor. */
+@media (orientation: landscape) and (max-width: 1100px) and (max-height: 650px) {
+  .gp-hero { width: min(100%, 19.5rem); }
+  /* Judul tetap tersedia untuk pembaca layar tanpa menggambar logo kedua. */
+  .gp-hero-title { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .gp-hero-copy { display: none; }
+  .gp-mode-list--menu { gap: 4px; }
+  .gp-mode-list--menu .gp-mode-card { min-height: 44px; padding: 4px 9px; border-radius: 9px; }
+  .gp-mode-list--menu .gp-mode-body strong { font-size: 13px; }
+  .gp-mode-list--menu .gp-mode-arrow { width: 24px; height: 24px; border-radius: 7px; }
+  .gp-mode-list--menu .gp-mode-arrow svg { width: 14px; height: 14px; }
+}
