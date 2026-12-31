@@ -25,3 +25,11 @@ test('gambar sponsor pitwall lokal adalah satu panel panorama yang dapat diulang
   assert.deepEqual(dimensions('src/assets/gpart-pitwall.png'), [2048, 400]);
   assert.match(source('src/game/textures.js'), /gpart-pitwall\.png/);
 });
+
+test('logo utama muncul di kanan atas hanya saat HUD replay disembunyikan pada kedua mode', () => {
+  assert.match(source('src/ReplayBrand.tsx'), /gpart-racing\.png/);
+  for (const overlay of ['src/ReplayOverlay.tsx', 'src/RaceReplayOverlay.tsx']) {
+    assert.match(source(overlay), /\{rp\.hideHud && <ReplayBrand \/>\}/, `${overlay}: watermark hanya saat Hide UI`);
+  }
+  assert.match(source('src/replay.css'), /\.replay-brand\s*\{[^}]*top: var\(--top\);[^}]*right: var\(--right\);/);
+});

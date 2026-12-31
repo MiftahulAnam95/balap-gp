@@ -3,6 +3,7 @@ import { Camera, ChevronDown, Eye, EyeOff, Pause, Play } from "lucide-react";
 import type { Game } from "./game/game.js";
 import { REPLAY_MODES, type ReplayModeId } from "./game/replay.js";
 import { formatTime } from "./game/lapTimer.js";
+import { ReplayBrand } from "./ReplayBrand";
 
 export type ReplayOverlayHandle = { update: (g: Game) => void };
 
@@ -43,6 +44,7 @@ export function ReplayOverlay({ game, ref }: { game: Game; ref: Ref<ReplayOverla
   if (!lap) return null;
   return (
     <div className="hud replay-overlay pointer-events-none absolute inset-0">
+      {rp.hideHud && <ReplayBrand />}
       <div className="replay-header absolute">
         {!rp.hideHud && (
           <div className="slab px-[1em] py-[0.7em]">

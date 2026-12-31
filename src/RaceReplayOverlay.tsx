@@ -5,6 +5,7 @@ import { REPLAY_MODES, type ReplayModeId } from "./game/replay.js";
 import { formatTime } from "./game/lapTimer.js";
 import { classLabel } from "./game/classes.js";
 import { syncRange, type ReplayOverlayHandle } from "./ReplayOverlay";
+import { ReplayBrand } from "./ReplayBrand";
 
 const SHORT_NAMES: Record<ReplayModeId, string> = {
   tv: "TV", heli: "Heli", gyro: "Gyro", chase: "Chase", first: "Helm", dolly: "Dolly",
@@ -66,6 +67,7 @@ export function RaceReplayOverlay({ game, ref }: { game: Game; ref: Ref<ReplayOv
 
   return (
     <div className="hud replay-overlay race-replay pointer-events-none absolute inset-0">
+      {rp.hideHud && <ReplayBrand />}
       <div className="replay-header absolute">
         {!rp.hideHud && (
           <div className="slab px-[1em] py-[0.7em]">
