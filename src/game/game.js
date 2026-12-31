@@ -11,6 +11,7 @@ import { GameAudio } from './audio.js';
 import { KerbContact } from './kerbContact.js';
 import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
+import { renderQuality } from './renderQuality.js';
 import { RaceReplaySystem } from './raceReplay.js';
 import { Sightline } from './sightline.js';
 import { PhotoMode } from './photoMode.js';
@@ -135,13 +136,13 @@ export class Game {
   resize(scale = this.post.scale) {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    this.mobileLandscape = w > h && (matchMedia('(pointer: coarse)').matches || (h <= 540 && w <= 1024));
+    const touchPhone = (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) && Math.min(w, h) < 600;
+    this.mobileLandscape = w > h && (matchMedia('(pointer: coarse)').matches || touchPhone || (h <= 540 && w <= 1024));
     const closeUp = this.phase === 'replay' && this.mobileLandscape;
-    const maxRatio = closeUp ? clamp(Math.sqrt(1250000 / (w * h)), 1.5, 2) : 1.5;
-    const pr = Math.min(window.devicePixelRatio || 1, maxRatio);
-    this.renderer.setDrawingBufferSize(w, h, pr);
-    this.minScale = closeUp ? clamp(1 / pr, 0.82, 1) : 0.55;
-    this.post.setSize(this.canvas.width, this.canvas.height, Math.max(scale, this.minScale));
+    const { pixelRatio, minScale } = renderQuality(w, h, window.devicePixelRatio, this.mobileLandscape, closeUp);
+    this.renderer.setDrawingBufferSize(w, h, pixelRatio);
+    this.minScale = minScale;
+    this.post.setSize(this.canvas.width, this.canvas.height, Math.max(scale, minScale));
     this.post.valid = false;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -227,6 +228,8 @@ export class Game {
     if (p !== 'menu' && this.bike?.presenting) this.bike.endPresent();
     else if (p === 'menu' && this.bike) this.bike.presenting = true;
     this.applyMenuStage(p === 'menu');
+    // Jangan bawa resolusi rendah hasil adaptasi FPS balapan ke pratinjau menu.
+    if (p === 'menu' && this.post.scale < 1) this.post.setScale(1);
     const replayChanged = this.phase === 'replay' || p === 'replay';
     this.phase = p;
     if (replayChanged) {
@@ -860,7 +863,9 @@ export class Game {
       this.audio.update(p, { kerb: kerb.active });
       if (this.race) this.updateRivalAudio();
     }
-    const blur = running ? clamp((v.v - 12) / 45, 0, 1) : 0;
+    // Motion blur menutupi detail pada layar ponsel yang kecil; replay mobile
+    // juga sudah mematikannya, sekaligus membebaskan GPU untuk resolusi 3D.
+    const blur = running && !this.mobileLandscape ? clamp((v.v - 12) / 45, 0, 1) : 0;
     if (this.wasPhase !== this.phase) this.post.valid = false;
     this.wasPhase = this.phase;
     this.post.render(this.scene, this.camera, dt, blur);
