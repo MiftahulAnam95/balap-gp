@@ -102,7 +102,7 @@ test('T1 Samudra diganti aspal polos, motif sisanya tak menumpuk cat atau melaya
 });
 
 test('motif geometris T10 dan T15–T17 berbeda, bergaris merah di atas dasar putih', () => {
-  assert.equal(BATIK_RED, '#eb3367', 'merah muda mengacu foto udara');
+  assert.equal(BATIK_RED, '#941617', 'kembali ke merah batik sebelum revisi pink');
   for (const style of [1, 2]) {
     let red = 0, white = 0;
     for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
