@@ -165,8 +165,8 @@ export function concreteTexture() {
 }
 
 export const KERB_RED = '#d3200f';
-// Pigmen merah muda dari foto udara; cat tepi Samudra memakai pigmen yang sama.
-export const BATIK_RED = '#eb3367';
+// Merah batik sebelumnya; cat tepi dan sapuan luar Samudra memakai pigmen yang sama.
+export const BATIK_RED = '#941617';
 
 export function kerbTexture() {
   const [c, x] = canvas(64, 256);
