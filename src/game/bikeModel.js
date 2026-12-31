@@ -1256,18 +1256,21 @@ export class BikeModel {
     // saat tuck, lalu bangun tegap saat mengerem. Pitch dipakai juga oleh solver kontak jok.
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
     const classPitch = classPoseOffset(this.classId, tuck, brake);
-    // Bodi motor sudah berputar ke belakang saat wheelie: luruskan badan terhadap
-    // motor. Honda Moto3 perlu sedikit condong lebih jauh ke grip yang lebih rendah,
-    // agar kedua siku tetap menekuk tanpa melepas stang.
-    const wheelieTorsoPitch = this.classId === 'moto3' ? 0.06 : -0.035;
+    // Motor menengadah saat wheelie: geser panggul ke depan/atas di atas pijakan
+    // agar lutut hampir lurus dan badan ikut condong ke setang. Perbedaan geometri
+    // Honda Moto3 perlu sedikit lebih tinggi; IK tetap mengikat kaki ke footpeg
+    // dan lengan ke grip tanpa meluruskan siku sepenuhnya.
+    const wheelieTorsoPitch = this.classId === 'moto3' ? 0.17 : 0.075;
+    const wheelieHipForward = this.classId === 'moto3' ? 0.28 : 0.25;
+    const wheelieHipLift = this.classId === 'moto3' ? 0.355 : 0.33;
     const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch + classPitch.torsoPitch - brake * BRAKE_POSE.torsoPitch
       + ah * 0.03 + stand * wheelieTorsoPitch - this.torsoRelief * (1 - brake);
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const exitPosture = clamp(Math.abs(pose.exitHang) / 0.42, 0, 1);
     const hipTarget = V(
       seatBase.x - hang * (0.14 + 0.018 * exitPosture),
-      seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift + stand * 0.29,
-      seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward + stand * 0.17,
+      seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift + stand * wheelieHipLift,
+      seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward + stand * wheelieHipForward,
     );
     // Kontak bokong-jok diselesaikan dua lapis supaya tidak mengambang:
     // 1) Feed-forward analitik: tinggi permukaan jok pada peta motor aktif tepat di
@@ -1318,9 +1321,9 @@ export class BikeModel {
     this.head.position.copy(n).add(TMP2.set(0, 0.04, 0.02));
     this.head.rotation.order = 'YXZ';
     this.head.rotation.set(
-      // positif = helm menunduk (dagu ke arah tangki), mata tetap ke lintasan.
-      // Saat tuck dagu helm turun sampai menempel tangki (dibatasi solver kontak).
-      0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch + ah * 0.04 - brake * BRAKE_POSE.headPitch + straight * 0.11 - stand * 0.05,
+      // Positif = helm menunduk. Saat wheelie dagu turun agar motor yang
+      // menengadah tidak membuat rider mendongak; solver tetap menjaga jarak tangki.
+      0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch + ah * 0.04 - brake * BRAKE_POSE.headPitch + straight * 0.11 + stand * 0.45,
       clamp(-hang * 0.48 - s.steer * 0.1 - look * 0.08, -0.66, 0.66),
       -hang * 0.46,
     );

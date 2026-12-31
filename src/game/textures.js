@@ -164,8 +164,9 @@ export function concreteTexture() {
   );
 }
 
-// Merah resmi kerb dipakai juga oleh cat run-off Samudra agar keduanya satu warna.
 export const KERB_RED = '#d3200f';
+// Dasar merah motif tenun; cat tepi Samudra memakai pigmen yang sama.
+export const BATIK_RED = '#941617';
 
 export function kerbTexture() {
   const [c, x] = canvas(64, 256);
@@ -205,6 +206,8 @@ export function batikRunoffTexture() {
   const [c, ctx] = canvas(W, H);
   const img = ctx.createImageData(W, H);
   const d = img.data;
+  const pigment = Number.parseInt(BATIK_RED.slice(1), 16);
+  const red = [(pigment >> 16) & 255, (pigment >> 8) & 255, pigment & 255];
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       let wSum = 0;
@@ -218,9 +221,9 @@ export function batikRunoffTexture() {
       // Butiran halus cat di atas aspal supaya menyatu dengan permukaan sirkuit.
       const h = (((x * 73856093) ^ (y * 19349663)) >>> 0) / 4294967296 - 0.5;
       const grit = h * 11;
-      const r = 148 + (244 - 148) * wSum + grit;
-      const g = 22 + (242 - 22) * wSum + grit;
-      const b = 23 + (236 - 23) * wSum + grit;
+      const r = red[0] + (244 - red[0]) * wSum + grit;
+      const g = red[1] + (242 - red[1]) * wSum + grit;
+      const b = red[2] + (236 - red[2]) * wSum + grit;
       const idx = (y * W + x) * 4;
       d[idx] = r < 0 ? 0 : r > 255 ? 255 : r;
       d[idx + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
