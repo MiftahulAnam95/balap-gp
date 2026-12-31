@@ -3,7 +3,8 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 
 // Kamera dicerminkan oleh Reflector Three.js: yang terlihat di genangan ialah
 // langit, pitwall, motor, rider, dan tribun dari sudut kamera cermin, bukan
-// tekstur langit statis atau sekadar aspal berkilau. Hanya pita aspal diberi air.
+// tekstur langit statis atau sekadar aspal berkilau. Hanya area genangan yang
+// menerima mesh cermin; aspal di antaranya cukup lembap tanpa lapisan refleksi.
 export const WET_REFLECTION_SHADER = {
   name: 'WetRoadReflection',
   uniforms: Reflector.ReflectorShader.uniforms,
@@ -11,9 +12,11 @@ export const WET_REFLECTION_SHADER = {
     uniform mat4 textureMatrix;
     varying vec4 vReflection;
     varying vec3 vWorld;
+    varying vec2 vPuddleUv;
     void main() {
       vReflection = textureMatrix * vec4(position, 1.0);
       vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+      vPuddleUv = uv;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `,
@@ -21,6 +24,7 @@ export const WET_REFLECTION_SHADER = {
     uniform sampler2D tDiffuse;
     varying vec4 vReflection;
     varying vec3 vWorld;
+    varying vec2 vPuddleUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p) {
       vec2 i = floor(p), f = fract(p);
@@ -29,22 +33,22 @@ export const WET_REFLECTION_SHADER = {
                  mix(hash(i + vec2(0., 1.)), hash(i + 1.), f.x), f.y);
     }
     void main() {
-      // Genangan bertepi tidak teratur; aspal di antaranya masih lembap dan
-      // memantulkan sedikit cahaya. Koordinat dunia mencegah pola bergeser
-      // saat kamera atau motor bergerak. Riak mengganggu proyeksi air sedikit.
+      // UV radial melembutkan tepi tiap genangan; noise dunia memecah simetri
+      // tanpa memindahkan air ketika kamera bergerak. Aspal di luar mesh ini
+      // tidak mengambil warna dari kamera cermin.
       vec2 p = vWorld.xz;
-      float broad = noise(p * .055);
-      float detail = noise(p * .31 + vec2(4.8, 9.2));
-      float puddle = smoothstep(.42, .66, broad * .73 + detail * .27);
-      float ripple = noise(p * 1.7) - .5;
+      float radial = length(vPuddleUv * 2. - 1.);
+      float edge = radial + (noise(p * .42) - .5) * .11;
+      float puddle = 1. - smoothstep(.32, .96, edge);
+      if (puddle < .004) discard;
       vec4 uv = vReflection;
-      uv.xy += vec2(ripple, noise(p * 1.7 + 13.6) - .5) * .0018 * uv.w;
-      vec3 reflected = texture2DProj(tDiffuse, uv).rgb;
-      vec3 toEye = normalize(cameraPosition - vWorld);
-      float grazing = 1. - abs(toEye.y);
-      float wetness = .14 + puddle * .47;
-      float alpha = wetness * (.72 + .28 * grazing);
-      alpha *= 1. - .78 * smoothstep(100., 260., distance(cameraPosition, vWorld));
+      uv.xy += vec2(noise(p * 1.7) - .5, noise(p * 1.7 + 13.6) - .5) * .00085 * uv.w;
+      // Langit mendung dapat melampaui putih pada target HDR. Air tipis di
+      // aspal menyerap cahaya: pertahankan bentuk pantulan tanpa cakram kapur.
+      vec3 reflected = texture2DProj(tDiffuse, uv).rgb * vec3(.53, .61, .68);
+      float grazing = 1. - abs(normalize(cameraPosition - vWorld).y);
+      float alpha = puddle * (.15 + .17 * grazing);
+      alpha *= 1. - .62 * smoothstep(95., 240., distance(cameraPosition, vWorld));
       gl_FragColor = vec4(reflected, alpha);
     }
   `,
@@ -54,7 +58,7 @@ export const REFLECTION_LAYER = 1;
 
 /** Render target resolusi rendah: hanya digambar saat Wet Race. */
 export function createWetReflection(geometry) {
-  // Reflector mengasumsikan normal lokal +Z. Pita dari environment ada di XZ;
+  // Reflector mengasumsikan normal lokal +Z. Geometri genangan ada di XZ;
   // putar balik geometrinya dan letakkan plane cerminnya di y=0,008 m.
   geometry.rotateX(Math.PI / 2);
   const mobile = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
