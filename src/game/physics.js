@@ -25,7 +25,7 @@ const MIN_RADIUS = 6.2;
 const ASSIST = 0.86;
 // Wheelie berdiri harus dipancing dengan gas, laju cukup, dan motor nyaris tegak;
 // sudut puncak ~37° (roda depan naik ~0,85 m dari poros belakang).
-export const STANDING_WHEELIE = Object.freeze({ minSpeed: 13, maxSpeed: 54, maxPitch: 0.65 });
+export const STANDING_WHEELIE = Object.freeze({ minSpeed: 13, maxSpeed: 54, motogpMaxSpeed: 62, maxPitch: 0.65 });
 
 // Kecepatan (m/s) tiap gigi pada RPM_LIMIT.
 const GEAR_TOP = [0, 128, 172, 214, 256, 300, 350].map((k) => k / 3.6);
@@ -628,15 +628,19 @@ export class BikePhysics {
     const straight = 1 - clamp(Math.abs(this.lean) / 0.6, 0, 1);
     if (acc > 0.8) target = clamp((acc - 0.8) * 0.45, 0, 0.1) * straight;
     else if (acc < -1.0) target = -clamp((-acc - 1.0) * 0.12, 0, 0.035) * straight;
+    // MotoGP lebih cepat melewati jendela angkat: beri sedikit ruang ekstra pada
+    // laju 150–200 km/jam, tanpa mengubah batas Moto3 atau mengangkatnya instan.
+    const motogp = this.classId === 'motogp';
+    const maxSpeed = motogp ? STANDING_WHEELIE.motogpMaxSpeed : STANDING_WHEELIE.maxSpeed;
     const ready = input.wheelie > 0.5 && this.throttle > 0.8
-      && v > STANDING_WHEELIE.minSpeed && v < STANDING_WHEELIE.maxSpeed
+      && v > STANDING_WHEELIE.minSpeed && v < maxSpeed
       && Math.abs(this.lean) < 0.2 && this.brakeF < 0.08 && this.brakeR < 0.08
       && this.surface <= SURFACE.RUNOFF;
-    this.wheelieCharge = clamp(this.wheelieCharge + dt * (ready ? 1 / 0.7 : -1 / 0.22), 0, 1);
+    this.wheelieCharge = clamp(this.wheelieCharge + dt * (ready ? 1 / (motogp ? 0.65 : 0.7) : -1 / 0.22), 0, 1);
     const wind = clamp((this.wheelieCharge - 0.28) / 0.72, 0, 1);
     const eased = wind * wind * (3 - 2 * wind);
     const speedWindow = clamp((v - STANDING_WHEELIE.minSpeed) / 8, 0, 1)
-      * clamp((STANDING_WHEELIE.maxSpeed - v) / 9, 0, 1);
+      * clamp((maxSpeed - v) / (motogp ? 12 : 9), 0, 1);
     target = Math.max(target, ready ? STANDING_WHEELIE.maxPitch * eased * speedWindow : 0);
     // Pegas kritis dengan batas laju pitch: motor terasa berat ketika naik,
     // mendarat lebih cepat namun tanpa snap/perpindahan posisi rekaman.

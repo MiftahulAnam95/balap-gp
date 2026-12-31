@@ -1256,12 +1256,11 @@ export class BikeModel {
     // saat tuck, lalu bangun tegap saat mengerem. Pitch dipakai juga oleh solver kontak jok.
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
     const classPitch = classPoseOffset(this.classId, tuck, brake);
-    // Motor menengadah saat wheelie: geser panggul ke depan/atas di atas pijakan
-    // agar lutut hampir lurus dan badan ikut condong ke setang. Perbedaan geometri
-    // Honda Moto3 perlu sedikit lebih tinggi; IK tetap mengikat kaki ke footpeg
-    // dan lengan ke grip tanpa meluruskan siku sepenuhnya.
-    const wheelieTorsoPitch = this.classId === 'moto3' ? 0.17 : 0.075;
-    const wheelieHipForward = this.classId === 'moto3' ? 0.28 : 0.25;
+    // Saat roda depan naik, panggul maju di atas pijakan dan tungkai hampir lurus.
+    // Tegakkan torso dari pinggul (bukan melipat bahu ke stang); proporsi Moto3
+    // berbeda. IK tetap menjaga kedua tangan di grip dan boot di footpeg.
+    const wheelieTorsoPitch = this.classId === 'moto3' ? 0.17 : 0.06;
+    const wheelieHipForward = this.classId === 'moto3' ? 0.28 : 0.265;
     const wheelieHipLift = this.classId === 'moto3' ? 0.355 : 0.33;
     const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch + classPitch.torsoPitch - brake * BRAKE_POSE.torsoPitch
       + ah * 0.03 + stand * wheelieTorsoPitch - this.torsoRelief * (1 - brake);
@@ -1524,10 +1523,10 @@ export class BikeModel {
         lengths: { upper: this.U, lower: this.F, thigh: this.T, calf: this.S },
         headPosition: this.head.position.clone(),
         headQuaternion: this.head.quaternion.clone(),
-        spineFlex: 1 + tuck * TUCK_POSE.spineFlex - brake * BRAKE_POSE.spineFlex - stand * 0.35,
-        // Saat wheelie jangan pakai lengan tegang gaya pengereman: clavicle
-        // boleh mendekat ke stang agar siku tetap sedikit tertekuk.
-        armStretch: brake,
+        spineFlex: 1 + tuck * TUCK_POSE.spineFlex - brake * BRAKE_POSE.spineFlex - stand * 0.42,
+        // Kurangi tarikan clavicle saat berdiri agar garis bahu-lengan lebih
+        // lurus; tetap sisakan sedikit tekukan siku dan jangkauan ke grip.
+        armStretch: Math.max(brake, stand * (this.classId === 'motogp' ? 0.18 : 0)),
         hang,
         gearKick,
         surface: this.topSurface ? this.surfaceProbe : null,

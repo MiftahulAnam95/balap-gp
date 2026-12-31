@@ -38,6 +38,7 @@ function HoldButton({
   Icon,
   className = "",
   activeClassName = "border-paper bg-paper text-ink",
+  iconOnly = false,
 }: {
   game: Game;
   action: HoldAction;
@@ -45,6 +46,7 @@ function HoldButton({
   Icon: LucideIcon;
   className?: string;
   activeClassName?: string;
+  iconOnly?: boolean;
 }) {
   const [active, setActive] = useState(false);
   const pointers = useRef(new Set<number>());
@@ -83,8 +85,8 @@ function HoldButton({
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >
-      <Icon className="size-8" strokeWidth={2.4} />
-      <span className="text-[10px] font-extrabold tracking-wide">{label}</span>
+      <Icon className="size-8" strokeWidth={2.4} aria-hidden="true" />
+      {!iconOnly && <span className="text-[10px] font-extrabold tracking-wide">{label}</span>}
     </button>
   );
 }
@@ -204,7 +206,7 @@ function TouchCamera({ game }: { game: Game }) {
 
 /**
  * Kontrol sentuh untuk mobile landscape.
- * Atas tengah: kamera dan orbit; bawah kiri: wheelie di atas belok; bawah kanan: rem dan gas.
+ * Atas tengah: kamera dan orbit; bawah kiri: wheelie di antara belok; bawah kanan: rem dan gas.
  * Gigi manual tetap lewat keyboard.
  */
 export function TouchControls({ game, active }: { game: Game; active: boolean }) {
@@ -217,15 +219,13 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
         className="touch-controls pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2"
         onContextMenu={(e) => e.preventDefault()}
       >
-        {/* Kiri: wheelie ditahan bersama gas, di atas dua tombol belok. */}
-        <div className="pointer-events-auto flex flex-col items-center gap-2">
-          <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine}
-            className="touch-wheelie h-10 w-[5.25rem] max-[700px]:h-9 max-[700px]:w-16"
+        {/* Kiri: tahan ikon wheelie di antara KIRI/KANAN sambil menekan GAS. */}
+        <div className="pointer-events-auto flex items-center gap-2">
+          <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+          <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine} iconOnly
+            className="touch-wheelie h-12 w-12 max-[700px]:h-11 max-[700px]:w-11"
             activeClassName="border-hot bg-hot text-paper" />
-          <div className="flex items-end gap-3">
-            <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
-            <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
-          </div>
+          <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
         </div>
 
         {/* Kanan: rem belakang - rem depan - gas */}

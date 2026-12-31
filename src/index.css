@@ -88,9 +88,8 @@ canvas {
 /* Ukuran dasar kontrol kamera; media landscape memperkecil ikon, teks, dan bar. */
 .touch-camera .camera-switch svg { width: 24px; height: 24px; }
 .touch-camera .camera-switch span { font-size: 11px; }
-/* Tahan wheelie bersamaan dengan gas: lebih kecil daripada tombol belok, tapi tetap bisa disentuh. */
-.touch-wheelie svg { width: 17px; height: 17px; }
-.touch-wheelie span { font-size: 8px; }
+/* Ikon wheelie di tengah belok: target sentuh 44–48 px, tetap lebih kecil dari tombol belok. */
+.touch-wheelie svg { width: 23px; height: 23px; }
 
 @media (orientation: landscape) and (pointer: coarse) {
   /* Kontrol PUTAR/KAMERA ringkas khusus ponsel landscape; orientasi lain tetap.
@@ -160,8 +159,8 @@ canvas {
   }
 }
 
-/* Di landscape pendek tak ada ruang vertikal untuk peta di antara panel lap dan
-   wheelie; geser ke lorong kiri-tengah, tanpa menutupi HUD maupun tombol. */
+/* Di landscape pendek peta tetap di lorong kiri-tengah, tidak menutupi HUD
+   maupun baris belok/wheelie. */
 @media (orientation: landscape) and (pointer: coarse) {
   .hud-map { left: clamp(160px, 27vw, 230px); }
 }
