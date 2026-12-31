@@ -7,6 +7,7 @@ import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
 import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, throttleTwist } from './riderPose.js';
+import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
 
 /**
@@ -395,6 +396,8 @@ export class BikeModel {
       depthWrite: false,
     });
     for (const k of ['upperArm', 'foreArm', 'thigh', 'shin']) this.M[k] = mat({ map: TX.limbTexture(k), roughness: 0.55 });
+    // Lengan yang terlihat di kamera helm ikut warna suit rider pilihan pemain.
+    for (const k of ['upperArm', 'foreArm']) this.paint.attach(this.M[k], 'suit');
 
     this.buildWheels();
     this.buildChassis();
@@ -920,13 +923,7 @@ export class BikeModel {
 
   setFirstPerson(on) {
     this.firstPerson = on;
-    const assetMode = Boolean(this.assetRider);
-    if (this.assetRider) this.assetRider.root.visible = !on;
-    this.head.visible = !assetMode && !on;
-    this.torso.visible = !assetMode && !on;
-    for (const m of [...this.upper, ...this.fore, ...this.hands]) m.visible = !assetMode;
-    for (const m of [...this.thigh, ...this.shin, ...this.knee, ...this.boots]) m.visible = !assetMode && !on;
-    this.screen.visible = !this.motorAsset;
+    applyRiderVisibility(this, on);
   }
 
   /**
@@ -1107,7 +1104,7 @@ export class BikeModel {
     this.chassis.position.set(0, 0, 0);
     this.chassis.rotation.set(0, 0, 0);
     this.contact.visible = true;
-    this.setFirstPerson(this.firstPerson);
+    this.setFirstPerson(this.firstPerson); // mengembalikan visibilitas rider setelah panggung menu
   }
 
   /** @param s keadaan motor hasil interpolasi fisika */

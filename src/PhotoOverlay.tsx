@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type Ref } from "react";
-import { ArrowLeft, Check, Download, Grid3x3, Maximize2, Minimize2, MoveHorizontal, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, Download, Grid3x3, Maximize2, Minimize2, MoveHorizontal, RotateCcw, X } from "lucide-react";
 import type { Game } from "./game/game.js";
 import { MAX_ZOOM, MIN_ZOOM, type PhotoMode } from "./game/photoMode.js";
 import { syncRange, type ReplayOverlayHandle } from "./ReplayOverlay";
@@ -199,20 +199,15 @@ export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreen
                 {fullscreenActive ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
               </button>
             )}
+            {saved && (
+              <button ref={previewTrigger} type="button" onClick={() => setPreview(true)} aria-label="Pratinjau foto" title="Pratinjau foto">
+                <img src={saved} alt="" className="h-7 w-8 rounded-sm object-cover" />
+              </button>
+            )}
             <button type="button" disabled={saving} className="save" onClick={save}>
               <Download size={17} /> {saving ? "Menyimpan..." : "Simpan foto"}
             </button>
           </div>
-          {saved && (
-            <button ref={previewTrigger} type="button" onClick={() => setPreview(true)} className="photo-toast toast flex items-center gap-2 p-1 pr-3 text-xs font-semibold" title="Lihat foto di dalam game">
-              <img src={saved} alt="" className="h-8 w-14 object-cover" /> <Check size={14} /> Lihat foto
-            </button>
-          )}
-          {saved && !fullscreenActive && fullscreenAvailable && (
-            <button type="button" onClick={onToggleFullscreen} className="photo-restore bg-hot px-3 text-xs font-bold text-ink">
-              <Maximize2 size={16} /> Kembali ke layar penuh
-            </button>
-          )}
           {failed && <div role="alert" className="bg-ink/90 p-2 text-xs">Foto gagal disimpan. Coba lagi.</div>}
         </div>
       </div>

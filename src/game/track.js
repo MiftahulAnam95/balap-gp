@@ -814,6 +814,9 @@ export function createTrack(id = 'tanjung') {
       const a = Math.abs(d);
       if (a <= HALF_WIDTH) return SURFACE.TRACK;
       if (pit && pit.active[i]) {
+        // Environment merender pita aspal dari batas trek hingga muka pitwall.
+        // Jangan jatuh ke klasifikasi rumput ketika runoff[] di area garasi nol.
+        if (pit.wall[i] && d < -HALF_WIDTH && d >= pit.wallIn[i]) return SURFACE.RUNOFF;
         if (d <= pit.in[i] && d >= pit.out[i]) return SURFACE.TRACK;
         if (d < pit.out[i]) {
           const sd0 = sides[0];

@@ -144,6 +144,9 @@ export class RaceReplaySystem extends ReplaySystem {
   finishRaceRecording(race) {
     const rec = this.raceRecord;
     if (!rec || this.raceClip) return this.raceClip;
+    // Rekaman 60 Hz, fisika 120 Hz: finish bisa jatuh di tick yang dilewati.
+    // Simpan frame terakhir agar penanda finish tidak terpotong oleh rec.duration.
+    if (rec.duration < race.clock - 1e-6) this.recordRaceStep(race, true);
     rec.recording = false;
     // Sertakan momen semua rider melewati garis (bukan hanya pemenang), lalu sedikit ekor.
     const lastFinish = Math.max(0, ...race.riders.map((r) => r.finishTime ?? 0));
