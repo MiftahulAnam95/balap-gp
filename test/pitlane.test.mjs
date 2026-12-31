@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createTrack, HALF_WIDTH, SURFACE } from '../src/game/track.js';
+import { createTrack, HALF_WIDTH, SAMUDRA_BATIK_GAP, SAMUDRA_PAINT_WIDTH, SURFACE } from '../src/game/track.js';
 import { BikePhysics } from '../src/game/physics.js';
-import { KERB_RED } from '../src/game/textures.js';
+import { BATIK_RED } from '../src/game/textures.js';
 import { mockImageElement } from './helpers/mockImageElement.mjs';
 
 // Lingkungan 3D sungguhan, dengan canvas dan pemanggangan WebGL disubstitusi.
@@ -152,8 +152,8 @@ test('marka merah dan hijau Samudra benar-benar tampak di kiri/kanan setelah gar
       assert.ok(red?.isMesh && green?.isMesh, `${side}: dua pita memang dibangun`);
       assert.ok(red.geometry.index.count > track.N * 4, `${side}: cat merah menyambung hampir satu lap`);
       assert.ok(green.geometry.index.count > 500, `${side}: beberapa sektor hijau terlihat`);
-      assert.equal(red.material.color.getHex(), new THREE.Color(KERB_RED).getHex(), 'merah sama dengan kerb');
-      assert.equal(green.material.color.getHex(), 0x3bf078, 'hijau cerah');
+      assert.equal(red.material.color.getHex(), new THREE.Color(BATIK_RED).getHex(), 'merah sama dengan dasar batik');
+      assert.equal(green.material.color.getHex(), 0x2fca6a, 'hijau sedikit lebih gelap');
       assert.equal(red.material.map, null, 'cat tidak teredup tekstur aspal gelap');
       assert.equal(green.material.map, null, 'hijau tidak teredup tekstur aspal gelap');
       const plain = Math.round(1400 / track.ds);
@@ -172,12 +172,29 @@ test('marka merah dan hijau Samudra benar-benar tampak di kiri/kanan setelah gar
     const entry = Math.floor(((pit.sEntry0 + 12) % track.length) / track.ds);
     assert.equal(hit(left, entry, -8.5), false, 'mulut pitlane tidak tertutup cat merah');
     const greenLeft = env.root.getObjectByName('Samudra green track limit left');
+    const batik = env.root.getObjectByName('Samudra batik run-off left');
+    const asphalt = env.root.getObjectByName('Samudra asphalt run-off left');
+    assert.ok(batik?.material.map && asphalt?.isMesh, 'batik di tikungan lain dan aspal run-off ada');
+    const t1 = track.corners[0].apex;
+    assert.equal(hit(batik, t1, -12), false, 'T1 tidak lagi memiliki motif batik');
+    assert.ok(hit(asphalt, t1, -17), 'T1 tetap beralas aspal di bekas motif');
+    assert.equal(track.surfaceAt(t1, -17), SURFACE.RUNOFF, 'T1: aspal tampak dan fisika konsisten');
+    const t10 = track.corners[9].apex;
+    const batikBegin = HALF_WIDTH + track.sides[0].kerb[t10] + SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP;
+    assert.ok(hit(batik, t10, -(batikBegin + 2)), 'T10: motif masih tampak setelah cat merah');
+    assert.equal(hit(left, t10, -(batikBegin + 2)), false, 'cat merah tidak ditumpuk di atas batik');
+    assert.equal(hit(batik, t10, -(HALF_WIDTH + 1.8)), false, 'motif tidak masuk ke pita cat');
+    assert.equal(left.material.roughness, batik.material.roughness, 'cat dan motif sama karakter permukaannya');
     env.setCondition('wet');
-    assert.equal(left.material.color.getHex(), 0xa91c13, 'saat hujan merah tetap satu hue, sedikit meredup');
-    assert.equal(greenLeft.material.color.getHex(), 0x2fc56a, 'hijau basah tetap terlihat jelas');
+    const wetRed = new THREE.Color(BATIK_RED).multiply(new THREE.Color(0xd9d9d9));
+    assert.equal(left.material.color.getHex(), wetRed.getHex(), 'saat hujan merah polos ikut meredup');
+    assert.equal(batik.material.color.getHex(), 0xd9d9d9, 'motif menerima tint basah yang sama');
+    assert.equal(left.material.roughness, batik.material.roughness, 'kekasaran dua merah tetap sama saat basah');
+    assert.equal(greenLeft.material.color.getHex(), 0x259959, 'hijau basah masih terlihat');
     env.setCondition('day');
-    assert.equal(left.material.color.getHex(), new THREE.Color(KERB_RED).getHex(), 'siang kembali merah kerb');
-    assert.equal(greenLeft.material.color.getHex(), 0x3bf078, 'siang kembali hijau cerah');
+    assert.equal(left.material.color.getHex(), new THREE.Color(BATIK_RED).getHex(), 'siang kembali merah batik');
+    assert.equal(batik.material.color.getHex(), 0xffffff, 'motif pulih setelah basah');
+    assert.equal(greenLeft.material.color.getHex(), 0x2fca6a, 'siang kembali hijau sedang');
   } finally {
     env.root.removeFromParent();
     env.dispose();

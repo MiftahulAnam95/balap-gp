@@ -9,6 +9,10 @@
  */
 
 export const HALF_WIDTH = 7;
+// Tepi aspal Samudra: motif dimulai setelah cat merah, dipisahkan sedikit aspal.
+// Dipakai bersama oleh alas run-off, mesh batik, dan pita cat agar tak saling tumpang tindih.
+export const SAMUDRA_PAINT_WIDTH = 3.05;
+export const SAMUDRA_BATIK_GAP = 0.25;
 export const CIRCUIT_NAME = 'Sirkuit Tanjung Angin';
 export const START_AFTER_LAST = 35;
 
@@ -121,9 +125,11 @@ export const LAYOUTS = {
       [2, 48, 55], [5, 42, 46], [8, 48, 58],
       [10, 52, 72], [13, 52, 58], [16, 46, 20],
     ],
-    // Run-off bermotif batik melengkung mengikuti sisi luar tikungan: [nomorTikungan, lebarMeter, sebelumMeter, sesudahMeter]
+    // T1 tetap beralas aspal selebar run-off lama, tetapi tanpa motif batik.
+    // [nomorTikungan, lebar ekstra di luar pita merah, sebelumMeter, sesudahMeter]
+    plainRunoff: [[1, 10.2, -16, 48]],
+    // Run-off bermotif batik melengkung mengikuti sisi luar tikungan (selain T1).
     batikRunoff: [
-      [1, 10.2, -16, 48],
       [10, 10.2, 42, 46],
       [15, 10.0, 38, 42],
       [16, 10.2, 44, -6],
@@ -506,27 +512,30 @@ export function createTrack(id = 'tanjung') {
       }
     }
 
-    // Lebar area run-off bermotif batik melengkung pada sisi luar tikungan tertentu.
+    // Lebarkan alas aspal di T1 (polos) dan di bawah motif lain dengan envelope
+    // yang sama. Tak boleh ada motif yang mengambang di atas gravel atau pit exit.
     const batik = new Float32Array(N);
+    const plain = new Float32Array(N);
     let batikMax = 0;
     const taperSteps = m(20);
-    for (const [num, widthM, beforeM, afterM] of layout.batikRunoff ?? []) {
-      const c = corners[num - 1];
-      if (!c || c.dir * dir >= 0) continue; // hanya sisi luar tikungan
-      batikMax = Math.max(batikMax, widthM);
-      const span = (c.end - c.start + N) % N;
-      const bSteps = m(beforeM);
-      const aSteps = m(afterM);
-      const total = bSteps + span + aSteps;
-      for (let kStep = 0; kStep <= total; kStep++) {
-        let env = 1;
-        if (kStep < taperSteps) env = 0.5 - 0.5 * Math.cos((Math.PI * kStep) / taperSteps);
-        else if (total - kStep < taperSteps) env = 0.5 - 0.5 * Math.cos((Math.PI * (total - kStep)) / taperSteps);
-        const idx = (c.start - bSteps + kStep + N * 4) % N;
-        const w = widthM * env;
-        if (w > batik[idx]) batik[idx] = w;
+    const addShoulder = (regions, target) => {
+      for (const [num, widthM, beforeM, afterM] of regions ?? []) {
+        const c = corners[num - 1];
+        if (!c || c.dir * dir >= 0) continue; // hanya sisi luar tikungan
+        const span = (c.end - c.start + N) % N;
+        const bSteps = m(beforeM);
+        const total = bSteps + span + m(afterM);
+        for (let kStep = 0; kStep <= total; kStep++) {
+          let env = 1;
+          if (kStep < taperSteps) env = 0.5 - 0.5 * Math.cos((Math.PI * kStep) / taperSteps);
+          else if (total - kStep < taperSteps) env = 0.5 - 0.5 * Math.cos((Math.PI * (total - kStep)) / taperSteps);
+          const idx = (c.start - bSteps + kStep + N * 4) % N;
+          target[idx] = Math.max(target[idx], widthM * env);
+        }
       }
-    }
+    };
+    addShoulder(layout.batikRunoff, batik);
+    addShoulder(layout.plainRunoff, plain);
 
     // Zona cat track-limit hijau menyusuri sisi KIRI DAN KANAN, memudar halus
     // di ujung tiap sektor agar tidak membentuk potongan persegi di aspal merah.
@@ -549,6 +558,7 @@ export function createTrack(id = 'tanjung') {
 
     const runoff = new Float32Array(N);
     const gravel = new Float32Array(N);
+    const paintedGap = layout.paintedRunoff ? SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP : 0.45;
     for (let i = 0; i < N; i++) {
       // Jangan taruh kerb penghalang di mulut masuk dan keluar jalan pitlane.
       if (pit && side === 0 && pit.active[i]) {
@@ -560,13 +570,17 @@ export function createTrack(id = 'tanjung') {
       const room = Math.max(0, wallS[i] - HALF_WIDTH - kerb[i] - 1);
       const boost = clamp(extra[i] / 18, 0, 1);
       const baseRunoff = Math.max(outWide[i], boost * 0.7) * (8.5 - 3.5 * boost);
-      const needBatik = batik[i] > 0.02 ? batik[i] + 0.9 : 0;
-      // Samudra: tepi merah harus beralas aspal run-off di sepanjang lintasan,
-      // bukan cat yang melayang di atas rumput. Di kiri pit, apron tetap diatur pit.
+      const fromKerb = HALF_WIDTH + kerb[i];
+      const start = Math.max(fromKerb + paintedGap,
+        pit && side === 0 && pit.active[i] ? Math.abs(pit.out[i]) + 0.25 : 0);
+      const offset = start - fromKerb;
+      const needBatik = batik[i] > 0.02 ? offset + batik[i] + 0.35 : 0;
+      const needPlain = plain[i] > 0.02 ? offset + plain[i] + 0.35 : 0;
+      // Samudra: cat tepi, aspal polos T1, dan motif lain harus berada di atas
+      // satu hamparan aspal yang sama. Di kiri pit, apron tetap diatur pit.
       const shoulder = layout.paintedRunoff && !(pit && side === 0 && pit.active[i])
         ? layout.paintedRunoff : 0;
-      runoff[i] = Math.min(room, Math.max(baseRunoff, needBatik, shoulder));
-      if (batik[i] > 0 && runoff[i] < needBatik) batik[i] = Math.max(0, runoff[i] - 0.9);
+      runoff[i] = Math.min(room, Math.max(baseRunoff, needBatik, needPlain, shoulder));
       const gravCap = Math.max(outWide[i] * 9, boost > 0.01 ? room : 0);
       gravel[i] = Math.min(Math.max(0, room - runoff[i] - (2 - 0.6 * boost)), gravCap);
       // Pastikan gravel T16 dan area belakang pitlane tidak menimpa jalan pit entry / pitlane / pit exit.
@@ -585,6 +599,10 @@ export function createTrack(id = 'tanjung') {
           gravel[i] = Math.min(gravel[i] * fExit, outerSpace);
         }
       }
+      // Setelah penyesuaian pit/dinding, motif yang tersisa harus sepenuhnya
+      // beralas aspal; jika area menyempit, pendekkan motif, bukan biarkan melayang.
+      batik[i] = Math.min(batik[i], Math.max(0, runoff[i] - offset - 0.35));
+      batikMax = Math.max(batikMax, batik[i]);
     }
     return { dir, kerb, wall: wallS, collisionWall, visible, runoff, gravel, batik, batikMax, greenLimit };
   });
@@ -850,8 +868,11 @@ export function createTrack(id = 'tanjung') {
         if (d <= pit.in[i] && d >= pit.out[i]) return SURFACE.TRACK;
         if (d < pit.out[i]) {
           const sd0 = sides[0];
-          const gOut = Math.max(HALF_WIDTH + sd0.kerb[i] + sd0.runoff[i], Math.abs(pit.out[i])) + sd0.gravel[i];
-          return sd0.gravel[i] > 0.1 && a <= gOut ? SURFACE.GRAVEL : SURFACE.GRASS;
+          // Di pintu keluar pit T1, aspal run-off bisa melebar melewati tepi
+          // jalur pit. Jangan menganggapnya gravel saat roda menginjak aspal.
+          const pavedOut = Math.max(HALF_WIDTH + sd0.kerb[i] + sd0.runoff[i], Math.abs(pit.out[i]));
+          if (a <= pavedOut) return SURFACE.RUNOFF;
+          return sd0.gravel[i] > 0.1 && a <= pavedOut + sd0.gravel[i] ? SURFACE.GRAVEL : SURFACE.GRASS;
         }
       }
       const sd = sides[d >= 0 ? 1 : 0];
