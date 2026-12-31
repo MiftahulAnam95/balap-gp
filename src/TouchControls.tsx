@@ -171,7 +171,7 @@ function TouchCamera({ game }: { game: Game }) {
       <button
         type="button"
         aria-label={`Tahan atau geser untuk melihat ke ${left ? "kiri" : "kanan"}`}
-        className="flex h-full min-w-0 flex-1 flex-col items-center justify-center rounded-xl text-paper/80 transition-colors active:bg-paper/20 focus-visible:outline-2 focus-visible:outline-paper"
+        className="flex h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-xl text-paper/80 transition-colors active:bg-paper/20 focus-visible:outline-2 focus-visible:outline-paper"
         style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
         onPointerDown={(e) => down(e, left ? Math.PI / 2 : -Math.PI / 2)}
         onPointerMove={move}
@@ -182,21 +182,21 @@ function TouchCamera({ game }: { game: Game }) {
         onClick={(e) => { if (e.detail === 0) glance(left ? Math.PI / 2 : -Math.PI / 2); }}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <Icon className="size-6" strokeWidth={2.3} aria-hidden="true" />
-        <span className="text-[9px] font-extrabold tracking-wide">PUTAR</span>
+        <Icon className="size-5" strokeWidth={2.3} aria-hidden="true" />
+        <span className="text-[8px] font-extrabold tracking-wide">PUTAR</span>
       </button>
     );
   };
 
   return (
     <div
-      className="touch-camera pointer-events-auto absolute left-1/2 top-[max(0.5rem,env(safe-area-inset-top))] z-30 flex h-14 w-[min(40vw,15rem)] -translate-x-1/2 items-center gap-1 rounded-2xl border border-paper/25 bg-ink/70 p-1 shadow-[0_8px_24px_rgb(0_0_0/0.35)] backdrop-blur-md"
+      className="touch-camera pointer-events-auto absolute left-1/2 top-[max(0.5rem,env(safe-area-inset-top))] z-30 flex h-12 w-[min(36vw,12rem)] -translate-x-1/2 items-center gap-1 rounded-2xl border border-paper/25 bg-ink/70 p-0.5 opacity-60 shadow-[0_8px_24px_rgb(0_0_0/0.35)] backdrop-blur-md"
       role="group"
       aria-label="Kamera: ketuk tengah untuk ganti mode, tahan atau geser kiri-kanan untuk memutar"
       onContextMenu={(e) => e.preventDefault()}
     >
       {lookButton("left")}
-      <TapButton game={game} tap="camera" label="KAMERA" Icon={Camera} className="camera-switch h-full w-16 shrink-0 rounded-xl border-hot/60 bg-hot/90 text-paper focus-visible:outline-2 focus-visible:outline-paper" />
+      <TapButton game={game} tap="camera" label="KAMERA" Icon={Camera} className="camera-switch h-11 w-14 shrink-0 rounded-xl border-hot/60 bg-hot/90 text-paper focus-visible:outline-2 focus-visible:outline-paper" />
       {lookButton("right")}
     </div>
   );
