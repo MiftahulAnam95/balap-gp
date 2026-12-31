@@ -9,10 +9,12 @@ export const RACE_CONDITIONS = Object.freeze({
   }),
   wet: Object.freeze({
     label: 'Wet Race',
-    sunDirection: [-0.52, 0.5, 0.62], sunColor: 0xd4e1ed, sunIntensity: 1.55,
-    skyLight: 0xd8e7f2, groundLight: 0x697986, fill: 0.67,
-    horizon: 0xabbcc8, zenith: [0.25, 0.33, 0.43],
-    fog: 0.00078, environment: 0.78,
+    sunDirection: [-0.52, 0.5, 0.62], sunColor: 0xc0ced9, sunIntensity: 1.2,
+    skyLight: 0xb5c5d0, groundLight: 0x5f6c77, fill: 0.58,
+    // Warna kabut dan celah di antara awan harus sama-sama kelam agar tidak
+    // terlihat seperti langit cerah ketika hujan deras.
+    horizon: 0x707d87, zenith: [0.085, 0.11, 0.14],
+    fog: 0.00078, environment: 0.68,
   }),
   afternoon: Object.freeze({
     label: 'Afternoon Race',
