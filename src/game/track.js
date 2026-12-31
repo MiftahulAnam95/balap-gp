@@ -97,7 +97,11 @@ function sampleBezierLoop(start, curves, step = 2) {
 }
 
 export const LAYOUTS = {
-  tanjung: { name: 'Sirkuit Tanjung Angin', corners: CORNERS, start: [-60, 0] },
+  tanjung: {
+    name: 'Sirkuit Tanjung Angin', corners: CORNERS, start: [-60, 0],
+    // Pit di luar sisi utara lurus utama: masuk selepas T11 dan bergabung lagi sebelum T1.
+    pitlane: { side: 0, startCorner: 11, endCorner: 1, startAfter: 30, endBefore: 110, entryCorner: 11, exitCorner: 1, buildings: 16 },
+  },
   samudra: {
     name: 'Sirkuit Samudra Raya',
     corners: fromPx(SAMUDRA_PX, CU, CV),

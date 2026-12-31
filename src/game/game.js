@@ -493,27 +493,43 @@ export class Game {
   }
 
   enterPhotoMode() {
-    if (this.phase !== 'replay' || !this.replay.activeLap || this.photo) return;
+    if (this.photo || (this.phase !== 'paused' && this.phase !== 'replay')) return;
+    const replaying = this.phase === 'replay';
     const rp = this.replay;
-    this.photo = new PhotoMode(this.camera, rp);
+    if (replaying && !rp.activeLap) return;
     this.photoScale = this.post.scale;
-    rp.playing = false;
+    if (replaying) {
+      // Jika baru menggeser timeline, pasang sampel pilihan sebelum membekukan pose.
+      if (rp.justCut) {
+        if (rp.isRaceReplay) this.updateRaceReplay(1, true);
+        else this.updateReplayBike(1);
+      }
+      this.photo = new PhotoMode(this.camera, rp);
+      rp.playing = false;
+      this.updateSun(rp.sample, 2);
+      if (rp.isRaceReplay) {
+        this.bike.setFirstPerson(false);
+        for (const rival of this.rivals) rival.model.setFirstPerson(false);
+        this.wasFirst = false;
+      } else if (this.wasFirst) {
+        this.bike.setFirstPerson(false);
+        this.wasFirst = false;
+      }
+    } else {
+      // Jeda bisa dibuka sebelum ada satu pun lap rekaman. Gunakan pose motor
+      // yang sedang terpasang di dunia, bukan sampel replay yang mungkin kosong.
+      const p = this.physics;
+      const sample = {
+        x: this.bike.root.position.x, z: this.bike.root.position.z,
+        course: p.course, lean: p.lean, brake: p.brakeF,
+      };
+      this.photo = new PhotoMode(this.camera, { sample, playing: false, mode: this.rig.mode, justCut: false });
+      this.photoWasFirst = this.bike.firstPerson;
+      this.bike.setFirstPerson(false); // motor/rider tetap tampak dari kamera helm
+      this.updateSun(sample, 2);
+    }
     this.audio.suspend();
     this.input.clear();
-    // Jika baru menggeser timeline, pasang sampel pilihan sebelum membekukan pose.
-    if (rp.justCut) {
-      if (rp.isRaceReplay) this.updateRaceReplay(1, true);
-      else this.updateReplayBike(1);
-    }
-    this.updateSun(rp.sample, 2);
-    if (rp.isRaceReplay) {
-      this.bike.setFirstPerson(false);
-      for (const rival of this.rivals) rival.model.setFirstPerson(false);
-      this.wasFirst = false;
-    } else if (this.wasFirst) {
-      this.bike.setFirstPerson(false);
-      this.wasFirst = false;
-    }
     this.post.setScale(1);
     this.post.valid = false;
     this.cb.onReplayChange?.();
@@ -523,10 +539,16 @@ export class Game {
     if (!this.photo) return;
     const resume = this.photo.resume && !document.hidden;
     this.photo = null;
+    if (this.phase === 'paused') {
+      this.bike.setFirstPerson(Boolean(this.photoWasFirst));
+      this.wasFirst = Boolean(this.photoWasFirst);
+      this.photoWasFirst = false;
+    }
     this.post.setScale(Math.max(this.minScale, this.photoScale));
     this.post.valid = false;
     this.last = 0;
-    this.setReplayPlaying(resume);
+    if (this.phase === 'replay') this.setReplayPlaying(resume);
+    else this.cb.onReplayChange?.(); // buka kembali panel jeda tanpa menghidupkan balapan/audio
   }
 
   setPhotoDolly(enabled, auto = false) {
@@ -573,9 +595,11 @@ export class Game {
   }
 
   action(a) {
+    if (a === 'photo' && (this.phase === 'paused' || this.phase === 'replay')) {
+      return this.photo ? this.exitPhotoMode() : this.enterPhotoMode();
+    }
+    if (this.photo) return;
     if (this.phase === 'replay') {
-      if (a === 'photo') return this.photo ? this.exitPhotoMode() : this.enterPhotoMode();
-      if (this.photo) return;
       const backToRace = Boolean(this.race?.player.finished) || this.returnPhase === 'running';
       if (a === 'pause') return this.exitReplay(backToRace);
       if (a === 'replayExit') return this.exitReplay(backToRace);

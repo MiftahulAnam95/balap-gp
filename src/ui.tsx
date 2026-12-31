@@ -14,6 +14,7 @@ const CONTROLS: [string[], string][] = [
   [["K"], "Lihat belakang"],
   [["L"], "Putar ke kanan"],
   [["V"], "Replay TV"],
+  [["P"], "Mode Foto saat jeda / replay"],
   [["R"], "Reset posisi"],
   [["M"], "Suara"],
   [["Esc"], "Jeda"],

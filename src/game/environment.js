@@ -37,7 +37,7 @@ const M4 = new THREE.Matrix4();
 const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
 /** Pita sepanjang lintasan antara offset lateral a(i) dan b(i). */
-function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong = 4, color, worldUv = 0, skip = null } = {}) {
+function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong = 4, color, worldUv = 0, skip = null, vertical = false } = {}) {
   const { N, px, pz, tx, tz, length } = track;
   const pos = [];
   const uv = [];
@@ -61,7 +61,9 @@ function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong =
     if (i < N) {
       const n = (i + 1) % N;
       if (skip && (skip(k) || skip(n))) continue;
-      if (Math.abs(db - da) < 0.04 && Math.abs(b(n) - a(n)) < 0.04) continue;
+      // Pita horizontal dengan lebar nol (mis. kerb yang menyusut) dihilangkan.
+      // Panel vertikal boleh a === b: beda ketinggiannya tetap membentuk bidang.
+      if (!vertical && Math.abs(db - da) < 0.04 && Math.abs(b(n) - a(n)) < 0.04) continue;
       const w = cols + 1;
       for (let c = 0; c < cols; c++) {
         const p = i * w + c;
@@ -145,26 +147,32 @@ function makeSky(renderer, scene) {
     vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
     fragmentShader: `
       varying vec3 vD; uniform vec3 sun; uniform vec3 horizon;
-      float h(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
-      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-        return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
-      float fbm(vec2 p){ float a=.5, s=0.; for(int i=0;i<6;i++){ s+=a*n(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
+      float h(vec3 p){ p=fract(p*.1031); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+      float n(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+        return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x), mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
+                   mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x), mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
+      float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<5;i++){ s+=a*n(p); p=p*2.03+vec3(7.7,13.1,5.3); a*=.5; } return s; }
       void main(){
         vec3 d = normalize(vD);
-        float y = max(d.y, 0.);
+        // Tidak hitung noise untuk setengah kubus di bawah cakrawala. Gunakan
+        // warna kabut yang sama persis supaya sambungannya tidak berupa band.
+        if(d.y<=0.) { gl_FragColor = vec4(horizon,1.); return; }
+        float y = d.y;
         vec3 zen = vec3(.055,.19,.50);
         vec3 c = mix(horizon, zen, 1.-exp(-y*3.6));
         float sd = max(dot(d,sun),0.);
-        c += vec3(1.,.72,.42)*pow(sd,10.)*.28;
-        vec2 p = d.xz/(y+.13);
-        float cl = fbm(p*.75+vec2(3.1,8.4));
-        float w = fbm(p*vec2(.5,2.1)+4.);
-        float m = smoothstep(.50,.78,cl)*.9 + smoothstep(.52,.8,w)*.28;
-        m *= smoothstep(.015,.16,d.y);
+        c += vec3(1.,.72,.42)*pow(sd,10.)*.28*smoothstep(0.,.09,d.y);
+        // Noise 3D pada arah pandang: kontinu di keenam wajah cubemap.
+        // Proyeksi 2D dari d.xz atau membagi dengan y membuat awan berbentuk
+        // jari-jari vertikal dan sambungan ter-alias dekat horizon.
+        vec3 p = d*vec3(3.8,5.8,3.8)+vec3(3.1,8.4,4.7);
+        float cl = fbm(p);
+        float w = n(d*vec3(2.4,4.,2.4)+vec3(4.2,-2.7,1.8));
+        float m = smoothstep(.48,.68,cl)*.86 + smoothstep(.55,.76,w)*.16;
+        m *= smoothstep(.07,.23,d.y);
         float lit = .82 + .35*pow(sd,3.) - .24*smoothstep(.6,.9,cl);
         c = mix(c, vec3(1.02,1.,.98)*lit, clamp(m,0.,.95));
         c += vec3(1.,.86,.62)*(pow(sd,900.)*14. + pow(sd,90.)*.35);
-        if(d.y<0.) c = mix(horizon, vec3(.20,.25,.14), smoothstep(0.,-.06,d.y));
         gl_FragColor = vec4(c,1.);
       }`,
   });
@@ -605,10 +613,13 @@ export function buildEnvironment(track, renderer, scene) {
         // Tembok pitwall pemisah antara lintasan utama dan jalan pitlane.
         const noWall = (i) => !pit.wall[i % N];
         const pwTop = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 1.05, uvAlong: 3, skip: noWall }), concrete);
+        pwTop.name = 'Pitwall top';
         pwTop.castShadow = true;
-        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 0, uvAlong: 3, skip: noWall }), banC);
+        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 0, uvAlong: 3, skip: noWall, vertical: true }), banC);
+        pwTrackSide.name = 'Pitwall track face';
         pwTrackSide.castShadow = true;
-        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], { ya: 0, yb: 1.05, uvAlong: 3, skip: noWall }), banA);
+        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], { ya: 0, yb: 1.05, uvAlong: 3, skip: noWall, vertical: true }), banA);
+        pwPitSide.name = 'Pitwall pit face';
         pwPitSide.castShadow = true;
         // Tiang & pagar pengaman tipis di atas pitwall, serta bantalan ujung masuk dan keluar pitwall.
         const pwPosts = [];

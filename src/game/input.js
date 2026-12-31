@@ -91,6 +91,10 @@ export class Input {
       }
       if (phase !== 'running') {
         if (e.code === 'Escape' && !e.repeat) onAction('pause');
+        else if (phase === 'paused' && e.code === 'KeyP' && !e.repeat && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          onAction('photo');
+        }
         return;
       }
       const hold = HOLD[e.code];
