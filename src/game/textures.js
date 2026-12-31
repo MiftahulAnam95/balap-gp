@@ -165,8 +165,8 @@ export function concreteTexture() {
 }
 
 export const KERB_RED = '#d3200f';
-// Dasar merah motif tenun; cat tepi Samudra memakai pigmen yang sama.
-export const BATIK_RED = '#941617';
+// Pigmen merah muda dari foto udara; cat tepi Samudra memakai pigmen yang sama.
+export const BATIK_RED = '#eb3367';
 
 export function kerbTexture() {
   const [c, x] = canvas(64, 256);
@@ -181,26 +181,35 @@ export function kerbTexture() {
   return toTexture(c, { aniso: 16 });
 }
 
-function isMeanderWhite(u12, vb) {
-  if (vb < 1) return u12 >= 1;
-  if (vb < 2) return (u12 >= 1 && u12 < 2) || u12 >= 11;
-  if (vb < 3) return (u12 >= 1 && u12 < 6) || u12 >= 7;
-  if (vb < 4) return (u12 >= 5 && u12 < 6) || (u12 >= 7 && u12 < 8);
-  return u12 < 6 || u12 >= 7;
+const between = (v, a, b) => v >= a && v < b;
+
+/**
+ * Pita batik dari foto udara: putih mendominasi, tiga jalur merah sejajar
+ * mengikuti tikungan, dengan sambungan siku ala meander. U berulang sepanjang
+ * lintasan, V dari sisi dekat kerb ke sisi luar. T10 lebih rapat daripada T15–T17.
+ */
+export function batikRunoffInk(u, v, style = 1) {
+  const t = ((u % 1) + 1) % 1;
+  if (between(v, 0.08, 0.14) || between(v, 0.46, 0.52) || between(v, 0.86, 0.92)) return true;
+  if (style === 1) {
+    return (between(t, 0.1, 0.16) && between(v, 0.14, 0.33))
+      || (between(t, 0.1, 0.73) && between(v, 0.27, 0.33))
+      || (between(t, 0.67, 0.73) && between(v, 0.33, 0.46))
+      || (between(t, 0.24, 0.3) && between(v, 0.52, 0.76))
+      || (between(t, 0.24, 0.84) && between(v, 0.7, 0.76))
+      || (between(t, 0.78, 0.84) && between(v, 0.76, 0.86));
+  }
+  // Di tiga tikungan terakhir sambungan lebih jarang; garis memanjang lebih
+  // dominan, seperti pita putih/merah di foto kedua.
+  return (between(t, 0.16, 0.2) && between(v, 0.14, 0.46))
+    || (between(t, 0.16, 0.76) && between(v, 0.34, 0.39))
+    || (between(t, 0.72, 0.76) && between(v, 0.39, 0.46))
+    || (between(t, 0.36, 0.41) && between(v, 0.52, 0.86))
+    || (between(t, 0.36, 0.8) && between(v, 0.71, 0.76));
 }
 
-function isBatikWhite(u48, v28) {
-  const u12 = ((u48 % 12) + 12) % 12;
-  if (v28 >= 1.5 && v28 < 6.5) return isMeanderWhite(u12, v28 - 1.5);
-  if ((v28 >= 7.5 && v28 < 8.5) || (v28 >= 9.5 && v28 < 10.5)) return true;
-  if (v28 >= 11.5 && v28 < 16.5) return isMeanderWhite(u12, v28 - 11.5);
-  if ((v28 >= 17.5 && v28 < 18.5) || (v28 >= 19.5 && v28 < 20.5)) return true;
-  if (v28 >= 21.5 && v28 < 26.5) return isMeanderWhite(u12, v28 - 21.5);
-  return false;
-}
-
-/** Tekstur run-off bermotif batik/tenun merah-putih (4 periode horizontal x 28 unit vertikal). */
-export function batikRunoffTexture() {
+/** Tekstur merah di atas latar putih untuk dua gaya pita run-off Samudra. */
+export function batikRunoffTexture(style = 1) {
   const W = 1024;
   const H = 512;
   const [c, ctx] = canvas(W, H);
@@ -210,20 +219,19 @@ export function batikRunoffTexture() {
   const red = [(pigment >> 16) & 255, (pigment >> 8) & 255, pigment & 255];
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      let wSum = 0;
+      let ink = 0;
       for (let sy = 0.25; sy < 1; sy += 0.5) {
-        const v28 = ((y + sy) / H) * 28;
+        const v = (y + sy) / H;
         for (let sx = 0.25; sx < 1; sx += 0.5) {
-          const u48 = ((x + sx) / W) * 48;
-          if (isBatikWhite(u48, v28)) wSum += 0.25;
+          if (batikRunoffInk((x + sx) / W, v, style)) ink += 0.25;
         }
       }
       // Butiran halus cat di atas aspal supaya menyatu dengan permukaan sirkuit.
       const h = (((x * 73856093) ^ (y * 19349663)) >>> 0) / 4294967296 - 0.5;
       const grit = h * 11;
-      const r = red[0] + (244 - red[0]) * wSum + grit;
-      const g = red[1] + (242 - red[1]) * wSum + grit;
-      const b = red[2] + (236 - red[2]) * wSum + grit;
+      const r = 244 + (red[0] - 244) * ink + grit;
+      const g = 242 + (red[1] - 242) * ink + grit;
+      const b = 236 + (red[2] - 236) * ink + grit;
       const idx = (y * W + x) * 4;
       d[idx] = r < 0 ? 0 : r > 255 ? 255 : r;
       d[idx + 1] = g < 0 ? 0 : g > 255 ? 255 : g;

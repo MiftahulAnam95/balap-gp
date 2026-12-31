@@ -152,7 +152,7 @@ test('marka merah dan hijau Samudra benar-benar tampak di kiri/kanan setelah gar
       assert.ok(red?.isMesh && green?.isMesh, `${side}: dua pita memang dibangun`);
       assert.ok(red.geometry.index.count > track.N * 4, `${side}: cat merah menyambung hampir satu lap`);
       assert.ok(green.geometry.index.count > 500, `${side}: beberapa sektor hijau terlihat`);
-      assert.equal(red.material.color.getHex(), new THREE.Color(BATIK_RED).getHex(), 'merah sama dengan dasar batik');
+      assert.equal(red.material.color.getHex(), new THREE.Color(BATIK_RED).getHex(), 'merah sama dengan garis batik');
       assert.equal(green.material.color.getHex(), 0x2fca6a, 'hijau sedikit lebih gelap');
       assert.equal(red.material.map, null, 'cat tidak teredup tekstur aspal gelap');
       assert.equal(green.material.map, null, 'hijau tidak teredup tekstur aspal gelap');
@@ -185,6 +185,21 @@ test('marka merah dan hijau Samudra benar-benar tampak di kiri/kanan setelah gar
     assert.equal(hit(left, t10, -(batikBegin + 2)), false, 'cat merah tidak ditumpuk di atas batik');
     assert.equal(hit(batik, t10, -(HALF_WIDTH + 1.8)), false, 'motif tidak masuk ke pita cat');
     assert.equal(left.material.roughness, batik.material.roughness, 'cat dan motif sama karakter permukaannya');
+    for (const turn of [15, 16, 17]) {
+      const i = track.corners[turn - 1].apex;
+      const sd = track.sides[turn === 17 ? 1 : 0];
+      const side = sd.dir < 0 ? 'left' : 'right';
+      const motif = env.root.getObjectByName(`Samudra batik run-off ${side} final`);
+      const flare = env.root.getObjectByName(`Samudra red batik flare ${side}`);
+      const base = HALF_WIDTH + sd.kerb[i] + SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP;
+      assert.ok(motif?.material.map && flare?.isMesh, `T${turn}: motif dan perluasan merah sisi luar terlihat`);
+      assert.ok(hit(motif, i, sd.dir * (base + 2)), `T${turn}: motif dirender di atas aspal`);
+      assert.ok(hit(flare, i, sd.dir * (base + sd.batik[i] + 2)), `T${turn}: flare merah di luar motif`);
+      assert.equal(hit(flare, i, sd.dir * (base + 2)), false, `T${turn}: flare tidak menutup garis motif`);
+      assert.equal(flare.material, left.material, `T${turn}: warna flare dan cat tepi sama`);
+      assert.equal(track.surfaceAt(i, sd.dir * (base + sd.batik[i] + 2)), SURFACE.RUNOFF,
+        `T${turn}: fisika aspal hingga di luar pita`);
+    }
     env.setCondition('wet');
     const wetRed = new THREE.Color(BATIK_RED).multiply(new THREE.Color(0xd9d9d9));
     assert.equal(left.material.color.getHex(), wetRed.getHex(), 'saat hujan merah polos ikut meredup');
