@@ -100,6 +100,27 @@ test('wheelie berdiri perlu gas, kecepatan, dan tahan tombol; naik berat, dibata
   }
 });
 
+test('MotoGP bisa dipancing pada laju menengah-tinggi, tetap butuh tahan gas dan tidak instan', () => {
+  // MotoGP berakselerasi cepat melewati 45–54 m/s: sebelumnya sudut puncak dari
+  // 45 m/s hanya ~0,15 rad karena batas 54 m/s tercapai sebelum motor sempat bangun.
+  assert.equal(STANDING_WHEELIE.maxSpeed, 54, 'jendela Moto3 tidak ikut berubah');
+  assert.equal(STANDING_WHEELIE.motogpMaxSpeed, 62);
+  const medium = run(bike('motogp', 40), 270);
+  const fast = run(bike('motogp', 45), 270);
+  const tooFast = run(bike('motogp', 55), 270);
+  assert.ok(medium[35] < 0.035 && fast[35] < 0.035, 'ketukan singkat belum mengangkat depan');
+  assert.ok(Math.max(...medium) > 0.52 && Math.max(...fast) > 0.39,
+    'di 144–162 km/jam rider masih bisa berdiri setelah mengisi charge');
+  assert.ok(Math.max(...tooFast) < 0.15, 'di 198 km/jam yang masih berakselerasi tidak langsung wheelie penuh');
+  assert.ok(Math.max(...fast.slice(1).map((v, i) => Math.abs(v - fast[i]))) < 0.009,
+    'angin dan pegas naik bertahap, bukan snap');
+  const highMoto3 = bike('moto3', 59);
+  highMoto3.throttle = 1;
+  highMoto3.accel = 4;
+  highMoto3.updateSuspension(DT, { rough: 0.12 }, 0, GO);
+  assert.equal(highMoto3.wheelieCharge, 0, 'Moto3 tetap menolak charge di atas jendela lamanya');
+});
+
 test('kehilangan pegangan di tikungan / permukaan lepas menghentikan pengisian wheelie', () => {
   for (const surface of [SURFACE.TRACK, SURFACE.GRAVEL]) {
     const p = bike();
