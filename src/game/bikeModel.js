@@ -1256,8 +1256,10 @@ export class BikeModel {
     // saat tuck, lalu bangun tegap saat mengerem. Pitch dipakai juga oleh solver kontak jok.
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
     const classPitch = classPoseOffset(this.classId, tuck, brake);
+    // Bodi motor sudah berputar ke belakang saat wheelie: luruskan lagi badan
+    // terhadap motor agar tulang punggung tampak berdiri di dunia (seperti referensi).
     const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch + classPitch.torsoPitch - brake * BRAKE_POSE.torsoPitch
-      + ah * 0.03 + stand * 0.19 - this.torsoRelief * (1 - brake);
+      + ah * 0.03 - stand * 0.1 - this.torsoRelief * (1 - brake);
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const exitPosture = clamp(Math.abs(pose.exitHang) / 0.42, 0, 1);
     const hipTarget = V(
@@ -1316,7 +1318,7 @@ export class BikeModel {
     this.head.rotation.set(
       // positif = helm menunduk (dagu ke arah tangki), mata tetap ke lintasan.
       // Saat tuck dagu helm turun sampai menempel tangki (dibatasi solver kontak).
-      0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch + ah * 0.04 - brake * BRAKE_POSE.headPitch + straight * 0.11 + stand * 0.08,
+      0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch + ah * 0.04 - brake * BRAKE_POSE.headPitch + straight * 0.11 - stand * 0.05,
       clamp(-hang * 0.48 - s.steer * 0.1 - look * 0.08, -0.66, 0.66),
       -hang * 0.46,
     );
