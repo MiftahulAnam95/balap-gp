@@ -65,13 +65,12 @@ export function RaceTower({ ref, count }: { ref: Ref<RaceHudHandle>; count: numb
   );
 }
 
-/** Lampu start lima merah, tulisan GO, dan indikator slipstream di tengah atas layar. */
+/** Lampu start lima merah dan tulisan GO di tengah atas layar. */
 export function RaceSignals({ ref }: { ref: Ref<RaceHudHandle> }) {
   const box = useRef<HTMLDivElement>(null);
   const lamps = useRef<(HTMLSpanElement | null)[]>([]);
   const go = useRef<HTMLDivElement>(null);
-  const draft = useRef<HTMLDivElement>(null);
-  const state = useRef({ lights: -1, countdown: false, goUntil: 0, draft: false });
+  const state = useRef({ lights: -1, countdown: false, goUntil: 0 });
 
   useImperativeHandle(ref, () => ({
     update(g) {
@@ -89,11 +88,6 @@ export function RaceSignals({ ref }: { ref: Ref<RaceHudHandle> }) {
         });
       }
       if (go.current) go.current.style.display = !countdown && performance.now() < s.goUntil ? "block" : "none";
-      const drafting = race.racing && !race.player.finished && g.physics.draft > 0.3;
-      if (drafting !== s.draft) {
-        s.draft = drafting;
-        if (draft.current) draft.current.style.display = drafting ? "block" : "none";
-      }
     },
   }));
 
@@ -110,9 +104,6 @@ export function RaceSignals({ ref }: { ref: Ref<RaceHudHandle> }) {
       </div>
       <div ref={go} className="wide rounded-xl bg-gain px-[0.9em] py-[0.1em] text-[3em] font-extrabold text-paper shadow-lg" style={{ display: "none" }}>
         GO!
-      </div>
-      <div ref={draft} className="wide rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.3em] text-[0.85em] font-extrabold tracking-[0.18em] text-paper backdrop-blur-md" style={{ display: "none" }}>
-        SLIPSTREAM
       </div>
     </div>
   );

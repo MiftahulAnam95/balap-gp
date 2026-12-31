@@ -25,5 +25,6 @@ test('pose AI yang terlihat di replay TV diperbarui tiap frame; di luar layar te
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   assert.equal(cadence(1, -14), 1, 'motor dekat di chase cam tetap mulus');
+  assert.equal(cadence(0, -100), 1, 'AI kecil di layar (sekitar 1% tinggi) tetap 60 Hz saat chicane');
   assert.ok(cadence(0, -350) > 1, 'silhouette hanya beberapa piksel tetap memakai LOD');
 });

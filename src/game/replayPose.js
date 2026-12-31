@@ -10,7 +10,10 @@ const screenPoint = new THREE.Vector3();
  */
 export function replayPoseInterval(camera, sample, dist, ahead) {
   const heightOnScreen = 1.7 / (Math.max(dist, 1) * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-  if (ahead > 0 && heightOnScreen > 0.02) {
+  // Siluet AI setinggi beberapa piksel masih memperlihatkan perpindahan badan
+  // dalam shot TV/chase. Update pose 60 Hz mulai ~1% tinggi layar, bukan hanya
+  // subjek yang sangat dekat; motor di luar frustum tetap memakai LOD murah.
+  if (ahead > 0 && heightOnScreen > 0.01) {
     screenPoint.set(sample.x, 0.8, sample.z).project(camera);
     if (screenPoint.z >= -1 && screenPoint.z <= 1
       && Math.abs(screenPoint.x) < 1.1 + heightOnScreen

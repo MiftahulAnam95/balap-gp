@@ -336,6 +336,9 @@ export class Game {
     this.rivals.forEach((rival, i) => {
       rival.model.root.visible = i < riders.length;
       if (riders[i]) rival.model.setRider(riders[i]);
+      // Model dipakai ulang antar balapan: jangan bawa pose/LOD sesi sebelumnya.
+      rival.fresh = true;
+      rival.dt = rival.replayDt = 0;
     });
   }
 
@@ -377,6 +380,8 @@ export class Game {
       this.physics.auto = this.autoShift ?? true;
       this.snapshot();
     } else this.placeOnGrid();
+    this.bike.resetAnimation();
+    if (this.race) for (const rival of this.rivals) rival.model.resetAnimation();
     this.timer.setCondition(this.condition, this.physics.loc.s);
     this.timer.persist = !this.race;
     this.replay.reset();
@@ -404,7 +409,15 @@ export class Game {
     } else if (!this.replay.hasReplay) return false;
     this.returnPhase = this.phase;
     const p = this.physics;
-    const snap = { loc: { ...p.loc }, prev: { ...this.prev }, acc: this.acc, camMode: this.rig.mode, pose: { ...this.bike.pose } };
+    const snap = {
+      loc: { ...p.loc }, prev: { ...this.prev }, acc: this.acc, camMode: this.rig.mode,
+      pose: { ...this.bike.pose },
+      bikeAnimation: {
+        footClock: this.bike.footClock, seatOffset: this.bike.seatOffset,
+        torsoRelief: this.bike.torsoRelief, gearKickT: this.bike.gearKickT,
+        offFoot: { ...this.bike.offFoot },
+      },
+    };
     for (const k of LIVE_STATE_KEYS) snap[k] = p[k];
     this.savedLive = snap;
 
@@ -437,6 +450,7 @@ export class Game {
       Object.assign(p.loc, snap.loc);
       Object.assign(this.prev, snap.prev);
       Object.assign(this.bike.pose, snap.pose);
+      Object.assign(this.bike, snap.bikeAnimation);
       this.acc = snap.acc;
       this.rig.mode = snap.camMode;
       this.savedLive = null;
@@ -471,7 +485,11 @@ export class Game {
       this.bike.setFirstPerson(first);
       this.wasFirst = first;
     }
-    for (const rival of this.rivals) rival.model.setFirstPerson(false);
+    for (const rival of this.rivals) {
+      rival.model.setFirstPerson(false);
+      rival.fresh = true; // model replay akan di-snap ke fisika live saat muncul lagi
+      rival.dt = rival.replayDt = 0;
+    }
     this.rig.update(STEP, v, this.bike);
     this.updateSun(v, 16);
 
@@ -550,8 +568,8 @@ export class Game {
     if (replaying) {
       // Jika baru menggeser timeline, pasang sampel pilihan sebelum membekukan pose.
       if (rp.justCut) {
-        if (rp.isRaceReplay) this.updateRaceReplay(1, true);
-        else this.updateReplayBike(1);
+        if (rp.isRaceReplay) this.updateRaceReplay(0, true);
+        else this.updateReplayBike(0, true);
       }
       this.photo = new PhotoMode(this.camera, rp);
       rp.playing = false;
@@ -795,26 +813,27 @@ export class Game {
         if (model.root.userData.replayGear !== undefined && !force) model.gearShift(smp.gear > model.root.userData.replayGear ? 1 : -1);
         model.root.userData.replayGear = smp.gear;
       }
-      model.groundY = THREE.MathUtils.damp(model.groundY, surfaceHeight(smp.surface), 25, force || cameraCut ? 1 : dt);
       const fresh = force || cameraCut || !wasVisible || Boolean(rival?.fresh);
+      model.groundY = THREE.MathUtils.damp(model.groundY, surfaceHeight(smp.surface), 25, fresh ? 1 : dt);
       const every = focus ? 1 : replayPoseInterval(this.camera, smp, dist, ahead);
-      if (rival) rival.replayDt = force || cameraCut ? 0 : (rival.replayDt ?? 0) + dt;
+      if (rival) rival.replayDt = fresh ? 0 : (rival.replayDt ?? 0) + dt;
       if (!fresh && (this.frameNo + i) % every !== 0) continue;
       if (rival) rival.fresh = false;
-      // Saat LOD melewatkan pose, waktu animasi yang terlewat ikut dihitung.
-      // Cut/seek langsung menyamakan pose; motor yang terlihat selalu 60 Hz.
-      model.update(force || cameraCut ? 1 : rival ? Math.min(rival.replayDt, 0.15) : dt, smp);
+      // Model yang muncul kembali atau dipilih lewat seek/cut HARUS langsung
+      // cocok dengan sampel baru; dt=1 sebelumnya meninggalkan transisi/IK
+      // dari detik lain. Pose AI dalam bidikan tetap diperbarui setiap frame.
+      model.update(fresh ? 0 : rival ? Math.min(rival.replayDt, 0.15) : dt, smp, fresh);
       if (rival) rival.replayDt = 0;
     }
   }
 
-  updateReplayBike(dt) {
+  updateReplayBike(dt, snap = false) {
     const s = this.replay.sample;
     const { root } = this.bike;
     root.position.set(s.x, 0, s.z);
     root.rotation.y = s.course - s.slip;
-    this.bike.groundY = THREE.MathUtils.damp(this.bike.groundY, surfaceHeight(s.surface), 25, dt);
-    this.bike.update(dt, s);
+    this.bike.groundY = THREE.MathUtils.damp(this.bike.groundY, surfaceHeight(s.surface), 25, snap ? 1 : dt);
+    this.bike.update(dt, s, snap);
   }
 
   frame(now) {
@@ -854,8 +873,8 @@ export class Game {
       }
       const force = Boolean(this.replayFocusDirty || rp.justCut);
       if (raceReplay) {
-        if (playbackDt || force) this.updateRaceReplay(playbackDt || 1, force, 'focus');
-      } else if (playbackDt || rp.justCut) this.updateReplayBike(playbackDt || 1);
+        if (playbackDt || force) this.updateRaceReplay(playbackDt, force, 'focus');
+      } else if (playbackDt || force) this.updateReplayBike(force ? 0 : playbackDt, force);
       this.replayFocusDirty = false;
       const first = rp.mode === 'first';
       if (raceReplay) {
@@ -871,7 +890,7 @@ export class Game {
       }
       const { cut } = rp.updateCamera(playbackDt, this.camera, this.rig, focusModel, this.mobileLandscape);
       if (raceReplay && (playbackDt || force || cut)) {
-        this.updateRaceReplay(playbackDt || 1, force, 'others', cut);
+        this.updateRaceReplay(playbackDt, force, 'others', cut);
       }
       // Hujan replay mengisi volume kamera yang BARU, bukan posisi motor atau kamera
       // pada frame sebelumnya. Semprotan ban tetap berasal dari tiap roda.
@@ -1024,6 +1043,7 @@ export class Game {
         root.visible = false;
         continue;
       }
+      const wasVisible = root.visible;
       const v = rival.view;
       for (const k of FIELDS) v[k] = lerp(rival.prev[k], q[k], a);
       const dx = v.x - cam.x;
@@ -1044,11 +1064,12 @@ export class Game {
       // Posisi & arah di atas selalu diperbarui tiap frame; pose hanya penuh untuk motor yang
       // sedang bertarung di dekat pemain. Motor lain bergiliran (indeks menggeser jadwalnya),
       // sehingga biaya per frame tidak menumpuk saat rombongan rapat, mis. di grid start.
-      rival.dt += dt;
+      const fresh = rival.fresh || !wasVisible;
+      rival.dt = fresh ? 0 : rival.dt + dt;
       // Motor di belakang kamera tetap ada (bayangan, dan siap muncul saat menyusul atau saat
       // pemain menoleh), tetapi posenya tidak perlu halus.
       const every = v.v < 1 || ahead < -0.5 ? 4 : dist < 16 ? 1 : dist < 60 ? 2 : dist < 160 ? 3 : 5;
-      if (!rival.fresh && (this.frameNo + i) % every !== 0) continue;
+      if (!fresh && (this.frameNo + i) % every !== 0) continue;
       rival.fresh = false;
       v.speed = v.v;
       v.steer = q.steer;
@@ -1059,7 +1080,7 @@ export class Game {
       v.surface = q.surface;
       v.slide = q.rearSlide;
       rival.model.groundY = surfaceHeight(q.surface);
-      rival.model.update(rival.dt, v);
+      rival.model.update(fresh ? 0 : rival.dt, v, fresh);
       rival.dt = 0;
     }
   }
