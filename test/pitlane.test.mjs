@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createTrack, SURFACE } from '../src/game/track.js';
+
+// Lingkungan 3D sungguhan, dengan canvas dan pemanggangan WebGL disubstitusi.
+const gradient = { addColorStop() {} };
+const context = new Proxy({}, {
+  get: (_, k) => {
+    if (k === 'createImageData' || k === 'getImageData') return (a, b, c, d) => ({ data: new Uint8ClampedArray(4 * (c ?? a) * (d ?? b)) });
+    if (k === 'measureText') return () => ({ width: 10 });
+    if (/Gradient|Pattern/.test(String(k))) return () => gradient;
+    return () => {};
+  },
+  set: () => true,
+});
+globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
+THREE.CubeCamera.prototype.update = () => {};
+THREE.PMREMGenerator.prototype.fromScene = () => ({ texture: null, dispose() {} });
+THREE.PMREMGenerator.prototype.dispose = () => {};
+const { buildEnvironment } = await import('../src/game/environment.js');
+
+const ids = ['tanjung', 'samudra', 'sentul'];
+
+// Semua pit memotong garis start, lalu menyatu kembali sebelum tikungan pertama.
+test('pit entry, garasi, pitwall, dan pit exit ada di ketiga sirkuit', () => {
+  for (const id of ids) {
+    const track = createTrack(id);
+    const { pit, pitlane, N, ds } = track;
+    assert.ok(pit && pitlane && pitlane.side === 0, `${id}: pitlane di kiri lurus utama`);
+    assert.ok(pit.sEntry0 < pit.sWall0 && pit.sWall0 < pit.sGar0 && pit.sGar0 < pit.sGar1 &&
+      pit.sGar1 < pit.sWall1 && pit.sWall1 < pit.sMerge && pit.sMerge < pit.sExit1, `${id}: urutan jalur benar`);
+    assert.ok(pit.active.reduce((n, a) => n + a, 0) > 300, `${id}: jalan pit terhubung`);
+    assert.ok(pit.wall.reduce((n, a) => n + a, 0) > 200, `${id}: pemisah ada`);
+    assert.ok(pit.garages.reduce((n, a) => n + a, 0) > 200, `${id}: apron garasi ada`);
+    for (const s of [pit.sGar0 + 15, (pit.sGar0 + pit.sGar1) / 2, pit.sGar1 - 15]) {
+      const i = Math.floor(((s % track.length) + track.length) % track.length / ds) % N;
+      assert.equal(pit.active[i], 1, `${id}: jalan pit di ${s}`);
+      assert.equal(pit.wall[i], 1, `${id}: pitwall di ${s}`);
+      assert.equal(pit.garages[i], 1, `${id}: garasi di ${s}`);
+      assert.equal(track.surfaceAt(i, -17), SURFACE.TRACK, `${id}: aspal pit di ${s}`);
+      assert.ok(track.sides[0].wall[i] > Math.abs(pit.out[i]), `${id}: pagar luar tidak menutupi pit`);
+    }
+    const entry = Math.floor(((pit.sEntry0 + 16) % track.length) / ds);
+    const exit = Math.floor(((pit.sExit1 - 16) % track.length) / ds);
+    assert.equal(pit.active[entry], 1, `${id}: jalur masuk`);
+    assert.equal(pit.active[exit], 1, `${id}: jalur keluar`);
+    assert.equal(pit.wall[entry], 0, `${id}: pintu masuk terbuka`);
+    assert.equal(pit.wall[exit], 0, `${id}: pintu keluar terbuka`);
+  }
+});
+
+test('dinding pemisah nyata memiliki panel vertikal yang menghadap kedua jalur', () => {
+  for (const id of ids) {
+    const track = createTrack(id);
+    const scene = new THREE.Scene();
+    const env = buildEnvironment(track, {}, scene);
+    env.root.updateMatrixWorld(true);
+    const trackFace = env.root.getObjectByName('Pitwall track face');
+    const pitFace = env.root.getObjectByName('Pitwall pit face');
+    const top = env.root.getObjectByName('Pitwall top');
+    assert.ok(trackFace && pitFace && top, `${id}: tiga permukaan dinding`);
+    assert.ok(trackFace.geometry.index.count > track.pit.wall.reduce((n, a) => n + a, 0) * 4, `${id}: panel sisi lintasan memiliki segitiga`);
+    assert.ok(pitFace.geometry.index.count > 0 && top.geometry.index.count > 0, `${id}: sisi pit dan atap`);
+    assert.equal(trackFace.material.side, THREE.FrontSide, `${id}: panel opak, bukan pagar transparan`);
+    assert.equal(pitFace.material.transparent, false, `${id}: sisi pit opak`);
+
+    // Raycast dari 0,55 m di kedua jalan: panel tidak boleh terlihat hanya dari belakang.
+    const pit = track.pit;
+    for (const s of [pit.sGar0 + 20, (pit.sGar0 + pit.sGar1) / 2, pit.sGar1 - 20]) {
+      const i = Math.floor((s % track.length) / track.ds) % track.N;
+      const a = track.pose(s, pit.wallIn[i] + 2);
+      const b = track.pose(s, pit.wallOut[i] - 2);
+      const from = new THREE.Vector3(a.x, 0.55, a.z);
+      const to = new THREE.Vector3(b.x, 0.55, b.z);
+      const direction = to.clone().sub(from);
+      const ray = new THREE.Raycaster(from, direction.clone().normalize(), 0, direction.length());
+      assert.ok(ray.intersectObject(trackFace).length, `${id}: panel terlihat dari trek pada s=${s}`);
+      ray.set(to, direction.negate().normalize());
+      assert.ok(ray.intersectObject(pitFace).length, `${id}: panel terlihat dari pit pada s=${s}`);
+    }
+    assert.ok(env.root.userData.pitlane.built >= 10, `${id}: deretan garasi benar-benar terbangun (${env.root.userData.pitlane.built})`);
+    env.root.removeFromParent();
+    env.dispose();
+  }
+});

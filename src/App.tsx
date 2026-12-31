@@ -381,7 +381,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
         />
       )}
 
-      {game && phase === "replay" && (
+      {game && (phase === "replay" || game.photo) && (
         game.photo ? <PhotoOverlay
           game={game}
           photo={game.photo}
@@ -459,7 +459,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
         />
       )}
 
-      {game && phase === "paused" && (
+      {game && phase === "paused" && !game.photo && (
         <Panel>
           <div>
             <p className="gp-ui-panel-eyebrow">{game.race ? "QUICK RACE · RACE CONTROL" : "TIME ATTACK · SESSION CONTROL"}</p>
@@ -494,6 +494,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
                 {hasReplay ? `Replay TV (${game.replay.laps.length} lap)` : "Replay TV (selesaikan minimal 1 lap)"}
               </Button>
             )}
+            <Button onClick={() => game.enterPhotoMode()}>Mode Foto (P)</Button>
             <Button onClick={reset}>{game.race ? "Ulangi balapan" : "Reset sesi"}</Button>
             <Button onClick={toMenu}>Kembali ke menu</Button>
           </div>

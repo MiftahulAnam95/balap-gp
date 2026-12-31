@@ -118,9 +118,11 @@ export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreen
       try {
         const link = document.createElement("a");
         link.href = url;
-        link.download = game.replay.isRaceReplay
-          ? `quick-race-${game.trackId}-${game.replay.raceClip?.riders[game.replay.focusIndex]?.info.number ?? 0}-${Math.round(game.replay.time * 1000)}.png`
-          : `time-attack-${game.trackId}-lap-${game.replay.activeLap?.lapNumber}-${Math.round(game.replay.time * 1000)}.png`;
+        link.download = game.phase === "paused"
+          ? `photo-${game.trackId}-${Date.now()}.png`
+          : game.replay.isRaceReplay
+            ? `quick-race-${game.trackId}-${game.replay.raceClip?.riders[game.replay.focusIndex]?.info.number ?? 0}-${Math.round(game.replay.time * 1000)}.png`
+            : `time-attack-${game.trackId}-lap-${game.replay.activeLap?.lapNumber}-${Math.round(game.replay.time * 1000)}.png`;
         // Unduh di tab game. Browser Android masih bisa keluar dari Fullscreen API
         // ketika UI unduhannya muncul; App akan mencoba masuk kembali sekali.
         document.body.appendChild(link);
@@ -165,8 +167,8 @@ export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreen
 
       <div className="photo-header pointer-events-none absolute flex items-start justify-between">
         <div className="photo-title slab pointer-events-auto flex items-center">
-          <button type="button" title="Kembali ke replay (Esc)" onClick={() => game.exitPhotoMode()}>
-            <ArrowLeft size={17} /> Replay
+          <button type="button" title={`Kembali ke ${game.phase === "paused" ? "jeda" : "replay"} (Esc)`} onClick={() => game.exitPhotoMode()}>
+            <ArrowLeft size={17} /> {game.phase === "paused" ? "Jeda" : "Replay"}
           </button>
           <div className="photo-label">
             <h2 className="wide font-extrabold uppercase">Mode Foto</h2>

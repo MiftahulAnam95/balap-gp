@@ -113,17 +113,37 @@ export class GameAudio {
     s.stop(t + dur + 0.05);
   }
 
+  /** Bunyi kait transmisi yang singkat dan bernada; tidak tertutup gemuruh mesin/angin. */
+  gearClick(up) {
+    const { ctx } = this;
+    const t = ctx.currentTime;
+    const tone = ctx.createOscillator();
+    tone.type = 'triangle';
+    tone.frequency.setValueAtTime(up ? 1200 : 780, t);
+    tone.frequency.exponentialRampToValueAtTime(up ? 600 : 340, t + 0.065);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(up ? 0.3 : 0.34, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    tone.connect(gain).connect(this.master);
+    tone.start(t);
+    tone.stop(t + 0.1);
+    tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+  }
+
   event(ev) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     if (ev.type === 'up') {
-      // quickshifter: pembakaran terputus sesaat, lalu letupan knalpot
+      // quickshifter: kait gigi terdengar jelas di atas mesin, lalu letupan knalpot
+      this.gearClick(true);
       this.cut.gain.cancelScheduledValues(t);
       this.cut.gain.setValueAtTime(0.12, t);
       this.cut.gain.setTargetAtTime(1, t + 0.05, 0.014);
       this.burst(420, 1.2, 0.5, 0.11, 'bandpass', 0.035);
       this.burst(2400, 1.5, 0.1, 0.03);
     } else if (ev.type === 'down') {
+      this.gearClick(false);
       this.cut.gain.cancelScheduledValues(t);
       this.cut.gain.setValueAtTime(0.35, t);
       this.cut.gain.setTargetAtTime(1.25, t + 0.03, 0.012);
