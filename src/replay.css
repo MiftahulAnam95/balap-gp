@@ -214,6 +214,17 @@
   .replay-toolbar :is(button, select) { min-height: 37px; }
 }
 
+/* Tombol putar/jeda dan ganti kamera di replay ikut ringkas pada mobile landscape;
+   portrait dan kontrol desktop tidak berubah. */
+@media (orientation: landscape) and (pointer: coarse) {
+  .replay-toolbar { font-size: 10px; }
+  .replay-toolbar :is(button, select) { min-height: 32px; }
+  .replay-toolbar button { min-width: 32px; padding: 0 0.52em; }
+  .replay-toolbar .play svg { width: 13px; height: 13px; }
+  .replay-toolbar .replay-cameras button { min-width: 30px; padding-inline: 0.48em; }
+  .replay-toolbar .camera-select select { padding-inline: 8px 20px; }
+}
+
 @media (orientation: portrait) and (max-width: 480px) {
   .replay-header { font-size: 10px; }
   .replay-hud .hud-map,

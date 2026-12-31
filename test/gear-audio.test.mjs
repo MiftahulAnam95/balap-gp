@@ -56,3 +56,73 @@ test('upshift clicks; downshift is a short mechanical clack without a falling-pi
   tones[0].onended();
   assert.equal(tones[0].disconnected, true, 'audio nodes are released');
 });
+
+test('timbre V4 MotoGP dan single Moto3 berbeda di gameplay, fokus replay, dan voice rival', () => {
+  const originalWindow = globalThis.window;
+  const oscillators = [];
+  const param = () => ({
+    value: 0,
+    setTargetAtTime(value) { this.value = value; },
+  });
+  const node = () => ({ connect(other) { return other; }, start() {}, stop() {} });
+  class AudioContextMock {
+    sampleRate = 8000;
+    currentTime = 2;
+    destination = node();
+    closed = false;
+    createBuffer(_channels, length) { return { getChannelData: () => new Float32Array(length) }; }
+    createPeriodicWave(re, im) { return { re: [...re], im: [...im] }; }
+    createGain() { return { ...node(), gain: param() }; }
+    createOscillator() {
+      const osc = { ...node(), frequency: param(), detune: param(), setPeriodicWave(wave) { this.wave = wave; } };
+      oscillators.push(osc);
+      return osc;
+    }
+    createDynamicsCompressor() { return { ...node(), threshold: param(), ratio: param() }; }
+    createBufferSource() { return node(); }
+    createBiquadFilter() { return { ...node(), frequency: param(), Q: param(), gain: param() }; }
+    createWaveShaper() { return node(); }
+    close() { this.closed = true; }
+  }
+  globalThis.window = { AudioContext: AudioContextMock };
+  const audio = new GameAudio('moto3');
+  try {
+    audio.start();
+    const ctx = audio.ctx;
+    const { moto3, motogp } = audio.waves;
+    assert.notEqual(moto3, motogp);
+    const harmonic = (wave, n) => Math.hypot(wave.re[n], wave.im[n]);
+    assert.ok(harmonic(motogp, 4) > harmonic(motogp, 1) * 3, 'V4 kuat pada empat pengapian');
+    assert.ok(harmonic(moto3, 1) > harmonic(moto3, 4) * 3, 'single bersuara berbeda pada siklus satu silinder');
+    assert.ok(audio.osc.every((osc) => osc.wave === moto3), 'Moto3 sebelum start langsung memilih suara single');
+    assert.equal(audio.engPeak.gain.value, 3.5);
+
+    const state = { rpm: 14000, throttle: 0.75, wheelspin: 0, v: 40,
+      surface: 0, latAccel: 0, slip: 0, brakeF: 0, brakeR: 0, loc: { s: 120 } };
+    audio.update(state);
+    const moto3Peak = audio.engPeak.frequency.value;
+    audio.setClass('motogp'); // sama dengan mengganti kelas di menu / fokus replay
+    assert.equal(audio.ctx, ctx, 'AudioContext tetap hidup');
+    assert.equal(audio.osc.length, 3, 'tidak menambah voice mesin saat ganti kelas');
+    assert.ok(audio.osc.every((osc) => osc.wave === motogp));
+    assert.equal(audio.engPeak.gain.value, 6);
+    audio.update(state);
+    assert.ok(moto3Peak > audio.engPeak.frequency.value * 1.3, 'Moto3 lebih tipis/nyaring; MotoGP tetap menggeram');
+
+    audio.updateRival({ ...state, classId: 'moto3' }, 5);
+    assert.equal(audio.rival.classId, 'moto3');
+    assert.ok(audio.rival.osc.every((osc) => osc.wave === moto3));
+    assert.equal(oscillators.length, 5, 'hanya satu pasangan oscillator rival');
+    audio.updateRival({ ...state, classId: 'motogp' }, 5);
+    assert.equal(audio.rival.classId, 'motogp');
+    assert.ok(audio.rival.osc.every((osc) => osc.wave === motogp));
+    assert.equal(oscillators.length, 5, 'rival memakai ulang voice yang sama');
+    audio.setClass('moto3');
+    assert.ok(audio.osc.every((osc) => osc.wave === moto3), 'kembali ke Moto3 saat motor kelas itu difokuskan');
+    audio.updateRival(null);
+    assert.equal(audio.rival.gain.gain.value, 0);
+  } finally {
+    audio.dispose();
+    globalThis.window = originalWindow;
+  }
+});

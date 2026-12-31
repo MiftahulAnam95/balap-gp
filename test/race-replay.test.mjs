@@ -5,6 +5,7 @@ import { BikePhysics } from '../src/game/physics.js';
 import { Race } from '../src/game/race.js';
 import { ReplaySystem } from '../src/game/replay.js';
 import { RaceReplaySystem } from '../src/game/raceReplay.js';
+import { stepCornerHang } from '../src/game/riderPose.js';
 
 const STEP = 1 / 120;
 const RIDERS = ['P', 'A', 'B', 'C', 'D', 'E'].map((id, i) => ({ id, name: `Rider ${id}`, number: i + 1, main: '#000000', accent: '#ffffff' }));
@@ -84,6 +85,35 @@ test('Quick Race merekam keenam motor dalam satu garis waktu dan bisa diputar se
   assert.deepEqual(replay.raceOrder.map((r) => r.position).sort(), [1, 2, 3, 4, 5, 6]);
   assert.ok(replay.raceOrder.some((r) => r.isPlayer));
   assert.equal(race.player.finished, true);
+});
+
+test('sampel AI asli di replay melewati exit/chicane tanpa patahan badan atau teleport', () => {
+  const { replay, clip } = recordRace('sentul');
+  replay.startRacePlayback();
+  const poses = clip.riders.slice(1).map(() => ({ hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0 }));
+  const previous = clip.riders.slice(1).map(() => null);
+  let exitFrames = 0;
+  let reversals = 0;
+  for (let t = 0; t < clip.duration; t += 1 / 60) {
+    replay.evaluateAt(t);
+    for (let i = 1; i < clip.riders.length; i++) {
+      const s = replay.samples[i];
+      const pose = poses[i - 1];
+      const old = previous[i - 1];
+      const hangBefore = pose.hang;
+      stepCornerHang(pose, s.lean, s.throttle, s.brakeF, 1 / 60);
+      assert.ok(Math.abs(pose.hang - hangBefore) < 0.055, `AI ${i}: pinggul mulus pada t=${t.toFixed(2)}`);
+      if (old) {
+        const movement = Math.hypot(s.x - old.x, s.z - old.z);
+        assert.ok(movement < Math.max(1, s.v) / 60 + 1.5, `AI ${i}: tidak teleport pada t=${t.toFixed(2)}`);
+        if (old.hang * pose.hang < 0) reversals++;
+      }
+      if (Math.abs(s.lean) < 0.17 && Math.abs(pose.hang) > 0.38 && Math.abs(pose.exitHang) > 0.13) exitFrames++;
+      previous[i - 1] = { x: s.x, z: s.z, hang: pose.hang };
+    }
+  }
+  assert.ok(exitFrames > 20, 'AI nyata tetap menggantung sewaktu motornya ditegakkan di exit');
+  assert.ok(reversals > 5, 'sampel melintasi beberapa tikungan kiri-kanan');
 });
 
 test('pemilih rider replay mengubah sampel fokus dan cut kamera TV', () => {

@@ -340,3 +340,57 @@ test('percikan ban, kabut belakang motor dan hujan hanya hidup di Wet Race; repl
     fx.dispose();
   }
 });
+
+test('hujan replay mengisi frustum TV/heli jauh, mengikuti cut dan tetap beku saat jeda', () => {
+  const track = createTrack('tanjung');
+  const fx = new SurfaceFX(new THREE.Scene(), track);
+  const s = 280;
+  const pose = track.pose(s);
+  const bike = {
+    x: pose.x, z: pose.z, course: pose.heading, speed: 38,
+    slip: 0, lean: 0, wheelie: 0, throttle: 0.8, brake: 0, brakeR: 0, wheelspin: 0,
+  };
+  const hint = Math.floor(s / track.ds) % track.N;
+  const camera = new THREE.PerspectiveCamera(7, 16 / 9, 0.12, 4200);
+  const visibleRain = () => {
+    const p = new THREE.Vector3();
+    let visible = 0;
+    for (let n = 0; n < fx.rain.max; n++) {
+      const o = n * 12;
+      p.set(fx.rain.positions[o], fx.rain.positions[o + 1], fx.rain.positions[o + 2]);
+      const distance = p.distanceTo(camera.position);
+      p.project(camera);
+      if (distance > 1.6 && distance < 29 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1) visible++;
+    }
+    return visible;
+  };
+  try {
+    fx.setWet(true);
+    camera.position.set(bike.x + 175, 5, bike.z + 110);
+    camera.lookAt(bike.x, 0.8, bike.z);
+    fx.update(1 / 60, bike, hint, camera, true);
+    assert.ok(visibleRain() > 120, `kamera TV jauh melihat ${visibleRain()} tetes`);
+    assert.ok(fx.rain.positions.some((p) => p !== 0));
+    const rainBeforePause = fx.rain.positions.slice();
+    const droplets = fx.drops.count;
+    fx.update(0, bike, hint, camera);
+    assert.deepEqual(fx.rain.positions, rainBeforePause, 'pause tidak memindah hujan');
+    assert.equal(fx.drops.count, droplets, 'pause tidak menumbuhkan air ban');
+
+    camera.fov = 24;
+    camera.updateProjectionMatrix();
+    camera.position.set(bike.x + 23, 22, bike.z + 25);
+    camera.lookAt(bike.x, 0.8, bike.z);
+    fx.update(0, bike, hint, camera, true);
+    assert.ok(visibleRain() > 120, `cut ke heli langsung mengisi ${visibleRain()} tetes walau jeda`);
+    assert.notDeepEqual(fx.rain.positions.slice(0, 12), rainBeforePause.slice(0, 12));
+    assert.equal(fx.drops.count, droplets, 'cut kamera tidak membuang partikel ban');
+
+    for (let n = 0; n < 12; n++) fx.update(1 / 60, bike, hint, camera);
+    assert.ok(visibleRain() > 80, 'hujan terus terlihat sesudah bergerak');
+    assert.ok(fx.drops.count > droplets, 'ban masih menyemprot saat replay berjalan');
+    assert.ok(fx.rain.positions.length === fx.rain.max * 12, 'pool hujan tidak bertambah');
+  } finally {
+    fx.dispose();
+  }
+});

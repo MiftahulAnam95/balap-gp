@@ -85,21 +85,29 @@ canvas {
   font-weight: 720;
 }
 
-/* Ikon dan teks kamera mengecil bersama bar, tombol tetap memiliki area sentuh 44px. */
+/* Ukuran dasar kontrol kamera; media landscape memperkecil ikon, teks, dan bar. */
 .touch-camera .camera-switch svg { width: 24px; height: 24px; }
 .touch-camera .camera-switch span { font-size: 11px; }
 
 @media (orientation: landscape) and (pointer: coarse) {
-  /* Kamera/area orbit berada paling atas; lampu start dan toast di bawahnya.
-     Retry fullscreen hanya ikon kecil di sebelah kontrol kamera. */
+  /* Kontrol PUTAR/KAMERA ringkas khusus ponsel landscape; orientasi lain tetap.
+     Retry fullscreen dan sinyal start mengikuti ukuran bar yang baru. */
+  .touch-camera { width: min(28vw, 9.25rem); height: 38px; border-radius: 12px; }
+  .touch-camera > button { height: 34px; border-radius: 9px; }
+  .touch-camera > button:not(.camera-switch) svg { width: 16px; height: 16px; }
+  .touch-camera > button:not(.camera-switch) span { font-size: 7px; }
+  .touch-camera .camera-switch { width: 44px; }
+  .touch-camera .camera-switch svg { width: 18px; height: 18px; }
+  .touch-camera .camera-switch span { font-size: 8px; }
+
   .race-signals,
   .race-toast {
-    top: calc(max(0.5rem, env(safe-area-inset-top)) + 4.5rem);
+    top: calc(max(0.5rem, env(safe-area-inset-top)) + 3.8rem);
   }
 
   .fullscreen-retry {
     top: max(0.5rem, env(safe-area-inset-top));
-    left: calc(50% + min(18vw, 6rem) + 0.5rem);
+    left: calc(50% + min(14vw, 4.625rem) + 0.5rem);
   }
 
   .game-panel {
@@ -128,11 +136,10 @@ canvas {
 
 /* Kamera, lampu, ikon retry, dan pedal harus tetap muat di ponsel pendek. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 300px) {
-  .touch-camera { height: 44px; }
-  .touch-camera .camera-switch svg { width: 20px; height: 20px; }
-  .touch-camera .camera-switch span { font-size: 9px; }
+  .touch-camera { height: 36px; }
+  .touch-camera > button { height: 32px; }
   .race-signals,
-  .race-toast { top: calc(max(0.5rem, env(safe-area-inset-top)) + 3.625rem); }
+  .race-toast { top: calc(max(0.5rem, env(safe-area-inset-top)) + 3.3rem); }
   .touch-controls button[aria-label="GAS"] { height: 80px; }
 }
 

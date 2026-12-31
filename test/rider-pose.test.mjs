@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chestContactMargin, classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, throttleTwist } from '../src/game/riderPose.js';
+import { chestContactMargin, classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist } from '../src/game/riderPose.js';
 
 test('putaran grip gas mengikuti bukaan throttle, termasuk rev di grid tanpa kecepatan', () => {
   assert.equal(throttleTwist(0), 0);
@@ -93,6 +93,88 @@ test('leg wave opens the knee before the foot leaves the peg', () => {
   const early = legWavePhases(0.4);
   assert.ok(early.open > 0.9);
   assert.equal(early.dangle, 0);
+});
+
+test('exit corner: badan tetap menggantung ketika gas dibuka dan motor mulai tegak, simetris kiri/kanan', () => {
+  const run = (sign, gasOnExit, dt = 1 / 60) => {
+    const pose = { hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0 };
+    const trace = [];
+    for (let t = dt; t < 2.5; t += dt) {
+      const lean = sign * (t < 0.5 ? 0.8 * t / 0.5 : t < 0.9 ? 0.8 : t < 1.3 ? 0.8 * (1.3 - t) / 0.4 : 0);
+      const throttle = t >= 0.9 ? gasOnExit : 0.1;
+      stepCornerHang(pose, lean, throttle, 0, dt);
+      trace.push({ t, lean, hang: pose.hang, exit: pose.exitHang });
+    }
+    return trace;
+  };
+  const gas = run(1, 0.9);
+  const coast = run(1, 0);
+  const left = run(-1, 0.9);
+  const at = (frames, time) => frames.find((frame) => frame.t >= time);
+  assert.ok(at(gas, 1.2).hang > at(coast, 1.2).hang + 0.13, 'gas menahan pinggul jauh lebih keluar pada exit');
+  assert.ok(Math.max(...gas.slice(1).map((frame, i) => Math.abs(frame.exit - gas[i].exit))) < 0.1,
+    'tambahan geser pinggul/roll saat gas dibuka masuk bertahap, bukan meloncat pada frame pertama exit');
+  assert.ok(at(gas, 1.32).hang > 0.38, 'badan masih menggantung setelah motor kembali tegak');
+  assert.ok(Math.abs(at(gas, 2.3).hang) < 0.08, 'akhirnya kembali ke posisi lurus, tidak terkunci di luar jok');
+  gas.forEach(({ hang, exit }, i) => {
+    assert.ok(Math.abs(hang + left[i].hang) < 1e-9 && Math.abs(exit + left[i].exit) < 1e-9);
+  });
+  const halfRate = run(1, 0.9, 1 / 30);
+  assert.ok(Math.abs(at(gas, 1.3).hang - at(halfRate, 1.3).hang) < 0.08,
+    'gerak tetap stabil saat frame rate turun pada ponsel');
+});
+
+test('chicane: transfer badan antar sisi lewat tengah tanpa patahan, bukan terpaku di sisi exit lama', () => {
+  const pose = { hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0 };
+  const trace = [];
+  const dt = 1 / 60;
+  for (let t = 0; t <= 2.4; t += dt) {
+    const lean = t < 0.6 ? 0.78 : t < 1 ? 0.78 * (1 - (t - 0.6) / 0.4)
+      : t < 1.5 ? -0.78 * ((t - 1) / 0.5) : -0.78;
+    stepCornerHang(pose, lean, t < 0.6 ? 0.2 : 0.85, 0, dt);
+    trace.push({ t, hang: pose.hang, lean, exit: pose.exitHang });
+  }
+  const deltas = trace.slice(1).map((sample, i) => Math.abs(sample.hang - trace[i].hang));
+  assert.ok(Math.max(...deltas) < 0.056, 'maksimum geser pinggul 3/s, tidak meloncat dalam satu frame');
+  assert.ok(Math.max(...trace.slice(1).map((sample, i) => Math.abs(sample.exit - trace[i].exit))) < 0.1,
+    'bonus posisi exit pun memudar halus saat sisi chicane berbalik');
+  assert.ok(trace.find((frame) => frame.t >= 1).hang > 0.12, 'rider tetap menggantung sejenak di ujung tikungan pertama');
+  assert.ok(trace.find((frame) => frame.t >= 1.45).hang < -0.22, 'berganti sisi sebelum apex berikutnya');
+  assert.ok(trace.at(-1).hang < -0.75, 'akhirnya mengikuti tikungan kedua');
+  assert.equal(trace.filter((sample, i) => i && sample.hang * trace[i - 1].hang < 0).length, 1,
+    'hanya satu perpindahan melalui pusat tanpa bolak-balik');
+});
+
+test('chicane leg wave: kaki pertama menapak lagi sebelum lutut/boot di sisi baru membuka', () => {
+  const pose = { legWave: 0, legSide: 0 };
+  for (let i = 0; i < 70; i++) stepLegWavePose(pose, 1, 1, 1 / 60);
+  assert.ok(pose.legWave > 0.98 && pose.legSide === 1);
+  let switched = false;
+  for (let i = 0; i < 80; i++) {
+    const before = pose.legWave;
+    stepLegWavePose(pose, 1, -1, 1 / 60);
+    assert.ok(Math.abs(pose.legWave - before) < 0.2, 'tidak ada lompatan fase kaki');
+    if (pose.legSide !== 1) {
+      assert.equal(pose.legSide, -1);
+      assert.ok(legWavePhases(pose.legWave).open < 0.02, 'sisi baru dimulai saat lutut lama sudah tertutup');
+      switched = true;
+      break;
+    }
+  }
+  assert.ok(switched, 'akhirnya berpindah ke kaki lain');
+  for (let i = 0; i < 60; i++) stepLegWavePose(pose, 1, -1, 1 / 60);
+  assert.ok(pose.legWave > 0.98);
+});
+
+test('seek replay menyamakan pose ke sampel tanpa mewarisi momentum tikungan/kaki sebelumnya', () => {
+  const pose = { hang: 0.8, hangVelocity: 2, hangLean: 0.8, exitHang: 0.42, legWave: 0.9, legSide: 1 };
+  stepCornerHang(pose, -0.63, 0.8, 0, 0, true);
+  stepLegWavePose(pose, 0.4, -1, 0, true);
+  assert.ok(Math.abs(pose.hang - (-0.63 / 1.05)) < 1e-9);
+  assert.equal(pose.hangVelocity, 0);
+  assert.equal(pose.exitHang, 0);
+  assert.equal(pose.legSide, -1);
+  assert.equal(pose.legWave, 0.4);
 });
 
 test('seat contact pulls the hip down onto the seat and never sinks into it', () => {

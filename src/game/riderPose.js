@@ -9,6 +9,72 @@ const smooth = (x, a, b) => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * Badan pembalap tetap di sisi dalam saat membuka gas di exit, meski motor sudah
+ * mulai ditegakkan. Pada chicane, kecepatan geser pinggul dibatasi dan diloloskan
+ * lewat filter dua tingkat: tidak ada loncatan ketika target berganti sisi.
+ * Mutasi state numerik ini tidak mengalokasikan objek baru pada setiap frame/AI.
+ */
+export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false) {
+  const leanN = clamp(lean / 1.05, -1, 1);
+  if (snap) {
+    pose.hang = leanN;
+    pose.hangVelocity = 0;
+    pose.hangLean = leanN;
+    pose.exitHang = 0;
+    return;
+  }
+  if (dt <= 0) return;
+
+  const previous = pose.hangLean ?? leanN;
+  const drive = smooth(throttle, 0.22, 0.7) * (1 - smooth(brake, 0.05, 0.3));
+  // Hanya saat motor sedang *keluar* tikungan sambil akselerasi, bukan saat
+  // pengereman/masuk tikungan. Simpan sedikit hang-off selama trek melurus.
+  let exitTarget = 0;
+  if (previous * leanN > 0 && Math.abs(previous) > 0.25
+    && Math.abs(leanN) < Math.abs(previous) && drive > 0) {
+    const unwindRate = (Math.abs(previous) - Math.abs(leanN)) / Math.max(dt, 1 / 120);
+    exitTarget = Math.sign(leanN) * 0.42 * smooth(unwindRate, 0.15, 1.2) * drive;
+  }
+  // Masuk exit juga perlu ramp (agar pinggul/torso tidak meloncat 1–2 cm);
+  // lepas lebih pelan, kecuali saat chicane mulai berbalik arah.
+  const oldExit = pose.exitHang ?? 0;
+  const opposite = oldExit * leanN < -0.02;
+  const exitRate = opposite ? 14 : Math.abs(exitTarget) > Math.abs(oldExit) ? 12 : 2.8;
+  pose.exitHang = exitTarget + (oldExit - exitTarget) * Math.exp(-exitRate * dt);
+  const target = clamp(leanN * (1 + 0.1 * drive) + pose.exitHang, -1, 1);
+  // Cascaded damping dengan batas kecepatan: peralihan kiri-kanan tidak
+  // memindahkan pinggul puluhan sentimeter dalam satu frame, termasuk pada 2x.
+  let remaining = dt;
+  while (remaining > 0) {
+    const step = Math.min(remaining, 1 / 30);
+    const desiredVelocity = clamp((target - pose.hang) * 8, -3, 3);
+    pose.hangVelocity = desiredVelocity + ((pose.hangVelocity ?? 0) - desiredVelocity) * Math.exp(-14 * step);
+    pose.hang = clamp(pose.hang + pose.hangVelocity * step, -1, 1);
+    remaining -= step;
+  }
+  pose.hangLean = leanN;
+}
+
+/** Kaki lama kembali ke pijakan sebelum kaki sisi baru dilepas pada chicane. */
+export function stepLegWavePose(pose, target, side, dt, snap = false) {
+  const wave = clamp(target || 0, 0, 1);
+  const nextSide = Math.sign(side || 0);
+  if (snap || dt <= 0) {
+    pose.legWave = wave;
+    if (nextSide) pose.legSide = nextSide;
+    return;
+  }
+  const changingSide = Boolean(nextSide && pose.legSide && nextSide !== pose.legSide);
+  const goal = changingSide ? 0 : wave;
+  pose.legWave = goal + (pose.legWave - goal) * Math.exp(-(changingSide ? 12 : 5) * dt);
+  if (nextSide && (!pose.legSide || (changingSide && pose.legWave < 0.06))) {
+    // Di bawah 0,06 fase buka lutut/angkat boot nyaris nol (smoothstep dua kali).
+    if (changingSide) pose.legWave = 0;
+    pose.legSide = nextSide;
+  }
+}
+
 /** Putaran grip gas (rad). Throttle fisika sudah dihaluskan, termasuk saat rev di grid. */
 export function throttleTwist(throttle = 0) {
   return clamp(throttle, 0, 1) * 0.48;

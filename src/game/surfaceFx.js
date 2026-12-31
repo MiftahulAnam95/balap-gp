@@ -422,7 +422,7 @@ class Dust {
 }
 
 // Dua segmen per tetes dengan ujung transparan: bukan garis seragam berwarna
-// biru. Shader memudarkan tetes di dekat lensa dan jauh dari motor.
+// biru. Shader memudarkan tetes terlalu dekat maupun jauh dari lensa.
 const RAIN_VERTEX = /* glsl */ `
   attribute float fade;
   varying float vFade;
@@ -481,21 +481,52 @@ class Rain {
     this.mesh.visible = false;
   }
 
-  update(dt, bike) {
-    if (dt <= 0) return;
+  update(dt, bike, camera = null, cut = false) {
+    if (dt <= 0 && !(camera && cut)) return;
+    // Balapan langsung tetap memakai volume di sekitar motor. Replay TV/heli dapat
+    // berada ratusan meter darinya: isi frustum lensa tanpa menambah pool partikel.
+    // Tetes hidup dalam world space dan baru diisi ulang saat keluar volume/cut.
+    if (camera) camera.updateMatrixWorld();
+    const m = camera?.matrixWorld.elements;
+    const cx = camera?.position.x ?? 0;
+    const cy = camera?.position.y ?? 0;
+    const cz = camera?.position.z ?? 0;
+    const tanY = camera ? Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : 0;
+    const tanX = tanY * (camera?.aspect ?? 1);
     for (let i = 0; i < this.max; i++) {
       const o = i * 12;
       let x = this.positions[o];
       let y = this.positions[o + 1];
       let z = this.positions[o + 2];
-      if (!this.ready || y < 0.35 || Math.hypot(x - bike.x, z - bike.z) > 20) {
-        const angle = rand(0, Math.PI * 2);
-        // Lebih banyak tetes di sekitar motor, bukan tersebar tipis jauh di
-        // luar pandangan; tetap jatuh dalam world space saat kamera berganti.
-        const radius = Math.sqrt(Math.random()) * 15;
-        x = bike.x + Math.cos(angle) * radius;
-        z = bike.z + Math.sin(angle) * radius;
-        y = rand(1.5, 10);
+      const rx = x - cx, ry = y - cy, rz = z - cz;
+      const depth = camera ? -(rx * m[8] + ry * m[9] + rz * m[10]) : 0;
+      const outside = camera
+        ? depth < 1 || depth > 30
+          || Math.abs(rx * m[0] + ry * m[1] + rz * m[2]) > depth * tanX * 2.3 + 0.8
+          || Math.abs(rx * m[4] + ry * m[5] + rz * m[6]) > depth * tanY * 2.3 + 0.8
+        : Math.hypot(x - bike.x, z - bike.z) > 20;
+      if (!this.ready || cut || y < 0.35 || outside) {
+        if (camera) {
+          // Sampling merata dalam sudut pandang: lensa TV sempit tetap punya
+          // guyuran yang terlihat, sementara lensa heli dan onboard tidak kosong.
+          // Pilih hanya ketinggian di atas aspal (rejeksi murah, tanpa alokasi).
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const d = rand(camera.fov < 20 ? 9 : 3, 27);
+            const side = rand(-2, 2) * d * tanX;
+            const up = rand(-2, 2) * d * tanY;
+            x = cx - m[8] * d + m[0] * side + m[4] * up;
+            y = cy - m[9] * d + m[1] * side + m[5] * up;
+            z = cz - m[10] * d + m[2] * side + m[6] * up;
+            if (y >= 0.45) break;
+          }
+          y = Math.max(0.45, y);
+        } else {
+          const angle = rand(0, Math.PI * 2);
+          const radius = Math.sqrt(Math.random()) * 15;
+          x = bike.x + Math.cos(angle) * radius;
+          z = bike.z + Math.sin(angle) * radius;
+          y = rand(1.5, 10);
+        }
         this.lengths[i] = rand(0.28, 0.6);
         this.strengths[i] = rand(0.17, 0.275);
       } else {
@@ -503,9 +534,9 @@ class Rain {
         y -= 16 * dt;
         z += 1.1 * dt;
       }
-      const length = this.lengths[i];
-      // Pada kecepatan tinggi hujan terasa miring karena gerak relatif motor;
-      // tetes tetap jatuh dalam world space, bukan overlay yang mengikuti layar.
+      // Telephoto memperbesar garis dekat lensa: perpendek streak agar tidak
+      // menjadi sapuan putih panjang. Normal/gameplay tetap memakai ukuran lama.
+      const length = this.lengths[i] * (camera ? clamp(camera.fov / 44, 0.14, 1) : 1);
       const slant = length * clamp((bike.speed ?? bike.v ?? 0) / 95, 0, 1) * 0.38;
       const dx = Math.sin(bike.course || 0) * slant + length * 0.07;
       const dz = Math.cos(bike.course || 0) * slant + length * 0.09;
@@ -596,12 +627,17 @@ export class SurfaceFX {
    * @param {{x:number,z:number,course:number,slip:number,speed:number,lean:number,wheelie:number,
    *   throttle:number,brake:number,brakeR:number,wheelspin:number}} s keadaan motor
    * @param {number} hint indeks garis tengah lintasan di dekat motor
+   * @param {THREE.Camera|null} rainCamera hanya untuk replay, setelah kamera diperbarui
+   * @param {boolean} cameraCut seed ulang hujan saat cut/seek, juga bila sedang jeda
    */
-  update(dt, s, hint) {
+  update(dt, s, hint, rainCamera = null, cameraCut = false) {
     // Lompatan posisi (reset, seek replay, ganti sesi): buang partikel lama.
     if (this.last && Math.hypot(s.x - this.last.x, s.z - this.last.z) > 6 + s.speed * dt * 3) this.clear();
     this.last = { x: s.x, z: s.z };
-    if (dt <= 0) return;
+    if (dt <= 0) {
+      if (this.wet && rainCamera && (cameraCut || !this.rain.ready)) this.rain.update(0, s, rainCamera, true);
+      return;
+    }
 
     const heading = s.course - (s.slip || 0);
     for (const wheel of this.wheels) {
@@ -617,7 +653,7 @@ export class SurfaceFX {
       wheel.seen = true;
       wheel.surface = lifted ? SURFACE.TRACK : surface;
     }
-    if (this.wet) this.rain.update(dt, s);
+    if (this.wet) this.rain.update(dt, s, rainCamera, cameraCut);
     this.integrate(dt);
   }
 
