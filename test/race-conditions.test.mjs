@@ -19,6 +19,15 @@ test('pilihan kondisi sirkuit memisahkan Normal dari Wet Race dan Afternoon Race
   }
   assert.ok(RACE_CONDITIONS.afternoon.sunDirection[1] < RACE_CONDITIONS.day.sunDirection[1], 'matahari senja lebih rendah');
   assert.ok(RACE_CONDITIONS.wet.sunIntensity < RACE_CONDITIONS.day.sunIntensity, 'cahaya basah mendung');
+  const luminance = ({ r, g, b }) => r * 0.2126 + g * 0.7152 + b * 0.0722;
+  const horizon = (preset) => luminance(new THREE.Color(preset.horizon));
+  assert.ok(horizon(RACE_CONDITIONS.wet) < horizon(RACE_CONDITIONS.day) * 0.4,
+    'cakrawala dan kabut Wet Race jauh lebih gelap dari Normal');
+  assert.ok(horizon(RACE_CONDITIONS.wet) < horizon(RACE_CONDITIONS.afternoon),
+    'awan hujan tidak tampak seperti langit senja');
+  const zenith = (preset) => luminance(new THREE.Color().setRGB(...preset.zenith));
+  assert.ok(zenith(RACE_CONDITIONS.wet) < zenith(RACE_CONDITIONS.day) * 0.75,
+    'celah di antara awan badai juga harus gelap, bukan biru langit cerah');
 });
 
 test('rekor Time Attack dipisah per kondisi dan kelas tanpa mengubah rekor Normal lama', () => {
@@ -160,7 +169,7 @@ test('foto memperbarui pantulan dengan resolusi lebih tinggi lalu memulihkan ren
   }
 });
 
-test('semburan ban berupa filament air, genangan terbatas memberi volume; hujan lebih deras tanpa garis tebal', () => {
+test('semburan air ban lebih padat pada Wet Race, genangan lebih deras; hujan rapat tanpa garis tebal', () => {
   const track = createTrack('tanjung');
   const fx = new SurfaceFX(new THREE.Scene(), track);
   const spot = puddlesForTrack(track)[1];
@@ -173,14 +182,18 @@ test('semburan ban berupa filament air, genangan terbatas memberi volume; hujan 
     fx.emitWater(rear(), pose.x, pose.z, 1, bike, SURFACE.TRACK);
     const deep = fx.drops.count;
     const deepMist = fx.spray.items.length;
-    assert.ok(deep > 100 && deepMist > 15, 'ban dalam genangan melempar lebih banyak air');
+    assert.ok(deep >= 400 && deepMist >= 90, 'ban dalam genangan melempar banyak air dan mist tipis');
     assert.equal(fx.drops.mesh.material.transparent, true);
     assert.equal(fx.drops.mesh.isInstancedMesh, undefined, 'bukan bola/kerikil 3D yang kaku');
     assert.equal(fx.drops.mesh.geometry.index.count, 6, 'filament billboard bertekstur lunak');
     assert.match(fx.drops.mesh.material.vertexShader, /velocity/);
+    assert.match(fx.drops.mesh.material.vertexShader, /vec2 across = vec2\(along\.y, -along\.x\)/,
+      'quad filament menghadap kamera: basis CCW tidak terpangkas back-face culling');
+    assert.equal(fx.drops.mesh.material.side, THREE.FrontSide);
     assert.ok(fx.drops.mesh.material.uniforms.opacity.value < 0.75, 'filament masih tembus pandang');
     assert.equal(fx.drops.expireOnImpact, true, 'air tidak membeku menjadi batu di aspal');
     assert.match(fx.spray.mesh.material.fragmentShader, /wisp = exp/, 'mist berupa untaian, bukan cakram asap');
+    const fanSides = [0, 0];
     for (let i = 0; i < deep; i++) {
       const o = i * 21;
       assert.ok(fx.drops.data[o + 12] <= 0.026, 'lebar filament air kecil');
@@ -188,14 +201,27 @@ test('semburan ban berupa filament air, genangan terbatas memberi volume; hujan 
       const along = fx.drops.data[o + 3] * Math.sin(bike.course) + fx.drops.data[o + 5] * Math.cos(bike.course);
       assert.ok(along > bike.speed * 0.5 && along < bike.speed * 0.83,
         'air terbawa aliran ban di belakang motor, tidak langsung tertinggal di belakang kamera');
+      const sideways = -fx.drops.data[o + 3] * Math.cos(bike.course)
+        + fx.drops.data[o + 5] * Math.sin(bike.course);
+      if (sideways > 2.5) fanSides[0]++;
+      if (sideways < -2.5) fanSides[1]++;
     }
+    assert.ok(fanSides.every((n) => n > deep * 0.12),
+      'air dari belakang melebar ke kedua sisi, tidak tertutup ban di kamera chase');
+    assert.ok(fx.spray.items.some((item) => Math.abs(-item.vx * Math.cos(bike.course)
+      + item.vz * Math.sin(bike.course)) > 1.5), 'mist tipis juga mengikuti kipas air');
     fx.clear();
     fx.loc.s = 0; fx.loc.d = 0;
     const plain = track.pose(0);
     fx.emitWater(rear(), plain.x, plain.z, 1, bike, SURFACE.TRACK);
-    assert.ok(fx.drops.count > 0, 'aspal basah biasa tetap punya film air');
-    assert.ok(deep > fx.drops.count * 4, 'genangan menghasilkan jauh lebih banyak percikan');
-    assert.ok(deepMist > fx.spray.items.length * 4, 'kabut di luar genangan lebih ringan');
+    const plainDrops = fx.drops.count;
+    const plainMist = fx.spray.items.length;
+    assert.ok(plainDrops >= 130 && plainMist >= 28, 'ban di aspal hujan biasa jelas menyemprot, bukan hanya di genangan');
+    assert.ok(deep > plainDrops * 3, 'genangan masih menghasilkan jauh lebih banyak percikan');
+    assert.ok(deepMist > plainMist * 3, 'kabut di luar genangan masih lebih ringan');
+    fx.clear();
+    fx.emitWater(rear(), plain.x, plain.z, 1, { ...bike, speed: 0 }, SURFACE.TRACK);
+    assert.equal(fx.drops.count, 0, 'ban diam tidak menyemprot air');
     fx.clear();
     fx.spawnWater(plain.x, plain.z, true, bike, 0);
     fx.drops.data[1] = 0.02;
@@ -204,14 +230,17 @@ test('semburan ban berupa filament air, genangan terbatas memberi volume; hujan 
     assert.equal(fx.drops.count, 0, 'tetes hilang saat menyentuh aspal, bukan meninggalkan kerikil air');
     fx.rain.update(1 / 60, bike);
     assert.equal(fx.rain.mesh.visible, true);
-    assert.ok(fx.rain.max >= 800, 'ratusan streak halus membuat guyuran lebih terasa di desktop');
-    assert.ok(fx.rain.lengths.every((length) => length >= 0.23 && length <= 0.52));
+    assert.ok(fx.rain.max >= 1500 && fx.rain.max <= 1700, 'guyuran jauh lebih rapat di desktop');
+    assert.ok(fx.rain.lengths.every((length) => length >= 0.28 && length <= 0.6));
     assert.equal(fx.rain.geometry.attributes.position.count, fx.rain.max * 4);
     const alpha = fx.rain.geometry.attributes.fade;
     for (let i = 0; i < fx.rain.max; i++) {
+      const o = i * 12;
+      assert.ok(Math.hypot(fx.rain.positions[o] - bike.x, fx.rain.positions[o + 2] - bike.z) <= 15.001,
+        'tetes hujan terpusat di sekitar motor, bukan jauh dari kamera');
       assert.equal(alpha.getX(i * 4), 0, 'pangkal hujan memudar');
       assert.equal(alpha.getX(i * 4 + 3), 0, 'ujung hujan memudar');
-      assert.ok(alpha.getX(i * 4 + 1) < 0.24, 'bukan garis putih tebal');
+      assert.ok(alpha.getX(i * 4 + 1) < 0.28, 'tetap berupa streak tipis, bukan garis putih tebal');
     }
   } finally {
     fx.dispose();
@@ -223,7 +252,7 @@ test('anggaran partikel perangkat sentuh tetap ringan walau hujan deras', () => 
   globalThis.matchMedia = () => ({ matches: true });
   const fx = new SurfaceFX(new THREE.Scene(), createTrack('sentul'));
   try {
-    assert.ok(fx.rain.max >= 500 && fx.rain.max < 600, 'lebih deras daripada sebelumnya, masih dibatasi di mobile');
+    assert.ok(fx.rain.max >= 900 && fx.rain.max < 1000, 'hujan lebih deras, tetapi pool mobile tetap terbatas');
     assert.equal(fx.density, 0.55, 'semburan ban mobile berbagi budget lebih hemat');
     assert.ok(fx.drops.max <= 1200 && fx.spray.max <= 400, 'kolam partikel terikat, tanpa alokasi baru per frame');
   } finally {

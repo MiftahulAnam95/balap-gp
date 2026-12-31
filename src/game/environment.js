@@ -177,7 +177,7 @@ function makeSky(renderer, scene, condition = 'day') {
         vec3 c = mix(horizon, zenith, 1.-exp(-y*3.6));
         float sd = max(dot(d,sun),0.);
         vec3 glow = mix(vec3(1.,.72,.42), vec3(1.25,.46,.22), dusk);
-        c += glow*pow(sd,10.)*.28*(1. - storm*.7 + dusk*.65)*smoothstep(0.,.09,d.y);
+        c += glow*pow(sd,10.)*.28*(1. - storm*.96 + dusk*.65)*smoothstep(0.,.09,d.y);
         // Noise 3D pada arah pandang: kontinu di keenam wajah cubemap.
         // Proyeksi 2D dari d.xz atau membagi dengan y membuat awan berbentuk
         // jari-jari vertikal dan sambungan ter-alias dekat horizon.
@@ -187,10 +187,15 @@ function makeSky(renderer, scene, condition = 'day') {
         float m = smoothstep(.48 - storm*.1,.68 - storm*.12,cl)*(.86 + storm*.25) + smoothstep(.55,.76,w)*.16;
         m *= smoothstep(.07 - storm*.04,.23 - storm*.07,d.y);
         float lit = .82 + .35*pow(sd,3.) - .24*smoothstep(.6,.9,cl);
-        vec3 cloud = mix(vec3(1.02,1.,.98), vec3(.62,.72,.78), storm);
+        // Wet Race: lapisan bawah badai lebih gelap daripada puncaknya.
+        // Variasi dari noise yang sama mempertahankan bentuk awan tanpa
+        // menyisakan gumpalan putih yang tampak seperti cuaca cerah.
+        vec3 stormCloud = mix(vec3(.14,.165,.20), vec3(.33,.36,.40),
+          smoothstep(.43,.70,cl + (w - .5)*.14));
+        vec3 cloud = mix(vec3(1.02,1.,.98), stormCloud, storm);
         cloud = mix(cloud, vec3(1.12,.69,.51), dusk * smoothstep(.05,.38,sd));
         c = mix(c, cloud*lit, clamp(m,0.,.95));
-        c += glow*(pow(sd,900.)*14. + pow(sd,90.)*.35)*(1. - storm*.94);
+        c += glow*(pow(sd,900.)*14. + pow(sd,90.)*.35)*(1. - storm*.99);
         gl_FragColor = vec4(c,1.);
       }`,
   });
