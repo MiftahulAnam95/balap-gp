@@ -4,6 +4,7 @@ import { createTrack, SURFACE } from '../src/game/track.js';
 import { BikePhysics, brakeDecel } from '../src/game/physics.js';
 import { AIDriver, difficultyProfile } from '../src/game/ai.js';
 import { Race, gridSlot } from '../src/game/race.js';
+import { throttleTwist } from '../src/game/riderPose.js';
 
 const STEP = 1 / 120;
 const TRACKS = ['tanjung', 'samudra', 'sentul'];
@@ -209,11 +210,13 @@ test('gas menaikkan RPM di grid tanpa menggerakkan motor sebelum lampu hijau', (
     };
     for (let i = 0; i < 60; i++) race.step(STEP, { throttle: 1, brake: 1, rearBrake: 1, steer: 1 });
     assert.ok(p.throttle > 0.9 && p.rpm > 10000, `${classId}: rev terlihat di HUD dan terdengar di mesin (${p.rpm.toFixed(0)} RPM)`);
+    assert.ok(throttleTwist(p.throttle) > 0.43, `${classId}: tangan kanan juga memutar grip walau motor diam`);
     assert.equal(p.gear, 1, 'kopling tidak memindahkan gigi');
     assertGrid();
 
     for (let i = 0; i < 60; i++) race.step(STEP); // lepas gas sebelum start
     assert.ok(p.throttle < 0.05 && p.rpm < 4500, `${classId}: RPM turun saat gas dilepas`);
+    assert.ok(throttleTwist(p.throttle) < 0.025, `${classId}: pergelangan kembali saat gas dilepas`);
     assertGrid();
 
     while (race.state === 'countdown') race.step(STEP, { throttle: 1, brake: 0, rearBrake: 0, steer: 0 });

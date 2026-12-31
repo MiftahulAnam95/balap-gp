@@ -6,7 +6,7 @@ import { loadDucatiAsset } from './ducatiModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection } from './riderPose.js';
+import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, throttleTwist } from './riderPose.js';
 import { MENU_STAGE } from './menuStage.js';
 
 /**
@@ -1166,8 +1166,10 @@ export class BikeModel {
     const st = -s.steer * (0.05 + 0.2 * slow) - s.lean * 0.045;
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
-    // Putar ban, velg, cakram rem, dan setir pada model glTF asli setiap frame!
-    this.motorAsset?.pose(s.wheelF, s.wheelR, st);
+    // Fisika menyediakan bukaan gas juga saat kopling ditahan di grid (rev tanpa
+    // bergerak). Putar grip kanan bersama pergelangan tangan, tanpa menunggu speed.
+    const gasTwist = throttleTwist(s.throttle);
+    this.motorAsset?.pose(s.wheelF, s.wheelR, st, gasTwist);
     this.alignGroundContact(w);
     this.contact.position.x = -Math.sin(s.lean) * 0.06;
     this.contact.material.opacity = 1 - 4 * Math.abs(w);
@@ -1316,6 +1318,11 @@ export class BikeModel {
     const rightLift = THREE.MathUtils.smoothstep(this.footClock, FOOT_LIFT_DELAY, FOOT_LIFT_DELAY + FOOT_LIFT_TIME);
     const assetArms = [];
     const assetLegs = [];
+    // Sumbu dari grip kiri ke kanan ikut belok bersama setang aset. Fallback
+    // prosedural memakai sumbu yang sama di ruang chassis saat aset belum siap.
+    const gasAxis = sockets?.leftGrip && sockets?.rightGrip
+      ? sockets.rightGrip.clone().sub(sockets.leftGrip).normalize()
+      : V(-Math.cos(st), 0, Math.sin(st));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? 1 : -1; // +x kiri, -x kanan
       const inner = -side * sgn > 0 ? ah : 0; // sisi dalam tikungan
@@ -1329,6 +1336,12 @@ export class BikeModel {
       // Saat mengerem pergelangan menekan stang lebih ke depan dan bahu tidak
       // ditarik mendekat: lengan menahan beban hampir lurus penuh.
       const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05 + brake * 0.025);
+      if (i === 1) {
+        // Putar pergelangan mengelilingi pusat grip, bukan menggeser telapak
+        // sepanjang stang. Target jari tetap di socket sehingga IK menggulung
+        // tangan kanan ke arah gas dan tetap menggenggam saat dibuka/dilepas.
+        wrist.sub(hand).applyAxisAngle(gasAxis, gasTwist).add(hand);
+      }
       const reach = TMP.subVectors(wrist, sh).length();
       // Saat mengerem lengan boleh mencapai stang hampir penuh: jangkauan lebih jauh
       // berarti siku lebih lurus, sesuai posisi menahan beban pengereman.
@@ -1350,6 +1363,7 @@ export class BikeModel {
       this.aim(this.fore[i], el, wrist);
       this.hands[i].position.copy(hand);
       this.hands[i].rotation.set(0.25, -side * 0.32 + st, side * 0.05);
+      if (i === 1) this.hands[i].quaternion.premultiply(GAS_Q.setFromAxisAngle(gasAxis, gasTwist));
       // kaki
       const hp = V(0, 0, 0).copy(this.hip[i]).applyMatrix4(torso.matrix);
       // legSide: +1 = kaki kanan (sisi -x), -1 = kaki kiri (sisi +x)
@@ -1523,6 +1537,7 @@ export class BikeModel {
 const UP = new THREE.Vector3(0, 1, 0);
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const KICK_Q = new THREE.Quaternion();
+const GAS_Q = new THREE.Quaternion();
 const TMP = new THREE.Vector3();
 const TMP2 = new THREE.Vector3();
 

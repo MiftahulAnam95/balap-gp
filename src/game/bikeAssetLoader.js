@@ -147,6 +147,10 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       boneWithRest(scene, 'BONE_F_VIS_WHEEL', { front: true }),
     ].filter(Boolean);
     const steering = boneWithRest(scene, 'BONE_HANDLE');
+    const rightGrip = boneWithRest(scene, 'BONE_R_GRIP');
+    // Grip kanan berputar pada sumbu setang (+z lokal BONE_HANDLE). Konversi ke
+    // ruang bone grip saat bind pose; tidak memutar rem atau setang kiri.
+    const throttleAxis = rightGrip ? Z_AXIS.clone().applyQuaternion(rightGrip.rest.clone().invert()) : null;
     const rotation = new THREE.Quaternion();
 
     // Mesh ban skinned, bukan anak bone: simpan vertex di ruang bone berbobot
@@ -191,13 +195,14 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
     return {
       root, sockets, tyreContacts, brakeMaterial,
       liveryMaterial: materials.get('mat_livery001'),
-      /** Roda berputar di sumbu lokal z; BONE_HANDLE mengarahkan garpu depan. */
-      pose(wheelF, wheelR, steer) {
+      /** Roda dan setang mengikuti fisika; grip kanan ikut putaran gas rider. */
+      pose(wheelF, wheelR, steer, throttleAngle = 0) {
         for (const wheel of wheels) {
           const angle = -((wheel.front ? wheelF : wheelR) % (Math.PI * 2));
           wheel.bone.quaternion.copy(wheel.rest).multiply(rotation.setFromAxisAngle(Z_AXIS, angle));
         }
         if (steering) steering.bone.quaternion.copy(steering.rest).multiply(rotation.setFromAxisAngle(Y_AXIS, steer));
+        if (rightGrip) rightGrip.bone.quaternion.copy(rightGrip.rest).multiply(rotation.setFromAxisAngle(throttleAxis, throttleAngle));
       },
       dispose() {
         // Hanya material per instance. Geometri/tekstur dipakai bersama semua motor.
