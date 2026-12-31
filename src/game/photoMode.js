@@ -15,7 +15,7 @@ export function riderFocus(out, s, lead = 0) {
   const fz = Math.cos(s.course);
   return out.set(
     s.x + fx * lead - fz * side,
-    0.67 + 0.07 * s.brake - 0.29 * lean * lean,
+    0.67 + 0.07 * s.brake - 0.29 * lean * lean + 0.46 * clamp((s.wheelie || 0) / 0.5, 0, 1),
     s.z + fz * lead + fx * side,
   );
 }
@@ -53,7 +53,7 @@ export class PhotoMode {
     this.resume = replay.playing;
     const s = replay.sample;
     this.target = riderFocus(new Vector3(), s);
-    this.height = 2.9 - 0.4 * Math.sin(s.lean) ** 2;
+    this.height = 2.9 - 0.4 * Math.sin(s.lean) ** 2 + 0.34 * clamp((s.wheelie || 0) / 0.5, 0, 1);
     const offset = camera.position.clone().sub(this.target);
     const onboard = replay.mode === 'first' || replay.mode === 'gyro' || replay.justCut;
     this.homeYaw = onboard ? s.course - 0.76 : Math.atan2(offset.x, offset.z);

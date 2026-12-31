@@ -80,6 +80,11 @@ export function throttleTwist(throttle = 0) {
   return clamp(throttle, 0, 1) * 0.48;
 }
 
+/** Rider baru bangun dari jok saat roda depan benar-benar terangkat, bukan saat gas biasa. */
+export function standingWheelieAmount(pitch = 0) {
+  return smooth(pitch, 0.08, 0.36);
+}
+
 // Kaki kiri tetap naik lebih dulu. Kaki kanan mulai naik pada waktu yang sama
 // seperti semula, lalu bertahan di udara 0,3 detik sebelum duduk di footpeg.
 export const START_RIGHT_FOOT_DELAY = 0.32;

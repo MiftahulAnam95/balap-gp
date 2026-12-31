@@ -114,6 +114,13 @@ export const LAYOUTS = {
       [15, 38, 62, 95],
       [16, 44, 85, -16],
     ],
+    // Bahu aspal merah sepanjang dua sisi trek, tepat setelah kerb/garis tepi.
+    // Batas hijau pada sejumlah sektor, [nomorTikungan, meter sebelum, meter sesudah].
+    paintedRunoff: 3.5,
+    greenTrackLimit: [
+      [2, 48, 55], [5, 42, 46], [8, 48, 58],
+      [10, 52, 72], [13, 52, 58], [16, 46, 20],
+    ],
     // Run-off bermotif batik melengkung mengikuti sisi luar tikungan: [nomorTikungan, lebarMeter, sebelumMeter, sesudahMeter]
     batikRunoff: [
       [1, 10.2, -16, 48],
@@ -521,6 +528,25 @@ export function createTrack(id = 'tanjung') {
       }
     }
 
+    // Zona cat track-limit hijau menyusuri sisi KIRI DAN KANAN, memudar halus
+    // di ujung tiap sektor agar tidak membentuk potongan persegi di aspal merah.
+    const greenLimit = layout.greenTrackLimit ? new Float32Array(N) : null;
+    if (greenLimit) {
+      const taper = m(18);
+      for (const [num, beforeM, afterM] of layout.greenTrackLimit) {
+        const c = corners[num - 1];
+        if (!c) continue;
+        const span = (c.end - c.start + N) % N;
+        const before = m(beforeM);
+        const total = before + span + m(afterM);
+        for (let q = 0; q <= total; q++) {
+          const idx = (c.start - before + q + N * 4) % N;
+          const fade = ease(Math.min(q, total - q, taper) / taper);
+          greenLimit[idx] = Math.max(greenLimit[idx], fade);
+        }
+      }
+    }
+
     const runoff = new Float32Array(N);
     const gravel = new Float32Array(N);
     for (let i = 0; i < N; i++) {
@@ -535,7 +561,11 @@ export function createTrack(id = 'tanjung') {
       const boost = clamp(extra[i] / 18, 0, 1);
       const baseRunoff = Math.max(outWide[i], boost * 0.7) * (8.5 - 3.5 * boost);
       const needBatik = batik[i] > 0.02 ? batik[i] + 0.9 : 0;
-      runoff[i] = Math.min(room, Math.max(baseRunoff, needBatik));
+      // Samudra: tepi merah harus beralas aspal run-off di sepanjang lintasan,
+      // bukan cat yang melayang di atas rumput. Di kiri pit, apron tetap diatur pit.
+      const shoulder = layout.paintedRunoff && !(pit && side === 0 && pit.active[i])
+        ? layout.paintedRunoff : 0;
+      runoff[i] = Math.min(room, Math.max(baseRunoff, needBatik, shoulder));
       if (batik[i] > 0 && runoff[i] < needBatik) batik[i] = Math.max(0, runoff[i] - 0.9);
       const gravCap = Math.max(outWide[i] * 9, boost > 0.01 ? room : 0);
       gravel[i] = Math.min(Math.max(0, room - runoff[i] - (2 - 0.6 * boost)), gravCap);
@@ -556,7 +586,7 @@ export function createTrack(id = 'tanjung') {
         }
       }
     }
-    return { dir, kerb, wall: wallS, collisionWall, visible, runoff, gravel, batik, batikMax };
+    return { dir, kerb, wall: wallS, collisionWall, visible, runoff, gravel, batik, batikMax, greenLimit };
   });
 
   // ---- Garis balap (minimum curvature) untuk jejak karet di aspal & papan jarak rem ----

@@ -3,7 +3,8 @@ import "./ui.css";
 
 const CONTROLS: [string[], string][] = [
   [["W", "↑"], "Gas"],
-  [["S", "↓"], "Rem"],
+  [["S"], "Rem depan"],
+  [["↓"], "Wheelie berdiri (tahan bersama gas)"],
   [["A", "←"], "Belok kiri"],
   [["D", "→"], "Belok kanan"],
   [["Spasi"], "Rem belakang"],
