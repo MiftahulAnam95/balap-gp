@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, CloudRain, Sun, Sunset } from "lucide-react";
+import { raceModeLabel, type RaceCondition } from "../game/raceConditions.js";
 import { formatTime, loadRecord } from "../game/lapTimer.js";
 import { ridersForClass } from "../game/riders.js";
 import { RACING_CLASSES, classLabel, type RacingClass } from "../game/classes.js";
@@ -28,9 +29,11 @@ export function TimeAttackSetup({
   trackLoading,
   onStart,
   extra,
+  condition,
+  onCondition,
   raceOptionsPlacement = "after-track",
   startLabel = "Mulai Time Attack",
-}: SetupProps & { extra?: ReactNode; raceOptionsPlacement?: "after-class" | "after-track"; startLabel?: string }) {
+}: SetupProps & { extra?: ReactNode; condition?: RaceCondition; onCondition?: (condition: RaceCondition) => void; raceOptionsPlacement?: "after-class" | "after-track"; startLabel?: string }) {
   const tracks = useMemo(() => TRACK_IDS.map((id) => ({ ...trackPreview(id), record: loadRecord(id, classId) })), [classId]);
   const track = tracks.find((t) => t.id === trackId) ?? tracks[0];
   const riders = ridersForClass(classId);
@@ -55,6 +58,22 @@ export function TimeAttackSetup({
         <section className="gp-setup-group" aria-labelledby="pick-track">
           <SectionHeading index={raceFirst ? "04" : "03"} title="Pilih sirkuit" trailing={<span className="gp-setup-tag">{(track.length / 1000).toFixed(2).replace(".", ",")} KM</span>} />
           <TrackGrid tracks={tracks} value={trackId} onSelect={onTrack} />
+          {condition && onCondition && (
+            <fieldset className="gp-track-condition">
+              <legend>KONDISI BALAPAN · {track.name.toUpperCase()}</legend>
+              <div className="gp-condition-options">
+                {(["day", "wet", "afternoon"] as const).map((value) => {
+                  const Icon = value === "day" ? Sun : value === "wet" ? CloudRain : Sunset;
+                  return (
+                    <button key={value} type="button" data-condition={value} aria-pressed={condition === value} onClick={() => onCondition(value)} className={`gp-condition-option is-${value}${condition === value ? " is-active" : ""}`}>
+                      <Icon size={17} strokeWidth={2} aria-hidden="true" />
+                      <span><strong>{raceModeLabel(value)}</strong><small>{value === "day" ? "Cerah" : value === "wet" ? "Aspal basah" : "Matahari terbenam"}</small></span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
           <dl className="gp-track-facts tnum">
             <div><dt>PANJANG LINTASAN</dt><dd>{(track.length / 1000).toFixed(2).replace(".", ",")} km</dd></div>
             <div><dt>TIKUNGAN</dt><dd>{track.corners} tikungan</dd></div>
@@ -71,7 +90,7 @@ export function TimeAttackSetup({
       <div className="gp-setup-footer">
         <div className="gp-setup-footer-meta">
           <small>SESI TERPILIH</small>
-          <strong>{activeRider.name} · {track.name}</strong>
+          <strong>{activeRider.name} · {track.name}{condition ? ` · ${raceModeLabel(condition)}` : ""}</strong>
         </div>
         <button type="button" disabled={trackLoading} onClick={onStart} className="gp-setup-cta">
           <span>{trackLoading ? "Menyiapkan sirkuit…" : startLabel}</span>

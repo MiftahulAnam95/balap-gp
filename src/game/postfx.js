@@ -135,7 +135,14 @@ export class PostFX {
     const width = Math.round(w * factor);
     const height = Math.round(h * factor);
     const resized = width !== this.rt.width || height !== this.rt.height;
+    const reflection = this.reflection?.visible ? this.reflection.getRenderTarget() : null;
+    const reflectionSize = reflection ? [reflection.width, reflection.height] : null;
+    const reflectiveWidth = Math.min(1152, Math.round(width * 0.6));
+    const reflectiveHeight = Math.min(648, Math.round(height * 0.6));
+    const reflectionResized = reflection && (reflection.width !== reflectiveWidth || reflection.height !== reflectiveHeight);
     try {
+      if (reflection) this.reflection.forceUpdate = true;
+      if (reflectionResized) reflection.setSize(reflectiveWidth, reflectiveHeight);
       if (resized) {
         r.setDrawingBufferSize(width, height, 1);
         this.rt.setSize(width, height);
@@ -147,6 +154,10 @@ export class PostFX {
         r.domElement.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Gagal membuat PNG')), 'image/png');
       });
     } finally {
+      if (reflectionResized) {
+        reflection.setSize(...reflectionSize);
+        this.reflection.forceUpdate = true;
+      }
       if (resized) {
         r.setDrawingBufferSize(w, h, ratio);
         this.setSize(this.w, this.h);

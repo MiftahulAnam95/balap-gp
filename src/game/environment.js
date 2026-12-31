@@ -3,11 +3,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALF_WIDTH, GRID_BOXES, gridBox } from './track.js';
 import * as TX from './textures.js';
 import { createTreeGeometry, createTreeTexture, TREE_VARIANTS } from './trees.js';
+import { RACE_CONDITIONS, normalizeCondition } from './raceConditions.js';
+import { createWetReflection, REFLECTION_LAYER } from './wetReflection.js';
 
 const { rand } = TX;
 
-export const SUN_DIR = new THREE.Vector3(-0.52, 0.5, 0.62).normalize();
-export const HORIZON = new THREE.Color(0xbfd3e2);
+export const SUN_DIR = new THREE.Vector3(...RACE_CONDITIONS.day.sunDirection).normalize();
+export const HORIZON = new THREE.Color(RACE_CONDITIONS.day.horizon);
 
 /** Kumpulkan banyak geometri kecil jadi satu mesh per material (hemat draw call). */
 class Batch {
@@ -143,15 +145,21 @@ function batikRibbon(track, sd) {
   return g;
 }
 
-function makeSky(renderer, scene) {
+function makeSky(renderer, scene, condition = 'day') {
+  const preset = RACE_CONDITIONS[condition];
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: { sun: { value: SUN_DIR }, horizon: { value: HORIZON } },
+    uniforms: {
+      sun: { value: new THREE.Vector3(...preset.sunDirection).normalize() },
+      horizon: { value: new THREE.Color(preset.horizon) },
+      zenith: { value: new THREE.Vector3(...preset.zenith) },
+      weather: { value: condition === 'wet' ? 1 : condition === 'afternoon' ? 2 : 0 },
+    },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
     fragmentShader: `
-      varying vec3 vD; uniform vec3 sun; uniform vec3 horizon;
+      varying vec3 vD; uniform vec3 sun; uniform vec3 horizon; uniform vec3 zenith; uniform float weather;
       float h(vec3 p){ p=fract(p*.1031); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
       float n(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x), mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
@@ -163,21 +171,25 @@ function makeSky(renderer, scene) {
         // warna kabut yang sama persis supaya sambungannya tidak berupa band.
         if(d.y<=0.) { gl_FragColor = vec4(horizon,1.); return; }
         float y = d.y;
-        vec3 zen = vec3(.055,.19,.50);
-        vec3 c = mix(horizon, zen, 1.-exp(-y*3.6));
+        float storm = step(.5, weather) * (1. - step(1.5, weather));
+        float dusk = step(1.5, weather);
+        vec3 c = mix(horizon, zenith, 1.-exp(-y*3.6));
         float sd = max(dot(d,sun),0.);
-        c += vec3(1.,.72,.42)*pow(sd,10.)*.28*smoothstep(0.,.09,d.y);
+        vec3 glow = mix(vec3(1.,.72,.42), vec3(1.25,.46,.22), dusk);
+        c += glow*pow(sd,10.)*.28*(1. - storm*.7 + dusk*.65)*smoothstep(0.,.09,d.y);
         // Noise 3D pada arah pandang: kontinu di keenam wajah cubemap.
         // Proyeksi 2D dari d.xz atau membagi dengan y membuat awan berbentuk
         // jari-jari vertikal dan sambungan ter-alias dekat horizon.
         vec3 p = d*vec3(3.8,5.8,3.8)+vec3(3.1,8.4,4.7);
         float cl = fbm(p);
         float w = n(d*vec3(2.4,4.,2.4)+vec3(4.2,-2.7,1.8));
-        float m = smoothstep(.48,.68,cl)*.86 + smoothstep(.55,.76,w)*.16;
-        m *= smoothstep(.07,.23,d.y);
+        float m = smoothstep(.48 - storm*.1,.68 - storm*.12,cl)*(.86 + storm*.25) + smoothstep(.55,.76,w)*.16;
+        m *= smoothstep(.07 - storm*.04,.23 - storm*.07,d.y);
         float lit = .82 + .35*pow(sd,3.) - .24*smoothstep(.6,.9,cl);
-        c = mix(c, vec3(1.02,1.,.98)*lit, clamp(m,0.,.95));
-        c += vec3(1.,.86,.62)*(pow(sd,900.)*14. + pow(sd,90.)*.35);
+        vec3 cloud = mix(vec3(1.02,1.,.98), vec3(.62,.72,.78), storm);
+        cloud = mix(cloud, vec3(1.12,.69,.51), dusk * smoothstep(.05,.38,sd));
+        c = mix(c, cloud*lit, clamp(m,0.,.95));
+        c += glow*(pow(sd,900.)*14. + pow(sd,90.)*.35)*(1. - storm*.94);
         gl_FragColor = vec4(c,1.);
       }`,
   });
@@ -185,13 +197,13 @@ function makeSky(renderer, scene) {
   const tmp = new THREE.Scene();
   tmp.add(sky);
   // Langit dipanggang sekali ke cubemap: gratis saat bermain & jadi sumber pantulan motor.
-  const rt = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType });
+  const rt = new THREE.WebGLCubeRenderTarget(condition === 'day' ? 1024 : 512, { type: THREE.HalfFloatType });
   new THREE.CubeCamera(0.1, 50, rt).update(renderer, tmp);
   scene.background = rt.texture;
   const pm = new THREE.PMREMGenerator(renderer);
   const env = pm.fromScene(tmp, 0, 0.1, 50);
   scene.environment = env.texture;
-  scene.environmentIntensity = 0.58; // pantulan langit tidak menutupi kontras bayangan pada motor
+  scene.environmentIntensity = preset.environment; // pantulan langit mengikuti kondisi
   pm.dispose();
   sky.geometry.dispose();
   mat.dispose();
@@ -210,10 +222,11 @@ export function buildEnvironment(track, renderer, scene) {
   const cz = (bounds.minZ + bounds.maxZ) / 2;
   const hw = (bounds.maxX - bounds.minX) / 2;
   const hh = (bounds.maxZ - bounds.minZ) / 2;
-  const disposables = makeSky(renderer, scene);
+  let skyResources = makeSky(renderer, scene);
   TX.setSeed(1337);
 
-  scene.fog = new THREE.FogExp2(HORIZON, 0.00052);
+  const fog = new THREE.FogExp2(HORIZON, RACE_CONDITIONS.day.fog);
+  scene.fog = fog;
 
   const lit = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o });
   const mesh = (g, m, receive = true) => {
@@ -331,9 +344,10 @@ export function buildEnvironment(track, renderer, scene) {
       mesh(ribbon(track, bIn, bOut, { ya: 0.014, yb: 0.013, skip: noBatik }), paint);
     }
   }
+  let pitRoadMat = null;
   if (pit) {
     const noPit = (i) => !pit.active[i % N];
-    const pitRoadMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.45, roughness: 0.84, color: 0xbec1c6 });
+    pitRoadMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.45, roughness: 0.84, color: 0xbec1c6 });
     mesh(ribbon(track, (i) => pit.out[i], (i) => pit.in[i], { ya: 0.01, yb: 0.01, worldUv: 3.5, skip: noPit }), pitRoadMat);
     // Garis marka tepi luar dan tepi dalam jalur pit entry, pitlane, serta pit exit.
     mesh(ribbon(track, (i) => pit.out[i] + 0.12, (i) => pit.out[i] + 0.3, { ya: 0.014, yb: 0.014, skip: noPit }), paint);
@@ -345,6 +359,18 @@ export function buildEnvironment(track, renderer, scene) {
     const noWall = (i) => !pit.wall[i % N];
     mesh(ribbon(track, (i) => pit.wallIn[i], () => -HALF_WIDTH + 0.12, { ya: 0.007, yb: 0.007, worldUv: 4, skip: noWall }), runMat);
   }
+
+  // Satu kamera cermin untuk aspal balap dan pitlane; mesh transparan di atas
+  // aspal gelap menunjukkan pantulan aktual hanya di genangan. Garis/grid tetap
+  // terbaca karena permukaannya berada di atas lapisan air (y=0,012/0,016).
+  const reflectionParts = [ribbon(track, () => -HALF_WIDTH + 0.34, () => HALF_WIDTH - 0.34)];
+  if (pit) reflectionParts.push(ribbon(track, (i) => pit.out[i] + 0.32, (i) => pit.in[i] - 0.32, {
+    ya: 0.004, yb: 0.004, skip: (i) => !pit.active[i % N],
+  }));
+  const reflectionGeo = reflectionParts.length === 1 ? reflectionParts[0] : mergeGeometries(reflectionParts);
+  if (reflectionParts.length > 1) reflectionParts.forEach((g) => g.dispose());
+  const reflection = createWetReflection(reflectionGeo);
+  root.add(reflection);
 
   // ---------------------------------------------------------------- Pagar pembatas + papan sponsor
   const batch = new Batch();
@@ -927,11 +953,54 @@ export function buildEnvironment(track, renderer, scene) {
     mesh(g, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }), false).userData.noSight = true; // bukit di cakrawala
   }
 
+  // Layer khusus kamera air: cermin sungguhan tetap menangkap pitwall, tribun,
+  // gantry, dan motor tanpa merender rumput/aspal/pepohonan jutaan piksel lagi.
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o === reflection || o.userData.noSight) return;
+    const g = o.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const height = g.boundingBox.max.y - g.boundingBox.min.y;
+    if (height > 0.4) o.layers.enable(REFLECTION_LAYER);
+  });
+
   return {
     startLamp: lampRed, // material lampu gantry start (dikendalikan Game saat Quick Race)
     root,
+    reflection,
+    background: scene.background,
+    fog,
+    condition: 'day',
+    setCondition(value) {
+      const next = normalizeCondition(value);
+      if (next === this.condition) return;
+      const preset = RACE_CONDITIONS[next];
+      const previous = skyResources;
+      skyResources = makeSky(renderer, scene, next);
+      previous.forEach((d) => d.dispose());
+      scene.fog = fog;
+      fog.color.setHex(preset.horizon);
+      fog.density = preset.fog;
+      this.background = scene.background;
+      this.condition = next;
+      scene.environmentIntensity = preset.environment;
+      const wet = next === 'wet';
+      reflection.visible = wet;
+      if (wet) reflection.forceUpdate = true;
+      roadMat.color.setHex(wet ? 0x728392 : 0xa5afb9);
+      roadMat.roughness = wet ? 0.3 : 0.84;
+      roadMat.metalness = wet ? 0.11 : 0;
+      roadMat.bumpScale = wet ? 0.14 : 0.6;
+      runMat.color.setHex(wet ? 0x79858f : 0xb2b6bc);
+      runMat.roughness = wet ? 0.42 : 0.92;
+      if (pitRoadMat) {
+        pitRoadMat.color.setHex(wet ? 0x798894 : 0xbec1c6);
+        pitRoadMat.roughness = wet ? 0.33 : 0.84;
+        pitRoadMat.bumpScale = wet ? 0.12 : 0.45;
+      }
+    },
     dispose() {
-      disposables.forEach((d) => d.dispose());
+      skyResources.forEach((d) => d.dispose());
+      reflection.getRenderTarget().dispose();
     },
   };
 }

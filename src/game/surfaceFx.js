@@ -28,6 +28,8 @@ const COLORS = {
   // Debu selalu lebih terang daripada gravel/rumput di bawahnya.
   dustGravel: palette(0xe6d6b6, 0xdcc8a2, 0xefe4cc),
   dustGrass: palette(0xb3a27c, 0xa0946c, 0xc2b28c),
+  droplets: palette(0xa0cfe4, 0xc8e5f1, 0x87afc4),
+  waterMist: palette(0xa1c4d7, 0xc1dce8, 0x90b4ca),
 };
 const pick = (list) => list[(Math.random() * list.length) | 0];
 
@@ -281,6 +283,56 @@ class Dust {
   }
 }
 
+/** Hujan lembut di dekat motor, tanpa ribuan draw call atau objek tiap tetes. */
+class Rain {
+  constructor(max = 210) {
+    this.max = max;
+    this.positions = new Float32Array(max * 6);
+    this.geometry = new THREE.BufferGeometry();
+    const attribute = new THREE.BufferAttribute(this.positions, 3);
+    attribute.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('position', attribute);
+    this.mesh = new THREE.LineSegments(this.geometry, new THREE.LineBasicMaterial({
+      color: 0xb2cfe1, transparent: true, opacity: 0.28, depthWrite: false,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.ready = false;
+  }
+
+  reset() {
+    this.ready = false;
+    this.mesh.visible = false;
+  }
+
+  update(dt, bike) {
+    if (dt <= 0) return;
+    for (let i = 0; i < this.max; i++) {
+      const o = i * 6;
+      let x = this.positions[o];
+      let y = this.positions[o + 1];
+      let z = this.positions[o + 2];
+      if (!this.ready || y < 0.5 || Math.hypot(x - bike.x, z - bike.z) > 24) {
+        x = bike.x + rand(-18, 18);
+        y = rand(1.4, 12);
+        z = bike.z + rand(-18, 18);
+      } else {
+        x += 0.8 * dt;
+        y -= 16 * dt;
+        z += 1.1 * dt;
+      }
+      this.positions[o] = x;
+      this.positions[o + 1] = y;
+      this.positions[o + 2] = z;
+      this.positions[o + 3] = x - 0.05;
+      this.positions[o + 4] = y + 0.46;
+      this.positions[o + 5] = z - 0.07;
+    }
+    this.ready = this.mesh.visible = true;
+    this.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
 export class SurfaceFX {
   constructor(scene, track) {
     this.scene = scene;
@@ -298,9 +350,14 @@ export class SurfaceFX {
     this.clods = new Debris(chunkGeometry(8.3, 0.9), solid({ flatShading: true }), 420, { drag: 0.7, bounce: 0.15 });
     this.blades = new Debris(bladeGeometry(), solid({ side: THREE.DoubleSide }), 900, { drag: 3, bounce: 0, flutter: 9, layFlat: true });
     this.dust = new Dust(420);
+    this.drops = new Debris(chunkGeometry(4.4, 0.32), solid({ flatShading: true, emissive: 0x244052, emissiveIntensity: 0.25 }), 900, { drag: 1.8, bounce: 0 });
+    this.spray = new Dust(350);
+    this.rain = new Rain();
+    this.wet = false;
+    this.rivalWheels = new Map();
     this.group = new THREE.Group();
     this.group.name = 'SurfaceFX';
-    this.group.add(this.stones.mesh, this.clods.mesh, this.blades.mesh, this.dust.mesh);
+    this.group.add(this.stones.mesh, this.clods.mesh, this.blades.mesh, this.dust.mesh, this.drops.mesh, this.spray.mesh, this.rain.mesh);
     scene.add(this.group);
     this.wheels = [
       { z: -0.7, key: 'rear', acc: {}, x: 0, zw: 0, surface: SURFACE.TRACK, seen: false },
@@ -320,9 +377,17 @@ export class SurfaceFX {
     this.clear();
   }
 
+  setWet(wet) {
+    if (this.wet === Boolean(wet)) return;
+    this.wet = Boolean(wet);
+    this.clear();
+  }
+
   clear() {
-    this.stones.count = this.clods.count = this.blades.count = 0;
-    this.dust.items.length = 0;
+    this.stones.count = this.clods.count = this.blades.count = this.drops.count = 0;
+    this.dust.items.length = this.spray.items.length = 0;
+    this.rain.reset();
+    this.rivalWheels.clear();
     this.last = null;
     for (const wheel of this.wheels) {
       wheel.seen = false;
@@ -352,12 +417,90 @@ export class SurfaceFX {
       const surface = this.track.surfaceAt(this.loc.i, this.loc.d);
       const lifted = wheel.key === 'front' ? s.wheelie > 0.03 : s.wheelie < -0.03;
       if (isLoose(surface) && !lifted) this.emit(wheel, surface, x, z, dt, s);
+      if (this.wet && (surface === SURFACE.TRACK || surface === SURFACE.RUNOFF) && !lifted) this.emitWater(wheel, x, z, dt, s);
       wheel.x = x;
       wheel.zw = z;
       wheel.seen = true;
       wheel.surface = lifted ? SURFACE.TRACK : surface;
     }
+    if (this.wet) this.rain.update(dt, s);
     this.integrate(dt);
+  }
+
+  /** Lawan memakai kolam droplet/mist yang sama, tanpa mengalokasikan FX lengkap per motor. */
+  emitRivalWater(dt, s, hint, key) {
+    if (!this.wet || dt <= 0) return;
+    let wheels = this.rivalWheels.get(key);
+    if (!wheels) {
+      wheels = [
+        { z: -0.7, key: 'rear', acc: {}, seen: false },
+        { z: 0.74, key: 'front', acc: {}, seen: false },
+      ];
+      this.rivalWheels.set(key, wheels);
+    }
+    const heading = s.course - (s.slip || 0);
+    for (const wheel of wheels) {
+      const x = s.x + Math.sin(heading) * wheel.z;
+      const z = s.z + Math.cos(heading) * wheel.z;
+      if (wheel.seen && Math.hypot(x - wheel.x, z - wheel.zw) > 6 + (s.speed ?? s.v ?? 0) * dt * 3) {
+        wheel.seen = false;
+        wheel.acc = {};
+      }
+      this.track.locate(x, z, hint, this.loc);
+      const surface = this.track.surfaceAt(this.loc.i, this.loc.d);
+      if ((surface === SURFACE.TRACK || surface === SURFACE.RUNOFF) && !(wheel.key === 'front' && s.wheelie > 0.03)) this.emitWater(wheel, x, z, dt, s);
+      wheel.x = x;
+      wheel.zw = z;
+      wheel.seen = true;
+    }
+  }
+
+  emitWater(wheel, x, z, dt, s) {
+    const speed = s.speed ?? s.v ?? 0;
+    const rear = wheel.key === 'rear';
+    const intensity = smoothstep(speed, 2, 27) * (rear ? 1 : 0.68);
+    const total = (wheel.acc.water || 0) + (rear ? 170 : 100) * intensity * dt * this.density;
+    const count = Math.floor(total);
+    wheel.acc.water = total - count;
+    for (let i = 0; i < count; i++) {
+      const u = wheel.seen ? Math.random() : 1;
+      this.spawnWater(wheel.seen ? wheel.x + (x - wheel.x) * u : x,
+        wheel.seen ? wheel.zw + (z - wheel.zw) * u : z, rear, s);
+    }
+  }
+
+  spawnWater(x, z, rear, s) {
+    const speed = s.speed ?? s.v ?? 0;
+    const angle = s.course - (s.slip || 0);
+    const fx = Math.sin(angle), fz = Math.cos(angle);
+    const side = rand(-2.7, 2.7) + (s.lean || 0) * 0.8;
+    const along = speed * rand(0.12, 0.4) - rand(0.5, rear ? 4.8 : 2.5);
+    const vx = fx * along - fz * side;
+    const vz = fz * along + fx * side;
+    const color = pick(COLORS.droplets);
+    const radius = rand(0.011, 0.033);
+    this.drops.spawn([
+      x + rand(-0.1, 0.1), rear ? rand(0.05, 0.25) : rand(0.04, 0.15), z + rand(-0.1, 0.1),
+      vx, rear ? rand(2.4, 5.5) : rand(1.1, 3.2), vz,
+      0, 0, 0, 0, 0, 0,
+      radius, radius * rand(0.8, 1.6), radius,
+      0, rand(0.25, 0.65), 0.008,
+      color.r, color.g, color.b,
+    ]);
+    // Semburan air yang menyelubungi ban belakang dan naik ke buritan motor.
+    if (Math.random() < (rear ? 0.23 : 0.1)) {
+      const y = rear ? rand(0.22, 0.9) : rand(0.15, 0.4);
+      this.spray.spawn({
+        x: x - fx * 0.22, y, z: z - fz * 0.22,
+        vx: vx * 0.36, vy: rand(0.4, 1.6), vz: vz * 0.36,
+        floor: 0.01, age: 0, life: rand(0.3, 0.72),
+        size0: rear ? rand(0.15, 0.3) : 0.13,
+        size1: rear ? rand(0.75, 1.35) : rand(0.35, 0.7),
+        alpha: rear ? rand(0.26, 0.43) : rand(0.18, 0.28),
+        rotation: rand(0, Math.PI * 2), spin: rand(-2, 2), seed: Math.random(),
+        color: pick(COLORS.waterMist),
+      });
+    }
   }
 
   emit(wheel, surface, x, z, dt, s) {
@@ -466,9 +609,10 @@ export class SurfaceFX {
   }
 
   integrate(dt) {
-    for (const pool of [this.stones, this.clods, this.blades])
+    for (const pool of [this.stones, this.clods, this.blades, this.drops])
       pool.update(dt, this.matrix, this.position, this.quaternion, this.euler, this.scale);
     this.dust.update(dt);
+    this.spray.update(dt);
   }
 
   dispose() {

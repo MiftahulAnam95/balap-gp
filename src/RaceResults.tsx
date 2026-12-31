@@ -3,6 +3,7 @@ import { ArrowUp, ArrowDown, Flag, Gauge, Minus, Play, RotateCcw, Swords, Timer,
 import type { Game } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { classLabel } from "./game/classes.js";
+import { raceSessionLabel } from "./game/raceConditions.js";
 import type { RaceRider } from "./game/race.js";
 import "./results.css";
 
@@ -106,7 +107,7 @@ export function RaceResults({ game, onRestart, onMenu }: { game: Game; onRestart
           <div>
             <p className="results-kicker wide">
               <Flag size="1.1em" strokeWidth={2.6} aria-hidden="true" />
-              Quick Race · {classLabel(game.classId)} · {game.track.name.replace("Sirkuit ", "")} · {race.laps} lap · {solo ? "Solo" : `AI ${race.difficulty}%`}
+              {raceSessionLabel(game.condition)} · {classLabel(game.classId)} · {game.track.name.replace("Sirkuit ", "")} · {race.laps} lap · {solo ? "Solo" : `AI ${race.difficulty}%`}
             </p>
             <h2 id="results-title" className="results-title wide">
               {headline}

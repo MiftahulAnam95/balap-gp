@@ -178,6 +178,23 @@
 .gp-track-tile-bottom strong { overflow: hidden; font-size: 11.5px; font-weight: 760; text-overflow: ellipsis; white-space: nowrap; }
 .gp-track-tile-bottom small { overflow: hidden; color: var(--gp-muted); font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Dipilih bersama sirkuit di Quick Race; menu utama tetap empat pilihan. */
+.gp-track-condition { min-width: 0; margin: 11px 0 0; padding: 0; border: 0; }
+.gp-track-condition legend { padding: 0 0 7px; color: var(--gp-muted); font-size: 9px; font-weight: 800; letter-spacing: 0.1em; }
+.gp-condition-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.gp-condition-option { display: flex; min-width: 0; min-height: 57px; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--gp-line); border-radius: 10px; background: var(--gp-surface-soft); color: var(--gp-paper); text-align: left; cursor: pointer; transition: background 160ms ease, border-color 160ms ease; }
+.gp-condition-option:hover { border-color: var(--gp-line-strong); background: var(--gp-surface-hover); }
+.gp-condition-option svg { flex-shrink: 0; color: var(--gp-muted); }
+.gp-condition-option span { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.gp-condition-option strong { font-size: 11px; font-weight: 800; line-height: 1.15; }
+.gp-condition-option small { color: var(--gp-muted); font-size: 9px; line-height: 1.2; }
+.gp-condition-option.is-active { border-color: var(--gp-accent); background: var(--gp-accent-soft); }
+.gp-condition-option.is-active svg { color: #ff7657; }
+.gp-condition-option.is-wet.is-active { border-color: #80cbeb; background: rgb(82 165 204 / 0.18); }
+.gp-condition-option.is-wet.is-active svg { color: #9de2f4; }
+.gp-condition-option.is-afternoon.is-active { border-color: #ffb585; background: rgb(227 133 75 / 0.2); }
+.gp-condition-option.is-afternoon.is-active svg { color: #ffbb8d; }
+
 .gp-track-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 7px 0 0; padding: 8px 10px; border: 1px solid var(--gp-line); border-radius: 11px; background: rgb(8 10 15 / 0.5); }
 .gp-track-facts dt { color: var(--gp-muted); font-size: 8.5px; font-weight: 800; letter-spacing: 0.1em; }
 .gp-track-facts dd { margin: 3px 0 0; font-size: 11.5px; font-weight: 770; white-space: nowrap; }
@@ -314,6 +331,13 @@
   .gp-track-facts { gap: 5px; margin-top: 5px; padding: 5px 7px; }
   .gp-track-facts dt { font-size: 7px; }
   .gp-track-facts dd { margin-top: 1px; font-size: 9.5px; }
+  .gp-track-condition { margin-top: 6px; }
+  .gp-track-condition legend { padding-bottom: 4px; font-size: 8px; }
+  .gp-condition-options { gap: 5px; }
+  .gp-condition-option { min-height: 38px; gap: 5px; padding: 5px; border-radius: 7px; }
+  .gp-condition-option svg { width: 13px; height: 13px; }
+  .gp-condition-option strong { font-size: 9px; }
+  .gp-condition-option small { display: none; }
   .gp-difficulty-card { padding: 7px 9px; }
   .gp-difficulty-top strong { font-size: 11px; }
   .gp-difficulty-top output { font-size: 18px; }
