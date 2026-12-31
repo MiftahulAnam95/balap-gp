@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
+import { createHelmetArms } from './riderHelmetArms.js';
 import { normalizeClass } from './classes.js';
 import { chestContactMargin } from './riderPose.js';
 // Geometri suit/boots dan rig dipakai lintas kelas; atlas dan helm mengikuti rider.
@@ -953,11 +954,31 @@ export async function loadRiderAssets(classId = 'motogp') {
     return { contacts, clearance };
   };
 
+  // Kamera helm memakai subset geometri SUIT ASLI dengan bone/atlas/material yang
+  // sama. Suit penuh, helm, boots dan kerah tetap ada untuk kamera luar, tetapi
+  // disembunyikan hanya pada sudut pandang dari dalam helm.
+  const helmetArms = [];
+  const suitMeshes = [];
+  suit.scene.traverse((object) => { if (object.isSkinnedMesh) suitMeshes.push(object); });
+  for (const object of suitMeshes) {
+    const arms = createHelmetArms(object);
+    if (arms) {
+      object.parent.add(arms);
+      helmetArms.push(arms);
+    }
+  }
+  const exterior = [];
+  root.traverse((object) => {
+    if (object.isMesh && !helmetArms.includes(object)) exterior.push({ mesh: object, visible: object.visible });
+  });
+
   return {
     root,
     pose,
     seatContact,
     paintable,
+    helmetArms,
+    exterior,
     dispose() {
       const geometries = new Set();
       const textures = new Set();

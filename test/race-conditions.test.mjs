@@ -160,7 +160,7 @@ test('foto memperbarui pantulan dengan resolusi lebih tinggi lalu memulihkan ren
   }
 });
 
-test('semprotan ban mengikuti genangan; tetes dan hujan kecil, tembus pandang, lalu memudar', () => {
+test('semburan ban berupa filament air, genangan terbatas memberi volume; hujan lebih deras tanpa garis tebal', () => {
   const track = createTrack('tanjung');
   const fx = new SurfaceFX(new THREE.Scene(), track);
   const spot = puddlesForTrack(track)[1];
@@ -175,10 +175,19 @@ test('semprotan ban mengikuti genangan; tetes dan hujan kecil, tembus pandang, l
     const deepMist = fx.spray.items.length;
     assert.ok(deep > 100 && deepMist > 15, 'ban dalam genangan melempar lebih banyak air');
     assert.equal(fx.drops.mesh.material.transparent, true);
-    assert.ok(fx.drops.mesh.material.opacity < 0.5);
-    assert.equal(fx.drops.expireOnImpact, true, 'tetes air tidak membeku menjadi batu di aspal');
+    assert.equal(fx.drops.mesh.isInstancedMesh, undefined, 'bukan bola/kerikil 3D yang kaku');
+    assert.equal(fx.drops.mesh.geometry.index.count, 6, 'filament billboard bertekstur lunak');
+    assert.match(fx.drops.mesh.material.vertexShader, /velocity/);
+    assert.ok(fx.drops.mesh.material.uniforms.opacity.value < 0.75, 'filament masih tembus pandang');
+    assert.equal(fx.drops.expireOnImpact, true, 'air tidak membeku menjadi batu di aspal');
+    assert.match(fx.spray.mesh.material.fragmentShader, /wisp = exp/, 'mist berupa untaian, bukan cakram asap');
     for (let i = 0; i < deep; i++) {
-      assert.ok(fx.drops.data[i * 21 + 12] <= 0.015, 'ukuran tetes bukan kepingan besar');
+      const o = i * 21;
+      assert.ok(fx.drops.data[o + 12] <= 0.026, 'lebar filament air kecil');
+      assert.ok(fx.drops.data[o + 13] > fx.drops.data[o + 12] * 2, 'tetes memanjang, bukan kepingan besar');
+      const along = fx.drops.data[o + 3] * Math.sin(bike.course) + fx.drops.data[o + 5] * Math.cos(bike.course);
+      assert.ok(along > bike.speed * 0.5 && along < bike.speed * 0.83,
+        'air terbawa aliran ban di belakang motor, tidak langsung tertinggal di belakang kamera');
     }
     fx.clear();
     fx.loc.s = 0; fx.loc.d = 0;
@@ -195,15 +204,31 @@ test('semprotan ban mengikuti genangan; tetes dan hujan kecil, tembus pandang, l
     assert.equal(fx.drops.count, 0, 'tetes hilang saat menyentuh aspal, bukan meninggalkan kerikil air');
     fx.rain.update(1 / 60, bike);
     assert.equal(fx.rain.mesh.visible, true);
+    assert.ok(fx.rain.max >= 800, 'ratusan streak halus membuat guyuran lebih terasa di desktop');
+    assert.ok(fx.rain.lengths.every((length) => length >= 0.23 && length <= 0.52));
     assert.equal(fx.rain.geometry.attributes.position.count, fx.rain.max * 4);
     const alpha = fx.rain.geometry.attributes.fade;
     for (let i = 0; i < fx.rain.max; i++) {
       assert.equal(alpha.getX(i * 4), 0, 'pangkal hujan memudar');
       assert.equal(alpha.getX(i * 4 + 3), 0, 'ujung hujan memudar');
-      assert.ok(alpha.getX(i * 4 + 1) < 0.2, 'bukan garis putih tebal');
+      assert.ok(alpha.getX(i * 4 + 1) < 0.24, 'bukan garis putih tebal');
     }
   } finally {
     fx.dispose();
+  }
+});
+
+test('anggaran partikel perangkat sentuh tetap ringan walau hujan deras', () => {
+  const original = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  const fx = new SurfaceFX(new THREE.Scene(), createTrack('sentul'));
+  try {
+    assert.ok(fx.rain.max >= 500 && fx.rain.max < 600, 'lebih deras daripada sebelumnya, masih dibatasi di mobile');
+    assert.equal(fx.density, 0.55, 'semburan ban mobile berbagi budget lebih hemat');
+    assert.ok(fx.drops.max <= 1200 && fx.spray.max <= 400, 'kolam partikel terikat, tanpa alokasi baru per frame');
+  } finally {
+    fx.dispose();
+    globalThis.matchMedia = original;
   }
 });
 
@@ -234,6 +259,9 @@ test('percikan ban, kabut belakang motor dan hujan hanya hidup di Wet Race; repl
     assert.deepEqual(fx.rain.positions.slice(0, 12), rainBeforePause, 'hujan juga membeku saat jeda');
     fx.emitRivalWater(1 / 30, bike, i, 1);
     assert.equal(fx.rivalWheels.size, 1, 'lawan memakai pool air bersama');
+    fx.emitRivalWater(1 / 30, { ...bike, wheelie: -0.1 }, i, 2);
+    assert.equal(fx.rivalWheels.get(2)[0].acc.water, undefined, 'ban belakang terangkat tidak menyemprot');
+    assert.ok(fx.rivalWheels.get(2)[1].acc.water > 0, 'ban depan yang menapak masih membelah air');
 
     fx.setWet(false);
     assert.equal(fx.drops.count, 0);

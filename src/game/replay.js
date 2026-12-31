@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DOLLY_RATE, dollyDistance, frameSubject, orbitCamera, riderFocus } from './photoMode.js';
 import { keepRiderVisible } from './tvDirector.js';
+import { placeGyroCamera } from './gyroCamera.js';
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 
@@ -661,18 +662,8 @@ export class ReplaySystem {
 
     if (this.mode === 'gyro') {
       const cut = this.justCut;
-      bike.chassis.updateWorldMatrix(true, false);
-      // Kamera gyro di belakang buntut motor menghadap ke depan, cakrawala tetap rata sementara motor rebah ekstrem.
-      this.gyroPos.set(0, 1.24, -1.32).applyMatrix4(bike.chassis.matrixWorld);
-      const fx = Math.sin(s.course);
-      const fz = Math.cos(s.course);
-      const rx = -fz;
-      const rz = fx;
-      const innerShift = s.lean * 0.48;
-      this.gyroLook.set(s.x + fx * 10 + rx * innerShift, 0.84, s.z + fz * 10 + rz * innerShift);
-      camera.position.copy(this.gyroPos);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(this.gyroLook);
+      // Lensa mengikuti socket ekor model, sedangkan horizon melawan roll motor.
+      placeGyroCamera(camera, bike, s, this.gyroPos, this.gyroLook);
       const wantFov = lerp(58, 70, clamp(s.v / 90, 0, 1));
       this.fov = cut ? wantFov : damp(this.fov, wantFov, 4, dt);
       if (Math.abs(camera.fov - this.fov) > 0.01) {

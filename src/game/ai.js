@@ -37,23 +37,27 @@ const BRAKE_BAND = 1.6; // m/s di bawah kurva pengereman tempat rem mulai diteka
 const LAT_FREE = Math.tan(leanLimit(0, 0)) * G;
 const LAT_BRAKED = Math.tan(leanLimit(1, 0)) * G;
 
-/** Gaya lateral yang dipakai AI 100% (m/s^2). Batas fisika ±20; sisanya cadangan koreksi. */
-export const AI_LAT_FULL = 17.2;
-const AI_LAT_CAP = 18.2;
+/** Gaya lateral AI 100% (m/s²); fisika motor memungkinkan ±20, sisanya cadangan koreksi. */
+export const AI_LAT_FULL = 19.15;
+const AI_LAT_BASE = 17.2; // pertahankan karakter 0–80%; peningkatan fokus pada ahli 100%
+const AI_LAT_CAP = 19.45; // termasuk variasi karakter rider, tetap di bawah batas ban
 
 /** Persentase kesulitan (0..100) -> kemampuan. Semakin besar semakin cepat & semakin rapi. */
 export function difficultyProfile(percent) {
   const s = clamp(percent / 100, 0, 1);
-  const pace = lerp(0.64, 1, s); // porsi kecepatan tikungan terhadap AI 100%
+  const pace = lerp(0.64, 1, s);
+  // Keahlian puncak baru terasa pada 82–100%, bukan dengan menaikkan top speed
+  // atau mengejar posisi pemain. Garis/rem/exit lebih presisi, tetap di batas ban.
+  const elite = clamp((s - 0.82) / 0.18, 0, 1) ** 2;
   return {
     skill: s,
-    aLat: AI_LAT_FULL * pace * pace,
-    brake: lerp(0.44, 0.92, s), // porsi kemampuan rem yang berani dipakai (titik rem makin dalam)
+    aLat: AI_LAT_BASE * pace * pace + (AI_LAT_FULL - AI_LAT_BASE) * elite,
+    brake: lerp(0.44, 0.92, s) + 0.035 * elite, // titik rem lebih dalam tanpa rem fiktif
     power: lerp(0.74, 1, clamp(s / 0.7, 0, 1)), // bukaan gas maksimum di trek lurus
-    exit: lerp(0.34, 0.66, s), // gas yang berani dibuka saat masih rebah penuh
-    wander: lerp(0.5, 0.07, s), // m, ketidaktepatan garis
-    noise: lerp(0.032, 0.005, s), // variasi kecepatan tikungan (kesalahan kecil)
-    reaction: lerp(0.5, 0.14, s), // dtk, reaksi saat lampu start padam
+    exit: lerp(0.34, 0.66, s) + 0.03 * elite, // buka gas sambil mulai menegakkan motor
+    wander: lerp(0.5, 0.07, s) - 0.025 * elite, // ketepatan racing line
+    noise: lerp(0.032, 0.005, s) - 0.002 * elite,
+    reaction: lerp(0.5, 0.14, s) - 0.03 * elite,
     fight: lerp(0.06, 0.016, s), // tambahan laju saat membalas salipan
   };
 }
@@ -327,8 +331,11 @@ export class AIDriver {
     // ---- Kemampuan saat ini (kesulitan + karakter + semangat membalas)
     const fire = this.cruise ? 0 : this.fire;
     const pace = (1 + this.paceBias) * (1 + prof.fight * fire * (0.6 + 0.4 * this.aggression));
-    const aLat = this.cruise ? 6.5 : Math.min(AI_LAT_CAP, prof.aLat * pace * pace);
-    const brakeSkill = this.cruise ? 0.4 : Math.min(0.96, prof.brake + 0.05 * fire);
+    // Moto3 punya sudut rebah maksimum lebih kecil (58° vs 64°). Jangan
+    // memaksakan target tikungan MotoGP hingga Honda melebar dari aspal.
+    const classCap = p.classId === 'moto3' ? 18.2 : AI_LAT_CAP;
+    const aLat = this.cruise ? 6.5 : Math.min(classCap, prof.aLat * pace * pace);
+    const brakeSkill = this.cruise ? 0.4 : Math.min(0.98, prof.brake + 0.05 * fire);
     const power = this.cruise ? 0.45 : lerp(prof.power, 1, fire);
 
     // ---- Rencana: kelengkungan jalur yang akan dilalui -> kecepatan tikungan

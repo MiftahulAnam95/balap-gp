@@ -1,4 +1,5 @@
 import { createBikeAssetLoader } from './bikeAssetLoader.js';
+import { TAIL_MOUNT } from './gyroCamera.js';
 // MotoGP Ducati: geometri motor khusus kelas, livery Marc khusus rider,
 // ban Slick MotoGP dari folder shared. Rider fiksi memakai shader recolor.
 import modelUrl from '../../bahan 3d/motogp/bikes/ducati/ducati.gltf?url';
@@ -15,4 +16,6 @@ export const loadDucatiAsset = createBikeAssetLoader({
   name: 'DucatiMotor', modelUrl, binaryUrl, binaryName: 'chassis104.bin',
   textureUrls: { livery: liveryUrl, brake: brakeUrl, cockpit: cockpitUrl, chain: chainUrl, mechanics: mechanicsUrl, rim: rimUrl, tyre: tyreUrl },
   tyreMaterials: ['mat_tyre001_001'],
+  // Ujung cowling belakang, ikut roll, suspensi, dan wheelie chassis.
+  virtualSockets: { tail: TAIL_MOUNT.motogp },
 });
