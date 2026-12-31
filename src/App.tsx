@@ -71,7 +71,7 @@ function LandscapeGate() {
           Putar ke landscape
         </h1>
         <p id="rotate-description" className="mt-3 text-[13px] leading-relaxed text-mute">
-          Balap GP dimainkan dalam orientasi mendatar. Putar perangkat Anda untuk melanjutkan.
+          GPART Racing dimainkan dalam orientasi mendatar. Putar perangkat Anda untuk melanjutkan.
         </p>
       </div>
     </section>

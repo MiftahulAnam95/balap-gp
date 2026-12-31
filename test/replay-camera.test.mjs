@@ -10,6 +10,7 @@ import { TAIL_MOUNT } from '../src/game/gyroCamera.js';
 import { keepRiderVisible } from '../src/game/tvDirector.js';
 import { AIDriver } from '../src/game/ai.js';
 import { Sightline } from '../src/game/sightline.js';
+import { mockImageElement } from './helpers/mockImageElement.mjs';
 
 // Sirkuit dibangun sungguhan di Node: canvas dan pemanggangan langit WebGL diganti tiruan.
 const gradient = { addColorStop() {} };
@@ -22,7 +23,10 @@ const context = new Proxy({}, {
   },
   set: () => true,
 });
-globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
+globalThis.document = {
+  createElement: () => ({ width: 0, height: 0, getContext: () => context }),
+  createElementNS: (_namespace, tag) => tag === 'img' ? mockImageElement() : null,
+};
 THREE.CubeCamera.prototype.update = () => {};
 THREE.PMREMGenerator.prototype.fromScene = () => ({ texture: null, dispose() {} });
 THREE.PMREMGenerator.prototype.dispose = () => {};

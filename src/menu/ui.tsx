@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { ArrowLeft, Check, Flag, Gauge } from "lucide-react";
+import gpartRacingLogo from "../assets/gpart-racing.png";
 import { classLabel, type RacingClass } from "../game/classes.js";
+
+export { gpartRacingLogo };
 
 export type RiderDisplay = {
   id: string;
@@ -21,24 +24,10 @@ export type TrackDisplay = {
   record: number | null;
 };
 
-export function BrandMark({ compact = false }: { compact?: boolean }) {
-  return (
-    <span className={`gp-brand-mark ${compact ? "is-compact" : ""}`} aria-hidden="true">
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
-export function BrandWordmark({ compact = false, edition = false }: { compact?: boolean; edition?: boolean }) {
+export function BrandWordmark({ compact = false }: { compact?: boolean }) {
   return (
     <span className={`gp-brand ${compact ? "is-compact" : ""}`}>
-      <BrandMark compact={compact} />
-      <span className="gp-brand-copy">
-        <strong className="wide">BALAP <em>GP</em></strong>
-        <small>{edition ? "MOTOGP / MOTO3" : "MOTORCYCLE RACING"}</small>
-      </span>
+      <img className="gp-brand-logo" src={gpartRacingLogo} alt="GPART Racing" width={1200} height={299} />
     </span>
   );
 }

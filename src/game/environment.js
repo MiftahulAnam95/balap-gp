@@ -573,6 +573,9 @@ export function buildEnvironment(track, renderer, scene) {
   banB.name = 'RAJAWALI TYRES';
   const banC = lit({ map: rep(TX.bannerTexture('VOLTARA', '#ff3d14', '#ffffff')), roughness: 0.6 });
   const banners = [banA, banB, banC];
+  // Khusus dinding pemisah pit dan trek; sponsor lain di tribun/gedung tetap utuh.
+  const pitwallSponsor = lit({ map: TX.pitwallSponsorTexture(), roughness: 0.6 });
+  pitwallSponsor.name = 'GPART.ID · @grandprixart.id';
 
   const inSpan = (span, s, pad = 0) => {
     if (!span) return false;
@@ -648,12 +651,12 @@ export function buildEnvironment(track, renderer, scene) {
         const pwTop = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 1.05, uvAlong: 3, skip: noWall }), concrete);
         pwTop.name = 'Pitwall top';
         pwTop.castShadow = true;
-        // Satu sponsor biru menyelimuti kedua sisi pitwall dari entry hingga exit.
-        // Setiap logo menempati ~8 m; sisi pit dibalik agar teks tidak tercermin.
-        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 0, uvAlong: 8, skip: noWall, vertical: true }), banB);
+        // Logo GPART.ID dan @grandprixart.id memenuhi kedua sisi pitwall.
+        // Satu panel ~5,4 m mengikuti aspek gambar; UV sisi pit dibalik agar tulisan tidak tercermin.
+        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 0, uvAlong: 5.4, skip: noWall, vertical: true }), pitwallSponsor);
         pwTrackSide.name = 'Pitwall track face';
         pwTrackSide.castShadow = true;
-        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], { ya: 0, yb: 1.05, uvAlong: 8, skip: noWall, vertical: true, reverseUv: true }), banB);
+        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], { ya: 0, yb: 1.05, uvAlong: 5.4, skip: noWall, vertical: true, reverseUv: true }), pitwallSponsor);
         pwPitSide.name = 'Pitwall pit face';
         pwPitSide.castShadow = true;
         // Tiang & pagar pengaman tipis di atas pitwall, serta bantalan ujung masuk dan keluar pitwall.
@@ -688,7 +691,8 @@ export function buildEnvironment(track, renderer, scene) {
           mesh(fg, new THREE.MeshBasicMaterial({ map: TX.fenceTexture(), transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }), false);
         }
         for (const sEnd of [pit.sWall0, pit.sWall1]) {
-          batch.add(banB, box(1.2, 1.15, 0.85, 0, 0.575, 0), frameAt(sEnd, -11.1));
+          // Ujung pendek dinding beton polos, bukan potongan sponsor lama.
+          batch.add(concrete, box(1.2, 1.15, 0.85, 0, 0.575, 0), frameAt(sEnd, -11.1));
         }
       } else {
         const gap = 8;

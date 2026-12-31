@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** Semua tekstur digambar di canvas: tidak ada aset eksternal yang perlu diunduh. */
+/** Tekstur prosedural digambar di canvas; sponsor pitwall memakai gambar lokal yang disediakan. */
 
 const FONT = '"Plus Jakarta Sans Variable", "Arial Black", sans-serif';
 
@@ -333,6 +333,15 @@ export function boardAtlas() {
   x.fillStyle = '#454b53';
   for (let i = 0; i < 4; i++) x.fillRect(i * 256 + 10, y, 14, H);
   return toTexture(c, { repeat: false, aniso: 16 });
+}
+
+/** Gambar sponsor dari unggahan, diulang sepanjang kedua muka pitwall. */
+export function pitwallSponsorTexture() {
+  const texture = new THREE.TextureLoader().load(new URL('../assets/gpart-pitwall.png', import.meta.url).href);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.anisotropy = 16;
+  return texture;
 }
 
 export function bannerTexture(name, bg, fg, w = 1024, h = 160) {
