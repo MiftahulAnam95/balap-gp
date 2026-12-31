@@ -9,6 +9,11 @@ const smooth = (x, a, b) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Putaran grip gas (rad). Throttle fisika sudah dihaluskan, termasuk saat rev di grid. */
+export function throttleTwist(throttle = 0) {
+  return clamp(throttle, 0, 1) * 0.48;
+}
+
 /** Perbedaan pose Honda Moto3; MotoGP tetap memakai sudut aslinya. */
 export function classPoseOffset(classId, tuck, brake) {
   if (classId !== 'moto3') return { torsoPitch: 0, headPitch: 0 };

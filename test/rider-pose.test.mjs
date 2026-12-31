@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection } from '../src/game/riderPose.js';
+import { classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, throttleTwist } from '../src/game/riderPose.js';
+
+test('putaran grip gas mengikuti bukaan throttle, termasuk rev di grid tanpa kecepatan', () => {
+  assert.equal(throttleTwist(0), 0);
+  assert.equal(throttleTwist(0.5), 0.24);
+  assert.equal(throttleTwist(1), 0.48);
+  assert.equal(throttleTwist(1.5), throttleTwist(1), 'gas dibatasi pada sudut maksimal');
+  assert.equal(throttleTwist(-1), 0, 'melepas gas kembali ke posisi awal');
+  // Animasi hanya membaca throttle; speed = 0 tetap menghasilkan putaran penuh.
+  assert.ok(throttleTwist(1) > throttleTwist(0));
+});
 
 test('helm Moto3 menunduk saat idle dan lebih dalam saat tuck; pengereman tegak, MotoGP tetap', () => {
   assert.deepEqual(classPoseOffset('motogp', 0, 0), { torsoPitch: 0, headPitch: 0 });
