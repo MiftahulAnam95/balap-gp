@@ -84,6 +84,25 @@ export class PostFX {
           c *= 1. - dot(v, v) * .34;
           gl_FragColor = vec4(c, 1.);
           #include <tonemapping_fragment>
+          // Warna filmis setelah ACES, sebelum konversi sRGB: aspal sedikit lebih
+          // dalam, tetapi motor/rider punya pemisahan highlight-bayangan lebih kuat.
+          // Alpha pada render target = 0 untuk motor/rider; interpolasi di tepi
+          // siluet supaya grade tidak membuat garis/halo saat blur dan foto panning.
+          vec3 film = clamp(gl_FragColor.rgb, 0., 1.);
+          float subject = 1. - smoothstep(.08, .92, base.a);
+          float lightness = dot(film, vec3(.2126, .7152, .0722));
+          float shadowDetail = smoothstep(.015, .1, lightness);
+          film += (film - .5) * (4. * film * (1. - film)) * (.12 + .08 * subject) * shadowDetail;
+          float neutral = dot(film, vec3(.2126, .7152, .0722));
+          // Merah suit/fairing tetap dalam gamut: saturasi berlebihan memotong
+          // kanal hijau/biru sampai nol dan menghilangkan detail teksturnya.
+          film = mix(vec3(neutral), film, 1.05 - .15 * subject);
+          float shade = 1. - smoothstep(.08, .6, neutral);
+          float gleam = smoothstep(.55, .95, neutral);
+          film *= vec3(1. - .015 * shade + .018 * gleam,
+                       1. - .005 * shade + .004 * gleam,
+                       1. + .012 * shade - .012 * gleam);
+          gl_FragColor.rgb = clamp(film, 0., 1.);
           #include <colorspace_fragment>
         }`,
     });

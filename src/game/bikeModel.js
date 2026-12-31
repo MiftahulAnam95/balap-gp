@@ -6,7 +6,7 @@ import { loadDucatiAsset } from './ducatiModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, throttleTwist } from './riderPose.js';
+import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, throttleTwist } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
 
@@ -52,14 +52,6 @@ export const BRAKE_POSE = {
   hipLift: 0.006, // bokong tetap menekan jok, tidak terangkat
   hipForward: 0.025, // sedikit maju ke tangki, bukan meluncur ke depan
 };
-
-/**
- * Start dari idle: kaki kiri (kaki pengoper gigi) diangkat ke pijakan lebih dulu,
- * kaki kanan baru menyusul setelah jeda ini. Satuan detik.
- */
-const FOOT_LIFT_DELAY = 0.32;
-/** Lama kaki kanan menyusul dari aspal ke pijakan setelah jeda di atas (detik). */
-const FOOT_LIFT_TIME = 0.34;
 
 /**
  * Peta tinggi permukaan atas motor aset (ruang lokal `body`) untuk kontak dada & helm
@@ -368,21 +360,21 @@ export class BikeModel {
       return m;
     };
     this.M = {
-      livery: mat({ map: TX.liveryTexture(), roughness: 0.36, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08 }, THREE.MeshPhysicalMaterial),
+      livery: mat({ map: TX.liveryTexture(), roughness: 0.28, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08 }, THREE.MeshPhysicalMaterial),
       carbon: mat({ color: 0x14161a, roughness: 0.42, metalness: 0.2 }),
       black: mat({ color: 0x0b0c0f, roughness: 0.75 }),
       alloy: mat({ color: 0xa9adb3, roughness: 0.34, metalness: 0.95 }),
       engine: mat({ color: 0x4a4d53, roughness: 0.5, metalness: 0.75 }),
       titan: mat({ color: 0xb39a86, roughness: 0.28, metalness: 1 }),
       gold: mat({ color: 0xd09a3a, roughness: 0.3, metalness: 0.95 }),
-      tyre: mat({ color: 0x17181a, roughness: 0.72 }),
+      tyre: mat({ color: 0x17181a, roughness: 0.9 }),
       stripe: mat({ color: 0xffd21c, roughness: 0.8 }),
       rim: mat({ color: 0xff3d14, roughness: 0.4, metalness: 0.4 }),
       disc: mat({ color: 0x3a3c40, roughness: 0.5, metalness: 0.7, emissive: 0xff3a08, emissiveIntensity: 0 }),
-      suit: mat({ map: TX.suitBackTexture(), roughness: 0.55 }),
+      suit: mat({ map: TX.suitBackTexture(), roughness: 0.48 }),
       white: mat({ color: 0xf4f2ec, roughness: 0.5 }),
       hot: mat({ color: 0xff3d14, roughness: 0.5 }),
-      helmet: mat({ map: TX.helmetTexture(), roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }, THREE.MeshPhysicalMaterial),
+      helmet: mat({ map: TX.helmetTexture(), roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.05 }, THREE.MeshPhysicalMaterial),
       visor: mat({ color: 0x0c1420, roughness: 0.06, metalness: 0.9 }),
       rain: mat({ color: 0x300404, emissive: 0xff1200, emissiveIntensity: 0.6 }),
     };
@@ -1312,7 +1304,7 @@ export class BikeModel {
         ? Math.min(10, this.footClock + dt)
         : Math.max(0, this.footClock - dt * 2.5);
     }
-    const rightLift = THREE.MathUtils.smoothstep(this.footClock, FOOT_LIFT_DELAY, FOOT_LIFT_DELAY + FOOT_LIFT_TIME);
+    const rightLift = startRightFootLift(this.footClock);
     const assetArms = [];
     const assetLegs = [];
     // Sumbu dari grip kiri ke kanan ikut belok bersama setang aset. Fallback
@@ -1370,8 +1362,8 @@ export class BikeModel {
       const { open, dangle } = legWavePhases(waveRaw);
 
       // Saat idle/start, kedua kaki turun dari footpeg. Begitu motor melaju, kaki kiri
-      // (i = 0, sisi +x) langsung naik ke posisi balap, sedangkan kaki kanan menunggu
-      // gerbang `rightLift` sehingga baru terangkat setelah jeda start.
+      // (i = 0, sisi +x) langsung naik ke posisi balap. Kaki kanan mulai menyusul
+      // setelah jeda start, melayang 0,3 dtk di tengah sebelum menapak footpeg.
       const idle = 1 - liftNow * (i === 0 ? 1 : rightLift);
       // Basis balap dari socket footpeg motor bila tersedia, agar sepatu aset
       // benar-benar menapak footpeg motor aset.

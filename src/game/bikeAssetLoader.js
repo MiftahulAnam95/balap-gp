@@ -31,8 +31,8 @@ function glassMaterial(name, opacity) {
 function materialFor(name, textures, tyreNames) {
   if (name === 'mat_livery001') {
     const material = new THREE.MeshPhysicalMaterial({
-      map: textures.livery, color: 0xffffff, roughness: 0.34,
-      metalness: 0.12, clearcoat: 1, clearcoatRoughness: 0.1,
+      map: textures.livery, color: 0xffffff, roughness: 0.28,
+      metalness: 0.09, clearcoat: 1, clearcoatRoughness: 0.08,
     });
     material.name = name;
     material.vertexColors = false;
@@ -43,7 +43,7 @@ function materialFor(name, textures, tyreNames) {
   if (name === 'mat_glass001') return glassMaterial(name, 0.28);
   if (name === 'mat_innerglass001') return glassMaterial(name, 0.18);
   if (tyreNames.has(name))
-    return opaqueMaterial(name, { map: textures.tyre, color: 0xffffff, roughness: 0.82, metalness: 0.04 });
+    return opaqueMaterial(name, { map: textures.tyre, color: 0xffffff, roughness: 0.9, metalness: 0 });
 
   const palette = {
     mat_cockpit001: { map: textures.cockpit, color: 0xffffff, roughness: 0.36, metalness: 0.18 },

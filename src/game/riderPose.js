@@ -14,6 +14,20 @@ export function throttleTwist(throttle = 0) {
   return clamp(throttle, 0, 1) * 0.48;
 }
 
+// Kaki kiri tetap naik lebih dulu. Kaki kanan mulai naik pada waktu yang sama
+// seperti semula, lalu bertahan di udara 0,3 detik sebelum duduk di footpeg.
+export const START_RIGHT_FOOT_DELAY = 0.32;
+export const START_RIGHT_FOOT_TRAVEL = 0.34;
+export const START_RIGHT_FOOT_HOVER = 0.3;
+
+export function startRightFootLift(clock) {
+  const mid = START_RIGHT_FOOT_DELAY + START_RIGHT_FOOT_TRAVEL / 2;
+  // Dua langkah dengan turunan nol di perbatasannya: tidak ada sentakan ketika
+  // boot berhenti melayang ataupun ketika lanjut ke pijakan.
+  return 0.52 * smooth(clock, START_RIGHT_FOOT_DELAY, mid)
+    + 0.48 * smooth(clock, mid + START_RIGHT_FOOT_HOVER, mid + START_RIGHT_FOOT_HOVER + START_RIGHT_FOOT_TRAVEL / 2);
+}
+
 /** Perbedaan pose Honda Moto3; MotoGP tetap memakai sudut aslinya. */
 export function classPoseOffset(classId, tuck, brake) {
   if (classId !== 'moto3') return { torsoPitch: 0, headPitch: 0 };
