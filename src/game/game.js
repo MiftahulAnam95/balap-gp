@@ -66,7 +66,9 @@ export class Game {
     sc.near = 1;
     sc.far = 260;
     this.scene.add(sun, sun.target);
-    this.scene.add(new THREE.HemisphereLight(0xbcd6f0, 0x6b7152, 0.55));
+    // Fill lebih redup: bidang yang membelakangi matahari pada suit dan fairing
+    // mempertahankan detail tetapi tidak menjadi abu-abu rata seperti overcast.
+    this.scene.add(new THREE.HemisphereLight(0xbcd6f0, 0x535b5b, 0.37));
 
     this.bike = new BikeModel(findRider(this.riderId, this.classId));
     this.scene.add(this.bike.root);

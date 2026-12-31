@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chestContactMargin, classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, throttleTwist } from '../src/game/riderPose.js';
+import { chestContactMargin, classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, throttleTwist } from '../src/game/riderPose.js';
 
 test('putaran grip gas mengikuti bukaan throttle, termasuk rev di grid tanpa kecepatan', () => {
   assert.equal(throttleTwist(0), 0);
@@ -10,6 +10,36 @@ test('putaran grip gas mengikuti bukaan throttle, termasuk rev di grid tanpa kec
   assert.equal(throttleTwist(-1), 0, 'melepas gas kembali ke posisi awal');
   // Animasi hanya membaca throttle; speed = 0 tetap menghasilkan putaran penuh.
   assert.ok(throttleTwist(1) > throttleTwist(0));
+});
+
+test('kaki kanan naik dengan jeda melayang 0,3 detik di tengah sebelum menapak pijakan', () => {
+  const { abs } = Math;
+  const mid = START_RIGHT_FOOT_DELAY + START_RIGHT_FOOT_TRAVEL / 2;
+  const end = mid + START_RIGHT_FOOT_HOVER + START_RIGHT_FOOT_TRAVEL / 2;
+  assert.equal(START_RIGHT_FOOT_HOVER, 0.3);
+  assert.equal(startRightFootLift(START_RIGHT_FOOT_DELAY - 0.01), 0, 'belum mulai naik sebelum jeda asli');
+  assert.ok(startRightFootLift(START_RIGHT_FOOT_DELAY + 0.04) > 0, 'mulai naik seperti semula');
+  assert.ok(abs(startRightFootLift(mid) - 0.52) < 1e-9, 'sudah terangkat dari aspal pada titik melayang');
+  for (let t = START_RIGHT_FOOT_DELAY; t <= mid; t += 1 / 120) {
+    const oldProgress = (t - START_RIGHT_FOOT_DELAY) / START_RIGHT_FOOT_TRAVEL;
+    const oldLift = oldProgress * oldProgress * (3 - 2 * oldProgress);
+    assert.ok(startRightFootLift(t) >= oldLift - 1e-9,
+      'gerak awal tidak lebih lambat dari animasi semula (bukan memperpanjang waktu menapak)');
+  }
+  for (const t of [mid, mid + 0.1, mid + 0.2, mid + START_RIGHT_FOOT_HOVER]) {
+    assert.ok(abs(startRightFootLift(t) - 0.52) < 1e-9, `tetap melayang pada t=${t}`);
+  }
+  assert.ok(abs(end - (START_RIGHT_FOOT_DELAY + START_RIGHT_FOOT_TRAVEL + START_RIGHT_FOOT_HOVER)) < 1e-9);
+  assert.equal(startRightFootLift(end), 1, 'baru menapak footpeg setelah tambahan 0,3 detik');
+  assert.ok(startRightFootLift(START_RIGHT_FOOT_DELAY + START_RIGHT_FOOT_TRAVEL) < 1,
+    'pada waktu selesai sebelumnya, kaki kini masih melayang');
+  let previous = 0;
+  for (let t = START_RIGHT_FOOT_DELAY; t <= end + 0.05; t += 1 / 120) {
+    const next = startRightFootLift(t);
+    assert.ok(next >= previous - 1e-10 && next <= 1, 'pose harus kontinu dan tidak berbalik saat naik');
+    previous = next;
+  }
+  assert.equal(startRightFootLift(10), 1);
 });
 
 test('helm Moto3 menunduk saat idle dan lebih dalam saat tuck; pengereman tegak, MotoGP tetap', () => {

@@ -191,7 +191,7 @@ function makeSky(renderer, scene) {
   const pm = new THREE.PMREMGenerator(renderer);
   const env = pm.fromScene(tmp, 0, 0.1, 50);
   scene.environment = env.texture;
-  scene.environmentIntensity = 0.72;
+  scene.environmentIntensity = 0.58; // pantulan langit tidak menutupi kontras bayangan pada motor
   pm.dispose();
   sky.geometry.dispose();
   mat.dispose();
@@ -264,7 +264,9 @@ export function buildEnvironment(track, renderer, scene) {
   const asphalt = TX.asphaltTexture();
   const bump = TX.asphaltBump();
   bump.repeat.set(2, 2);
-  const roadMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.6, vertexColors: true, roughness: 0.84, color: 0xd2d0cc });
+  // Grafit biru-abu: aspal balap lebih gelap daripada pit/runoff sehingga warna
+  // motor dan rider tetap terbaca seperti pada foto lintasan siang hari.
+  const roadMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.6, vertexColors: true, roughness: 0.84, color: 0xa5afb9 });
   // Garis balap lebih gelap karena karet ban, terutama di zona rem dan tikungan.
   const road = ribbon(track, () => -HALF_WIDTH, () => HALF_WIDTH, {
     cols: 14,

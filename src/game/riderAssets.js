@@ -69,7 +69,13 @@ const FINGER_CURL = [
 ];
 
 function makeMaterial(source, kind, texture) {
-  const material = source.clone();
+  const glossy = kind === 'suit' || kind === 'helmet';
+  const material = glossy ? new THREE.MeshPhysicalMaterial() : source.clone();
+  if (glossy) {
+    // Aset berangkat dari MeshStandardMaterial. Salin sifat standar dahulu;
+    // MeshPhysicalMaterial.copy() mensyaratkan sumber yang juga Physical.
+    THREE.MeshStandardMaterial.prototype.copy.call(material, source);
+  }
   material.name = source.name;
   material.vertexColors = false;
   material.transparent = false;
@@ -80,11 +86,18 @@ function makeMaterial(source, kind, texture) {
   material.map = texture;
   material.color.set(0xffffff);
   if (kind === 'suit') {
-    material.roughness = 0.55;
-    material.metalness = 0.05;
-  } else {
     material.roughness = 0.48;
-    material.metalness = 0.15;
+    material.metalness = 0;
+    material.clearcoat = 0.6; // pantulan tipis pada lipatan kulit suit
+    material.clearcoatRoughness = 0.22;
+  } else if (kind === 'helmet') {
+    material.roughness = 0.28;
+    material.metalness = 0.04;
+    material.clearcoat = 1;
+    material.clearcoatRoughness = 0.1;
+  } else {
+    material.roughness = kind === 'visor' ? 0.3 : 0.44;
+    material.metalness = kind === 'visor' ? 0.2 : 0.08;
   }
   material.needsUpdate = true;
   return material;
