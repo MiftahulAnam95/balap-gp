@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
 import { normalizeClass } from './classes.js';
+import { chestContactMargin } from './riderPose.js';
 // Geometri suit/boots dan rig dipakai lintas kelas; atlas dan helm mengikuti rider.
 import suitModelUrl from '../../bahan 3d/shared/suit/suit001_male.gltf?url';
 import suitBinaryUrl from '../../bahan 3d/shared/suit/suit001_male.bin?url';
@@ -503,13 +504,13 @@ export async function loadRiderAssets(classId = 'motogp') {
    * Celah terkecil vertex dada ke permukaan motor (surface.toLocal: dunia -> ruang peta,
    * surface.height: tinggi permukaan). Titik terburuk disimpan di worstPoint (dunia).
    */
-  const lowestOf = (groups, surface) => {
+  const lowestOf = (groups, surface, contactMargin = surface.margin) => {
     let best = Infinity;
     let bx = 0;
     let by = 0;
     let bz = 0;
     // Titik lebih tinggi dari puncak motor + margin tidak mungkin perlu dikoreksi.
-    const ceiling = surface.maxHeight + Math.max(0, surface.margin);
+    const ceiling = surface.maxHeight + Math.max(0, contactMargin);
     for (const { mesh, positions, indices, weights, matrices, used } of groups) {
       const { bones, boneInverses } = mesh.skeleton;
       for (const bone of used)
@@ -542,7 +543,7 @@ export async function loadRiderAssets(classId = 'motogp') {
     worstPoint.set(bx, by, bz).applyMatrix4(surface.toWorld);
     return best;
   };
-  const lowestChest = (surface) => lowestOf(chestGroups, surface);
+  const lowestChest = (surface, contactMargin) => lowestOf(chestGroups, surface, contactMargin);
   /** Celah titik terendah panggul ke jok; dipakai koreksi tinggi pinggul di BikeModel. */
   const seatContact = (surface) => ({ clear: lowestOf(pelvisGroups, surface), point: worstPoint.clone() });
   /** Celah terkecil helm/visor (termasuk dagu) ke permukaan motor. */
@@ -666,18 +667,18 @@ export async function loadRiderAssets(classId = 'motogp') {
     // titik di depannya kira-kira sejauh jarak-depan x sudut, jadi 2-4 iterasi sudah presisi.
     const margin = surface?.margin ?? 0.005;
     const inverseFrame = frameQuaternion.clone().invert();
-    const resolveContact = (bone, lowest, refine = false) => {
-      let clear = lowest(surface);
+    const resolveContact = (bone, lowest, refine = false, contactMargin = margin) => {
+      let clear = lowest(surface, contactMargin);
       let lift = 0;
-      for (let iteration = 0; iteration < 5 && clear < margin; iteration++) {
+      for (let iteration = 0; iteration < 5 && clear < contactMargin; iteration++) {
         const pivot = bone.getWorldPosition(new THREE.Vector3());
         const forward = worstPoint.clone().sub(pivot).applyQuaternion(inverseFrame).z;
         if (forward < 0.02) break; // titik di belakang pivot tidak bisa diangkat dengan pitch
-        const angle = THREE.MathUtils.clamp((margin - clear) / forward + 0.001, 0, 0.3);
+        const angle = THREE.MathUtils.clamp((contactMargin - clear) / forward + 0.001, 0, 0.3);
         const before = refine ? bone.getWorldQuaternion(new THREE.Quaternion()) : null;
         applySpineDelta(bone, -angle, 0, 0);
-        const nextClear = lowest(surface);
-        if (refine && nextClear > margin + 0.01) {
+        const nextClear = lowest(surface, contactMargin);
+        if (refine && nextClear > contactMargin + 0.002) {
           // Helm kecil Moto3 sering melompat 3–5 cm dari windscreen saat satu
           // langkah 0,3 rad melewati batas geometri. Cari rotasi TERKECIL yang
           // aman agar kepala tetap menunduk tanpa menembus kaca/tangki.
@@ -687,12 +688,12 @@ export async function loadRiderAssets(classId = 'motogp') {
             const mid = (lo + hi) * 0.5;
             setWorldQuaternion(bone, before, temporary);
             applySpineDelta(bone, -mid, 0, 0);
-            if (lowest(surface) >= margin) hi = mid;
+            if (lowest(surface, contactMargin) >= contactMargin) hi = mid;
             else lo = mid;
           }
           setWorldQuaternion(bone, before, temporary);
           applySpineDelta(bone, -hi, 0, 0);
-          clear = lowest(surface);
+          clear = lowest(surface, contactMargin);
           lift += hi;
         } else {
           lift += angle;
@@ -703,7 +704,7 @@ export async function loadRiderAssets(classId = 'motogp') {
     };
     const clearance = { chest: Infinity, helmet: Infinity, chestLift: 0, helmetLift: 0 };
     if (surface && spine01Bone && chestGroups.length) {
-      const result = resolveContact(spine01Bone, lowestChest);
+      const result = resolveContact(spine01Bone, lowestChest, false, chestContactMargin(classId, hang, margin));
       clearance.chest = result.clear;
       clearance.chestLift = result.lift;
     }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, throttleTwist } from '../src/game/riderPose.js';
+import { chestContactMargin, classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, throttleTwist } from '../src/game/riderPose.js';
 
 test('putaran grip gas mengikuti bukaan throttle, termasuk rev di grid tanpa kecepatan', () => {
   assert.equal(throttleTwist(0), 0);
@@ -22,6 +22,22 @@ test('helm Moto3 menunduk saat idle dan lebih dalam saat tuck; pengereman tegak,
   assert.ok(tuck.headPitch > halfway.headPitch && halfway.headPitch > idle.headPitch);
   assert.ok(tuck.torsoPitch > halfway.torsoPitch && halfway.torsoPitch > idle.torsoPitch);
   assert.equal(classPoseOffset('moto3', 0, 1).headPitch, 0, 'helm kembali naik saat mengerem');
+});
+
+test('celah dada Moto3 naik mulus dan simetris saat masuk/keluar tikungan, MotoGP tetap', () => {
+  const base = 0.005;
+  for (const lean of [-1, -0.35, -0.1, 0, 0.1, 0.35, 1]) {
+    assert.equal(chestContactMargin('motogp', lean, base), base);
+    assert.equal(chestContactMargin('moto3', lean, base), chestContactMargin('moto3', -lean, base));
+  }
+  assert.equal(chestContactMargin('moto3', 0, base), base, 'posisi tegak tidak berubah');
+  assert.equal(chestContactMargin('moto3', 0.35, base), base + 0.03);
+  let previous = base;
+  for (let hang = 0; hang <= 0.35; hang += 0.005) {
+    const next = chestContactMargin('moto3', hang, base);
+    assert.ok(next >= previous && next - previous < 0.001, `tidak boleh ada lompatan saat hang=${hang}`);
+    previous = next;
+  }
 });
 
 test('leg wave opens the knee before the foot leaves the peg', () => {

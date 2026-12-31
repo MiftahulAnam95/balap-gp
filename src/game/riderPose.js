@@ -25,6 +25,16 @@ export function classPoseOffset(classId, tuck, brake) {
   };
 }
 
+/**
+ * Moto3: beri dada sedikit ruang dari tangki ketika mulai hang-off. Koreksi badan
+ * dari pinggul berlangsung sebelum helm menyentuh kaca depan, sehingga leher
+ * tidak perlu mendadak mengangkat helm. Ramp simetris saat masuk/keluar tikungan;
+ * posisi tegak dan MotoGP tetap memakai celah kontak semula.
+ */
+export function chestContactMargin(classId, hang, margin) {
+  return margin + (classId === 'moto3' ? 0.03 * smooth(Math.abs(hang), 0.02, 0.35) : 0);
+}
+
 /** Jarak vertikal pusat pinggul ke titik terendah panggul, mengecil saat badan menunduk. */
 export function seatButtDrop(torsoPitch) {
   // Dibatasi: saat badan tegak (mengerem) bokong menggantung tepat di bawah
