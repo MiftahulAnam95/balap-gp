@@ -11,9 +11,9 @@ const TRACKS = ['tanjung', 'samudra', 'sentul'];
 const RIDERS = ['P', 'A', 'B', 'C', 'D', 'E'].map((id, i) => ({ id, name: `Rider ${id}`, number: i + 1, main: '#000000', accent: '#ffffff' }));
 
 /** Satu AI sendirian: `laps` lap terbang setelah melintas garis start. */
-function soloLaps(track, percent, laps = 1) {
-  const p = new BikePhysics(track);
-  const ai = new AIDriver(track, p, { percent, seed: 7 });
+function soloLaps(track, percent, laps = 1, { classId = 'motogp', seed = 7, paceBias = 0 } = {}) {
+  const p = new BikePhysics(track, classId);
+  const ai = new AIDriver(track, p, { percent, seed, paceBias });
   p.placeAt(track.length - 20, 0);
   let prevS = p.loc.s;
   let prog = -20;
@@ -106,6 +106,27 @@ test('semakin besar persentase kesulitan, semakin cepat lap AI', () => {
     }
     // Rentang yang berarti bagi pemain: 0% minimal 15% lebih lambat daripada 100%.
     assert.ok(laps[0] > laps[4] * 1.15, `${id}: rentang ${laps[0].toFixed(1)} vs ${laps[4].toFixed(1)}`);
+  }
+});
+
+test('AI 100% memberi tantangan nyata di semua trek tanpa keluar aspal, juga pada motor Moto3', () => {
+  const limits = { tanjung: 85.5, samudra: 94.5, sentul: 85.5 };
+  for (const id of TRACKS) {
+    const track = createTrack(id);
+    const skilled = soloLaps(track, 100);
+    const advanced = soloLaps(track, 90);
+    assert.ok(skilled.times[0] < advanced.times[0] - 1.5,
+      `${id}: level 100% ${skilled.times[0].toFixed(2)} dtk, 90% ${advanced.times[0].toFixed(2)} dtk`);
+    assert.ok(skilled.times[0] < limits[id], `${id}: batas waktu kompetitif ${limits[id]} dtk`);
+    for (const classId of ['motogp', 'moto3']) {
+      // Variasi seed & kecepatan karakter balapan: tidak boleh mengejar lap dengan
+      // menabrak wall atau melintasi rumput. Input tetap lewat BikePhysics.
+      for (const seed of [7, 103]) {
+        const r = soloLaps(track, 100, 1, { classId, seed, paceBias: 0.014 });
+        assert.ok(r.times.length === 1 && r.off < 0.05 && r.wall === 0,
+          `${id} ${classId} seed ${seed}: lap=${r.times[0]}, off=${r.off.toFixed(2)}, wall=${r.wall}`);
+      }
+    }
   }
 });
 
@@ -276,6 +297,20 @@ test('rider yang lebih cepat menyalip dari posisi buncit; yang disalip membalas'
     // Rombongan tetap rapi walau saling menyalip.
     off.forEach((s, i) => assert.ok(s < 2, `${id}: rider ${i} ${s.toFixed(1)} dtk di luar aspal`));
     wall.forEach((s, i) => assert.ok(s < 0.5, `${id}: rider ${i} menyentuh pagar`));
+  }
+});
+
+test('Quick Race 100% mengalahkan pemain AI 85% dengan lap nyata, tanpa rubber-band, grass, atau pagar', () => {
+  for (const id of TRACKS) {
+    const { race, off, wall, contacts } = runRace(id, { laps: 2, difficulty: 100, gridPos: 6, autoPlayer: 85 });
+    assert.ok(race.done && race.player.position >= 4, `${id}: pemain 85% tetap ditantang lawan 100%`);
+    assert.ok(race.order[0].bestLap < race.player.bestLap - 2,
+      `${id}: rival ${race.order[0].bestLap?.toFixed(2)} dtk vs pemain ${race.player.bestLap?.toFixed(2)} dtk`);
+    assert.ok(off.every((seconds) => seconds < 0.05) && wall.every((seconds) => seconds === 0),
+      `${id}: tidak menempuh jalan pintas lewat grass atau menabrak pagar`);
+    assert.ok(contacts <= 5, `${id}: tidak menabrak pemain demi menyalip`);
+    assert.ok(race.riders.slice(1).every((r) => r.driver.percent === 100 && r.physics.assist === false),
+      'AI hanya memberi input pada BikePhysics, bukan menyesuaikan kekuatan dari posisi pemain');
   }
 });
 

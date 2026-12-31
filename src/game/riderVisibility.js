@@ -1,20 +1,27 @@
 /**
- * Rider glTF tetap utuh di chase/replay; di kamera helm disembunyikan agar kepala
- * tidak menutupi lensa. Lengan prosedural mengikuti socket grip motor aset sehingga
- * pergelangan dan sarung tangan masih bisa dirender tanpa helm/torso di depannya.
+ * Kamera helm hanya menggambar lengan bawah/sarung tangan dari SkinnedMesh suit
+ * asli. Sisa suit/helm/visor/boots tidak digambar supaya lensa tidak tertutup;
+ * skeleton dan pose tetap utuh. Jika glTF tidak tersedia/tidak punya geometri
+ * lengan, forearm + sarung tangan prosedural menjadi fallback.
  */
 export function applyRiderVisibility(bike, firstPerson) {
-  const assetMode = Boolean(bike.assetRider);
+  const asset = bike.assetRider;
+  const assetMode = Boolean(asset);
+  const hasHelmetArms = Boolean(asset?.helmetArms?.length);
   // Panggung menu menyembunyikan rider prosedural. Wajib dibuka kembali saat
   // endPresent() mengembalikan motor ke trek (meskipun aset sudah dimuat).
   bike.rider.visible = !bike.presenting;
-  if (assetMode) bike.assetRider.root.visible = !firstPerson;
+  if (assetMode) {
+    asset.root.visible = !firstPerson || hasHelmetArms;
+    for (const { mesh, visible } of asset.exterior ?? []) mesh.visible = !firstPerson && visible;
+    for (const mesh of asset.helmetArms ?? []) mesh.visible = firstPerson;
+  }
   bike.head.visible = !assetMode && !firstPerson;
   bike.torso.visible = !assetMode && !firstPerson;
   // Pangkal upper-arm tepat di dekat lensa: cap mesh-nya menutupi tepi layar.
-  // Hanya forearm + sarung tangan yang masuk bingkai dari sudut pandang kepala.
   for (const m of bike.upper) m.visible = !assetMode && !firstPerson;
-  for (const m of [...bike.fore, ...bike.hands]) m.visible = firstPerson || !assetMode;
+  const fallbackHands = !assetMode || (firstPerson && !hasHelmetArms);
+  for (const m of [...bike.fore, ...bike.hands]) m.visible = fallbackHands;
   for (const m of [...bike.thigh, ...bike.shin, ...bike.knee, ...bike.boots]) m.visible = !assetMode && !firstPerson;
   bike.screen.visible = !bike.motorAsset;
 }

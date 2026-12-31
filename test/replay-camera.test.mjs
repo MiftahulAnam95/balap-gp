@@ -6,6 +6,7 @@ import { BikePhysics } from '../src/game/physics.js';
 import { Race } from '../src/game/race.js';
 import { RaceReplaySystem } from '../src/game/raceReplay.js';
 import { buildTvEdit, ReplaySystem } from '../src/game/replay.js';
+import { TAIL_MOUNT } from '../src/game/gyroCamera.js';
 import { keepRiderVisible } from '../src/game/tvDirector.js';
 import { AIDriver } from '../src/game/ai.js';
 import { Sightline } from '../src/game/sightline.js';
@@ -78,6 +79,45 @@ function watch(replay, clip, mode, closeUp = false) {
 }
 
 const scenes = new Map(['tanjung', 'samudra', 'sentul'].map((id) => [id, scenario(id)]));
+
+test('Gyro Onboard melekat pada socket ekor MotoGP/Moto3 saat rebah dan wheelie, horizon tetap rata', () => {
+  for (const classId of ['motogp', 'moto3']) {
+    const root = new THREE.Group();
+    const lean = new THREE.Group();
+    const chassis = new THREE.Group();
+    const asset = new THREE.Group();
+    asset.rotation.y = -Math.PI / 2; // +x glTF menjadi +z game
+    const socket = new THREE.Object3D();
+    socket.position.set(...TAIL_MOUNT[classId]);
+    root.add(lean); lean.add(chassis); chassis.add(asset); asset.add(socket);
+    const bike = { classId, chassis, motorAsset: { sockets: { tail: socket } } };
+    const replay = new ReplaySystem(scenes.get('tanjung').track);
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9);
+    replay.mode = 'gyro';
+    const positions = [];
+    for (const [roll, wheelie] of [[0, 0], [0.8, 0], [-0.7, 0.22]]) {
+      root.position.set(140, 0, 230);
+      root.rotation.y = 0.4;
+      lean.rotation.z = roll;
+      chassis.rotation.x = -wheelie;
+      chassis.position.y = -0.025;
+      replay.sample = { x: 140, z: 230, course: 0.4, lean: roll, v: 42 };
+      replay.updateCamera(1 / 60, camera, null, bike);
+      const expected = socket.getWorldPosition(new THREE.Vector3());
+      assert.ok(camera.position.distanceTo(expected) < 1e-6, `${classId}: kamera melekat tepat pada ekor, bukan offset dari pusat`);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+      assert.ok(Math.abs(right.y) < 1e-6, `${classId}: cakrawala stabil walau motor miring ${roll}`);
+      positions.push(camera.position.clone());
+    }
+    assert.ok(positions[0].distanceTo(positions[1]) > 0.1, 'dudukan ikut gerak lean');
+    assert.ok(positions[1].distanceTo(positions[2]) > 0.1, 'dudukan ikut gerak wheelie');
+    // Kegagalan memuat aset motor tidak mengembalikan offset kamera lama.
+    bike.motorAsset = null;
+    replay.updateCamera(1 / 60, camera, null, bike);
+    const [x, y, z] = TAIL_MOUNT[classId];
+    assert.ok(camera.position.distanceTo(chassis.localToWorld(new THREE.Vector3(-z, y, x))) < 1e-6);
+  }
+});
 
 test('uji garis pandang sepakat dengan raycaster Three.js', () => {
   const { env, sight, track } = scenes.get('tanjung');

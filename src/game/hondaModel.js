@@ -1,4 +1,5 @@
 import { createBikeAssetLoader } from './bikeAssetLoader.js';
+import { TAIL_MOUNT } from './gyroCamera.js';
 // Moto3 Honda: livery Veda, tekstur mekanis Honda, ban Slick Moto3 bersama.
 import modelUrl from '../../bahan 3d/moto3/bikes/honda/chassis301.gltf?url';
 import binaryUrl from '../../bahan 3d/moto3/bikes/honda/chassis301.bin?url';
@@ -22,5 +23,7 @@ export const loadHondaAsset = createBikeAssetLoader({
     rider: [-0.40, 0.86, 0],
     leftFoot: [-0.26, 0.46, -0.19],
     rightFoot: [-0.26, 0.46, 0.19],
+    // Ujung ekor Honda x≈-0.84, y≈0.96 m; mount lensa di atas fairing.
+    tail: TAIL_MOUNT.moto3,
   },
 });
