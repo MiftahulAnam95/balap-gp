@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /** Semua tekstur digambar di canvas: tidak ada aset eksternal yang perlu diunduh. */
 
-const FONT = '"Archivo Variable", "Arial Black", sans-serif';
+const FONT = '"Plus Jakarta Sans Variable", "Arial Black", sans-serif';
 
 let seed = 1337;
 export function rand() {
