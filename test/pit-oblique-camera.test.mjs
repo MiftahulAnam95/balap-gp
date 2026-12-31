@@ -5,6 +5,7 @@ import { createTrack } from '../src/game/track.js';
 import { BikePhysics } from '../src/game/physics.js';
 import { CameraRig } from '../src/game/cameraRig.js';
 import { Sightline } from '../src/game/sightline.js';
+import { mockImageElement } from './helpers/mockImageElement.mjs';
 
 const gradient = { addColorStop() {} };
 const context = new Proxy({}, {
@@ -25,7 +26,10 @@ test('chase cam Sentul, Samudra, Tanjung aman ketika motor menyilang ujung pitwa
   const originalUpdate = THREE.CubeCamera.prototype.update;
   const originalFromScene = THREE.PMREMGenerator.prototype.fromScene;
   const originalDispose = THREE.PMREMGenerator.prototype.dispose;
-  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
+  globalThis.document = {
+    createElement: () => ({ width: 0, height: 0, getContext: () => context }),
+    createElementNS: (_namespace, tag) => tag === 'img' ? mockImageElement() : null,
+  };
   THREE.CubeCamera.prototype.update = () => {};
   THREE.PMREMGenerator.prototype.fromScene = () => ({ texture: null, dispose() {} });
   THREE.PMREMGenerator.prototype.dispose = () => {};

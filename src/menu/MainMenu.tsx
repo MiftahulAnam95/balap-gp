@@ -9,7 +9,7 @@ import { Controls } from "../ui";
 import type { RaceOptions } from "../game/race.js";
 import { RaceOptionsForm } from "./QuickRaceSetup";
 import { TimeAttackSetup, type SetupProps } from "./TimeAttackSetup";
-import { BrandWordmark, PanelHeader, TrackSilhouette } from "./ui";
+import { BrandWordmark, PanelHeader, TrackSilhouette, gpartRacingLogo } from "./ui";
 import "./menu.css";
 
 type Screen = "home" | "timeattack" | "quickrace" | "multiplayer" | "settings";
@@ -131,7 +131,7 @@ export function MainMenu({
 
           <div className="gp-home-stage">
             <div className="gp-hero">
-              <h1 className="wide gp-hero-title">Balap <span>GP</span></h1>
+              <h1 className="gp-hero-title"><img src={gpartRacingLogo} alt="GPART Racing" width={1200} height={299} /></h1>
               <p className="gp-hero-copy">Pilih mode, atur motor dan sirkuit, lalu mulai balapan.</p>
 
               <nav className="gp-mode-list gp-mode-list--menu" aria-label="Mode permainan">

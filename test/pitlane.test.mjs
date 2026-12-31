@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createTrack, HALF_WIDTH, SURFACE } from '../src/game/track.js';
 import { BikePhysics } from '../src/game/physics.js';
+import { mockImageElement } from './helpers/mockImageElement.mjs';
 
 // Lingkungan 3D sungguhan, dengan canvas dan pemanggangan WebGL disubstitusi.
 const gradient = { addColorStop() {} };
@@ -15,7 +16,11 @@ const context = new Proxy({}, {
   },
   set: () => true,
 });
-globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
+// TextureLoader juga perlu elemen img; simulasikan load agar material menunjuk aset lokal.
+globalThis.document = {
+  createElement: () => ({ width: 0, height: 0, getContext: () => context }),
+  createElementNS: (_namespace, tag) => tag === 'img' ? mockImageElement() : null,
+};
 THREE.CubeCamera.prototype.update = () => {};
 THREE.PMREMGenerator.prototype.fromScene = () => ({ texture: null, dispose() {} });
 THREE.PMREMGenerator.prototype.dispose = () => {};
@@ -91,8 +96,11 @@ test('dinding pemisah nyata memiliki panel vertikal yang menghadap kedua jalur',
     assert.equal(trackFace.material.side, THREE.FrontSide, `${id}: panel opak, bukan pagar transparan`);
     assert.equal(pitFace.material.transparent, false, `${id}: sisi pit opak`);
     assert.equal(trackFace.material, pitFace.material, `${id}: satu sponsor di kedua sisi dinding`);
-    assert.equal(trackFace.material.name, 'RAJAWALI TYRES', `${id}: pitwall bukan oranye polos`);
+    assert.equal(trackFace.material.name, 'GPART.ID · @grandprixart.id', `${id}: sponsor GPART di pitwall`);
+    assert.match(trackFace.material.map.image.src, /\/src\/assets\/gpart-pitwall\.png$/, `${id}: memakai gambar sponsor lokal`);
+    assert.equal(trackFace.material.map.colorSpace, THREE.SRGBColorSpace, `${id}: warna gambar tidak berubah`);
     assert.equal(trackFace.material.map.wrapS, THREE.RepeatWrapping, `${id}: sponsor berulang sepanjang dinding`);
+    assert.equal(trackFace.material.map.flipY, true, `${id}: logo dan handle tetap tegak`);
     const frontUV = trackFace.geometry.attributes.uv;
     const backUV = pitFace.geometry.attributes.uv;
     assert.ok(frontUV.getX(2) > frontUV.getX(0), `${id}: logo mengikuti panjang dinding`);
