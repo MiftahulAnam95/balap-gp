@@ -225,7 +225,7 @@ class WaterDrops {
     }
     geometry.instanceCount = 0;
     const material = new THREE.ShaderMaterial({
-      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), opacity: { value: 0.46 } },
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), opacity: { value: 0.39 } },
       vertexShader: WATER_VERTEX, fragmentShader: WATER_FRAGMENT,
       transparent: true, depthWrite: false, fog: true,
       blending: THREE.CustomBlending,
@@ -333,7 +333,7 @@ const DUST_FRAGMENT = /* glsl */ `
     if (mist > 0.5) {
       // Mist ban adalah untaian tipis, bukan bulatan putih ala asap kartun.
       vec2 q = vUv * 2.0 - 1.0;
-      float wisp = exp(-10.0 * q.x * q.x - 3.6 * q.y * q.y);
+      float wisp = exp(-15.0 * q.x * q.x - 3.0 * q.y * q.y);
       alpha = vAlpha * 0.82 * wisp * (0.78 + 0.22 * n)
         * (1.0 - smoothstep(0.76, 1.0, edge)) * smoothstep(-0.03, 0.16, vHeight);
     }
@@ -351,6 +351,9 @@ class Dust {
     this.max = max;
     this.items = [];
     this.next = 0;
+    // Kabut air mengikuti slipstream motor; debu gravel/rumput tetap melambat
+    // seperti sebelumnya agar tidak melayang menembus kamera chase.
+    this.drag = mist ? 0.55 : 1.3;
     const quad = new THREE.PlaneGeometry(1, 1);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.index = quad.index;
@@ -388,7 +391,7 @@ class Dust {
 
   update(dt) {
     const { offset, params, tint } = this.mesh.geometry.attributes;
-    const damping = Math.exp(-1.3 * dt);
+    const damping = Math.exp(-this.drag * dt);
     let n = 0;
     for (let i = 0; i < this.items.length; ) {
       const d = this.items[i];
@@ -539,8 +542,10 @@ export class SurfaceFX {
     this.clods = new Debris(chunkGeometry(8.3, 0.9), solid({ flatShading: true }), 420, { drag: 0.7, bounce: 0.15 });
     this.blades = new Debris(bladeGeometry(), solid({ side: THREE.DoubleSide }), 900, { drag: 3, bounce: 0, flutter: 9, layFlat: true });
     this.dust = new Dust(420);
-    this.drops = new WaterDrops(1100);
-    this.spray = new Dust(320, true);
+    // Satu kolam bersama untuk pemain dan AI; ponsel tetap memakai batas yang
+    // lebih kecil walau debit semburan Wet Race diperbesar.
+    this.drops = new WaterDrops(this.density < 1 ? 1100 : 1700);
+    this.spray = new Dust(this.density < 1 ? 320 : 640, true);
     this.rain = new Rain();
     this.wet = false;
     this.rivalWheels = new Map();
@@ -653,9 +658,11 @@ export class SurfaceFX {
     // kering dan ban yang terangkat tidak memanggil fungsi ini.
     const depth = surface === SURFACE.TRACK ? puddleDepthAt(this.track, this.loc.s, this.loc.d) : 0;
     const wetness = (surface === SURFACE.RUNOFF ? 0.16 : 0.32) + depth * 0.68;
-    const intensity = smoothstep(speed, 3, 28) * (rear ? 1 : 0.55) * wetness;
+    // Di kecepatan tinggi fan makin padat; ia tetap nol saat ban berhenti.
+    const speedBoost = 1 + 0.45 * smoothstep(speed, 28, 65);
+    const intensity = smoothstep(speed, 3, 28) * speedBoost * (rear ? 1 : 0.55) * wetness;
     // Tetes digambar sebagai filament transparan, bukan InstancedMesh kerikil.
-    const total = (wheel.acc.water || 0) + (rear ? 420 : 220) * intensity * dt * this.density;
+    const total = (wheel.acc.water || 0) + (rear ? 760 : 390) * intensity * dt * this.density;
     const count = Math.floor(total);
     wheel.acc.water = total - count;
     for (let i = 0; i < count; i++) {
@@ -665,7 +672,7 @@ export class SurfaceFX {
     }
     // Kabut tipis memakai laju sendiri, bukan satu gumpalan besar untuk
     // setiap tetes. Akumulator menjaganya halus pada frame rate rendah.
-    const mistTotal = (wheel.acc.mist || 0) + (rear ? 90 : 32) * intensity * dt * this.density;
+    const mistTotal = (wheel.acc.mist || 0) + (rear ? 240 : 80) * intensity * dt * this.density;
     const mistCount = Math.floor(mistTotal);
     wheel.acc.mist = mistTotal - mistCount;
     for (let i = 0; i < mistCount; i++) {
@@ -684,13 +691,13 @@ export class SurfaceFX {
     const sign = Math.random() < 0.5 ? -1 : 1;
     const side = sign * (rear ? rand(1.8, 4) : rand(0.9, 2.5)) * (0.85 + depth * 0.4)
       - (s.lean || 0) * 0.35;
-    // Tetes ikut terseret aliran udara di belakang ban; relatif terhadap motor
-    // tetap membentuk fan dekat roda, bukan langsung tertinggal di belakang lensa.
-    const along = speed * rand(0.55, 0.78) - rand(0.2, rear ? 1.4 : 0.8);
+    // Selisih laju terhadap ban tetap kecil dalam slipstream, agar kipas air
+    // tidak langsung lolos di bawah kamera chase saat motor melaju kencang.
+    const along = Math.max(0, speed - rand(2.5, 7.8) - rand(0.2, rear ? 1.2 : 0.8));
     const vx = fx * along - fz * side;
     const vz = fz * along + fx * side;
     const color = pick(COLORS.droplets);
-    const width = rand(0.011, 0.018) + depth * Math.random() ** 3 * 0.008;
+    const width = rand(0.01, 0.016) + depth * Math.random() ** 3 * 0.006;
     const behind = rear ? rand(0.05, 0.13) : 0;
     const edge = sign * (rear ? 0.12 : 0.07);
     this.drops.spawn([
@@ -707,21 +714,27 @@ export class SurfaceFX {
   spawnWaterMist(x, z, rear, s, depth) {
     const angle = s.course - (s.slip || 0);
     const fx = Math.sin(angle), fz = Math.cos(angle);
-    // Kabut air tetap terbawa motor (±80% laju), bukan tertinggal jauh di
-    // belakang kamera chase dalam sepersekian detik seperti debu gravel.
-    const drift = (s.speed ?? s.v ?? 0) * rand(0.72, 0.88);
+    // Kipas kabut halus melayang dalam slipstream dekat motor pada kecepatan
+    // tinggi, bukan tercecer di bawah kamera chase setelah sepersekian detik.
+    const speed = s.speed ?? s.v ?? 0;
+    const drift = Math.max(0, speed - rand(2, 6));
     const sign = Math.random() < 0.5 ? -1 : 1;
     const side = sign * (rear ? rand(0.9, 2.4) : rand(0.5, 1.3)) * (1 + depth * 0.45);
     const edge = sign * (rear ? 0.15 : 0.07);
     this.spray.spawn({
-      x: x - fx * 0.22 - fz * edge, y: rand(0.18, 0.34) + depth * 0.14,
+      x: x - fx * 0.22 - fz * edge, y: (rear ? rand(0.28, 0.44) : rand(0.14, 0.27)) + depth * 0.14,
       z: z - fz * 0.22 + fx * edge,
-      vx: fx * drift - fz * side, vy: rand(1.1, 2.1) + depth * 0.5, vz: fz * drift + fx * side,
+      vx: fx * drift - fz * side,
+      vy: (rear ? rand(1.8, 3.1) + clamp(speed / 65, 0, 1) * 0.7 : rand(0.8, 1.6))
+        + depth * (rear ? 0.8 : 0.3),
+      vz: fz * drift + fx * side,
       floor: 0.01, age: 0, life: rear ? rand(0.35, 0.58) : rand(0.24, 0.42),
-      size0: rear ? rand(0.08, 0.14) : rand(0.05, 0.09),
-      size1: (rear ? rand(0.28, 0.42) : rand(0.14, 0.24)) + depth * (rear ? 0.17 : 0.09),
-      alpha: (rear ? rand(0.095, 0.16) : rand(0.055, 0.1)) * (0.85 + depth * 0.3),
-      rotation: rand(0, Math.PI * 2), spin: rand(-1, 1), seed: Math.random(),
+      size0: rear ? rand(0.1, 0.16) : rand(0.05, 0.09),
+      size1: (rear ? rand(0.33, 0.5) : rand(0.14, 0.24)) + depth * (rear ? 0.2 : 0.09),
+      alpha: (rear ? rand(0.1, 0.17) : rand(0.055, 0.1)) * (0.85 + depth * 0.3),
+      // Untaian kabut condong sedikit, tetapi tidak menjadi cakram asap acak.
+      rotation: rear ? rand(-0.55, 0.55) : rand(-0.8, 0.8),
+      spin: rand(-0.7, 0.7), seed: Math.random(),
       color: pick(COLORS.waterMist),
     });
   }
