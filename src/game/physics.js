@@ -110,6 +110,7 @@ export class BikePhysics {
     this.assist = true;
     this.loc = { i: 0, s: 0, d: 0, tx: 1, tz: 0, k: 0 };
     this._pose = {};
+    this.wallProbe = {};
     this.time = 0;
     this.events = [];
     // Zona leg wave: hanya tikungan dengan pengereman keras (turun kecepatan >= 36 m/s
@@ -492,15 +493,63 @@ export class BikePhysics {
     const { loc, track } = this;
     this.wallTouch = Math.max(0, this.wallTouch - dt * 3);
 
-    const limit = track.wallAt(loc.i, loc.d) - 0.75;
-    const over = Math.abs(loc.d) - limit;
-    if (over > 0) {
-      const sgn = Math.sign(loc.d);
-      this.pushWall(dt, sgn, over, sgn * limit);
+    const limit = track.wallAt(loc.i, loc.d, loc.s) - 0.75;
+    // Pada run-off lebar locate dapat memilih vertex garis tengah yang berbeda
+    // saat motor menyilang tembok. Jangan koreksi berdasarkan offset d itu saja:
+    // ukur jarak ke ruas dinding yang benar-benar digambar di koordinat dunia.
+    if (track.nearestWall && Math.abs(loc.d) > limit - 3) {
+      const sgn = Math.sign(loc.d) || 1;
+      const wall = track.nearestWall(this.x, this.z, sgn, loc.i, this.wallProbe);
+      const over = 0.75 - wall.gap;
+      if (over > 0) this.pushWall(dt, sgn, over, null, wall);
+    } else if (!track.nearestWall) {
+      const over = Math.abs(loc.d) - limit;
+      if (over > 0) {
+        const sgn = Math.sign(loc.d);
+        this.pushWall(dt, sgn, over, sgn * limit);
+      }
+    }
+
+    // Bantalan ujung pitwall menonjol 0,6 m di luar ruas yang ditandai pit.wall.
+    // Tanpa collider kotak ini motor dapat masuk ke dalam bantalan saat serong,
+    // lalu semua ray kamera mengenai tembok tepat di posisi rider.
+    const pit = track.pit;
+    if (pit?.endCaps) {
+      for (const cap of pit.endCaps) {
+        const dx = this.x - cap.x, dz = this.z - cap.z;
+        const along = dx * cap.tx + dz * cap.tz;
+        const across = -dx * cap.tz + dz * cap.tx;
+        if (Math.abs(along) > 2 || Math.abs(across) > 2) continue;
+        let eAlong = along - clamp(along, -0.6, 0.6);
+        let eAcross = across - clamp(across, -0.425, 0.425);
+        let distance = Math.hypot(eAlong, eAcross);
+        if (distance >= 0.75) continue;
+        let over;
+        if (distance < 1e-6) {
+          // Sudah di dalam kotak: keluarkan melalui muka yang paling dekat.
+          const longGap = 0.6 - Math.abs(along);
+          const sideGap = 0.425 - Math.abs(across);
+          if (longGap < sideGap) {
+            eAlong = along < 0 ? -1 : 1;
+            eAcross = 0;
+            over = 0.75 + longGap;
+          } else {
+            eAlong = 0;
+            eAcross = across < 0 ? -1 : 1;
+            over = 0.75 + sideGap;
+          }
+        } else {
+          eAlong /= distance;
+          eAcross /= distance;
+          over = 0.75 - distance;
+        }
+        const nx = cap.tx * eAlong - cap.tz * eAcross;
+        const nz = cap.tz * eAlong + cap.tx * eAcross;
+        this.pushWall(dt, -1, over, null, { nx, nz, heading: Math.atan2(nz, -nx) });
+      }
     }
 
     // Dinding pemisah (pitwall) antara lintasan utama dan jalan pitlane.
-    const pit = track.pit;
     if (pit && pit.wall[loc.i]) {
       const wIn = pit.wallIn[loc.i];
       const wOut = pit.wallOut[loc.i];
@@ -515,14 +564,18 @@ export class BikePhysics {
     }
   }
 
-  pushWall(dt, sgn, over, targetD) {
+  pushWall(dt, sgn, over, targetD, wall = null) {
     const { loc } = this;
-    // Kembalikan ke dalam batas; vektor kanan = (-tz, tx).
-    this.x += loc.tz * sgn * over;
-    this.z -= loc.tx * sgn * over;
-    loc.d = targetD;
+    // Kembalikan ke dalam batas menurut normal ruas tembok; pitwall lurus
+    // tetap menggunakan offset garis tengah seperti sebelumnya.
+    this.x += (wall ? wall.nx : loc.tz * sgn) * over;
+    this.z += (wall ? wall.nz : -loc.tx * sgn) * over;
+    if (wall) this.track.locate(this.x, this.z, loc.i, loc);
+    else loc.d = targetD;
 
-    const err = this.headingError();
+    let err = wall ? this.course - wall.heading : this.headingError();
+    while (err > Math.PI) err -= Math.PI * 2;
+    while (err < -Math.PI) err += Math.PI * 2;
     const forward = Math.cos(err) >= 0;
     const into = -Math.sin(err) * sgn; // > 0 = menuju pagar
     if (into > 0) {

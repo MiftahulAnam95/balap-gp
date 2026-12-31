@@ -23,6 +23,7 @@ export class PostFX {
         reproject: { value: new THREE.Matrix4() },
         amount: { value: 0 },
         lens: { value: new THREE.Vector4(0, 0, 0, 0) },
+        panSpan: { value: 0 },
       },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: `
@@ -30,10 +31,29 @@ export class PostFX {
         uniform sampler2D tColor; uniform sampler2D tDepth;
         uniform mat4 reproject; uniform float amount;
         uniform vec4 lens;
+        uniform float panSpan;
         void main(){
           vec4 base = texture2D(tColor, vUv);
           vec3 c = base.rgb;
-          if (lens.x > 0.) {
+          if (panSpan > .0001) {
+            // Rana panning: hanya latar bergerak menyamping. Alpha 0 menandai
+            // motor/rider; abaikan sampel yang melewati siluet agar motor tidak
+            // berbayang ataupun warnanya bocor ke latar.
+            float subjectMask = clamp(base.a, 0., 1.);
+            if (subjectMask > .01) {
+              vec3 sum = base.rgb * subjectMask;
+              float weight = subjectMask;
+              for (int i = 0; i < 20; i++) {
+                float t = (float(i) + .5) / 20. - .5;
+                vec2 uv = clamp(vUv + vec2(t * panSpan, 0.), vec2(0.), vec2(1.));
+                vec4 sampleColor = texture2D(tColor, uv);
+                float k = clamp(sampleColor.a, 0., 1.);
+                sum += sampleColor.rgb * k;
+                weight += k;
+              }
+              c = mix(base.rgb, sum / max(weight, .001), smoothstep(.08, .93, subjectMask));
+            }
+          } else if (lens.x > 0.) {
             float blur = smoothstep(lens.x, lens.y, texture2D(tDepth, vUv).x);
             if (blur > .005) {
               vec2 dir = vec2(1.,0.);
@@ -85,8 +105,8 @@ export class PostFX {
     this.setSize(this.w, this.h, s);
   }
 
-  /** Render ulang dari scene 3D tanpa HUD atau motion blur, bukan memperbesar piksel pratinjau. */
-  capture(scene, camera) {
+  /** Render ulang scene 3D pada resolusi foto, termasuk efek panning yang dipilih. */
+  async capture(scene, camera, panning = 0, focus = camera.focus) {
     const r = this.renderer;
     if (r.getContext().isContextLost()) throw new Error('WebGL tidak aktif');
     const { x: w, y: h } = r.getSize(new THREE.Vector2());
@@ -101,26 +121,28 @@ export class PostFX {
         r.setDrawingBufferSize(width, height, 1);
         this.rt.setSize(width, height);
       }
-      this.render(scene, camera, 0, 0, camera.focus);
-      // Ambil salinan pada frame yang sama, tanpa menyalakan preserveDrawingBuffer.
-      return new Promise((resolve, reject) => {
+      this.render(scene, camera, 0, 0, focus, panning);
+      // Tunggu salinan PNG selesai sebelum mengubah ukuran drawing buffer.
+      // Dengan begitu foto yang disimpan tidak tertukar frame pratinjau.
+      return await new Promise((resolve, reject) => {
         r.domElement.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Gagal membuat PNG')), 'image/png');
       });
     } finally {
       if (resized) {
         r.setDrawingBufferSize(w, h, ratio);
         this.setSize(this.w, this.h);
-        this.render(scene, camera, 0, 0, camera.focus);
+        this.render(scene, camera, 0, 0, focus, panning);
       }
       this.valid = false;
     }
   }
 
-  render(scene, camera, dt, blur, focus = 0) {
+  render(scene, camera, dt, blur, focus = 0, panning = 0) {
     const r = this.renderer;
     camera.updateMatrixWorld();
     this.cur.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const u = this.material.uniforms;
+    u.panSpan.value = THREE.MathUtils.clamp(panning, 0, 1) * 0.035;
     if (focus > 0) {
       // Hanya latar foto yang dilembutkan. Seluruh motor berada di depan batas fokus.
       const depth = (d) => (1 - camera.near / d) / (1 - camera.near / camera.far);

@@ -132,7 +132,7 @@ export class Game {
   toggleReplayHud(): void;
   enterPhotoMode(): void;
   exitPhotoMode(): void;
-  setPhotoDolly(enabled: boolean, auto?: boolean): void;
+  setPhotoPanning(enabled: boolean): void;
   capturePhoto(): Promise<Blob>;
   dispose(): void;
 }

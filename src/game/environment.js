@@ -782,10 +782,13 @@ export function buildEnvironment(track, renderer, scene) {
       const sw = ((s % length) + length) % length;
       const i = Math.floor(sw / ds) % N;
       let side = c.dir > 0 ? -1 : 1; // sisi luar
-      let d = side * (HALF_WIDTH + 2.6);
-      if (pit && side < 0 && pit.active[i] && d <= pit.in[i] + 0.5 && d >= pit.out[i] - 0.5) {
-        d = pit.out[i] - 1.6;
+      if (pit && side < 0 && pit.active[i]) {
+        // Di area pitwall, papan di sisi kiri akan berdiri tepat di celah
+        // sempit yang dilewati motor (d = -9,6): pindahkan ke sisi kanan.
+        // Masih terbaca dari trek, tetapi tiangnya tidak memotong rider/cam.
+        side = 1;
       }
+      const d = side * (HALF_WIDTH + 2.6);
       const p = track.pose(s, d);
       const m = new THREE.Matrix4()
         .makeBasis(new THREE.Vector3(-p.tz, 0, p.tx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-p.tx, 0, -p.tz))

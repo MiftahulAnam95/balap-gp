@@ -46,7 +46,7 @@ export function orbitCamera(camera, target, yaw, pitch, distance, height) {
   frameSubject(camera, target, height / Math.min(1, camera.aspect / 1.15));
 }
 
-/** Kamera independen: orbit dan dolly tidak mengubah kamera atau waktu replay. */
+/** Kamera independen: sudut foto dan panning tidak mengubah motor atau waktu replay. */
 export class PhotoMode {
   constructor(camera, replay) {
     this.camera = camera.clone();
@@ -56,11 +56,10 @@ export class PhotoMode {
     this.height = 2.9 - 0.4 * Math.sin(s.lean) ** 2;
     const offset = camera.position.clone().sub(this.target);
     const onboard = replay.mode === 'first' || replay.mode === 'gyro' || replay.justCut;
-    this.dolly = replay.mode === 'dolly';
     this.homeYaw = onboard ? s.course - 0.76 : Math.atan2(offset.x, offset.z);
     this.homePitch = onboard ? 0.14 : clamp(Math.atan2(offset.y, Math.hypot(offset.x, offset.z)), 0.05, 0.85);
     this.target.y -= 0.09 * Math.sin(this.homePitch);
-    this.homeDistance = this.dolly ? clamp(offset.length(), DOLLY_NEAR, DOLLY_FAR) : 4.8;
+    this.homeDistance = 4.8;
     this.reset();
   }
 
@@ -68,7 +67,9 @@ export class PhotoMode {
     this.yaw = this.homeYaw;
     this.pitch = this.homePitch;
     this.setZoom(1);
-    this.setDistance(this.homeDistance);
+    this.distance = this.homeDistance;
+    this.setPanning(false);
+    this.setPanningStrength(0.65);
   }
 
   orbit(dx, dy) {
@@ -82,20 +83,18 @@ export class PhotoMode {
     this.dirty = true;
   }
 
-  setDistance(distance) {
-    this.auto = false;
-    this.distance = clamp(distance, DOLLY_NEAR, DOLLY_FAR);
-    this.phase = Math.acos(1 - 2 * ((this.distance - DOLLY_NEAR) / (DOLLY_FAR - DOLLY_NEAR)));
+  setPanning(enabled) {
+    this.panning = Boolean(enabled);
     this.dirty = true;
   }
 
-  update(dt, aspect) {
-    if (this.dolly && this.auto) {
-      this.phase += dt * DOLLY_RATE;
-      this.distance = dollyDistance(this.phase);
-    } else if (!this.dirty && this.camera.aspect === aspect) {
-      return false;
-    }
+  setPanningStrength(strength) {
+    this.panningStrength = clamp(strength, 0, 1);
+    this.dirty = true;
+  }
+
+  update(_dt, aspect) {
+    if (!this.dirty && this.camera.aspect === aspect) return false;
     this.camera.aspect = aspect;
     orbitCamera(this.camera, this.target, this.yaw, this.pitch, this.distance, this.height / this.zoom);
     this.dirty = false;

@@ -673,6 +673,19 @@ export function createTrack(id = 'tanjung') {
   const pitlane = spanBetweenCorners(layout.pitlane);
   const mainGrandstand = spanBetweenCorners(layout.mainGrandstand);
 
+  // Vertex pembatas dalam koordinat dunia: sama seperti pita tembok yang
+  // digambar, termasuk perubahan lebar yang curam di sisi luar tikungan.
+  const collisionEdges = sides.map((sd) => {
+    const x = new Float64Array(N);
+    const z = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const d = sd.dir * sd.collisionWall[i];
+      x[i] = px[i] - tz[i] * d;
+      z[i] = pz[i] + tx[i] * d;
+    }
+    return { x, z };
+  });
+
   const track = {
     id,
     name: layout.name,
@@ -751,8 +764,50 @@ export function createTrack(id = 'tanjung') {
       return out;
     },
 
-    wallAt(i, d) {
-      return sides[d >= 0 ? 1 : 0].collisionWall[i];
+    wallAt(i, d, s = i * ds) {
+      // Wall dirender sebagai strip antar vertex, bukan kepingan per indeks.
+      const f = (((s % length) + length) % length) / ds;
+      const a = Math.floor(f) % N;
+      const b = (a + 1) % N;
+      const t = f - Math.floor(f);
+      const wall = sides[d >= 0 ? 1 : 0].collisionWall;
+      return wall[a] + (wall[b] - wall[a]) * t;
+    },
+
+    /** Jarak bertanda dari roda ke dinding terdekat; positif = masih di dalam. */
+    nearestWall(x, z, side, hint, out = {}) {
+      const edge = collisionEdges[side > 0 ? 1 : 0];
+      let best = Infinity;
+      let nx = 0, nz = 0, cx = 0, cz = 0;
+      // locate bisa pindah beberapa vertex ketika motor datang serong di
+      // run-off lebar. Cari ruas dinding dalam jendela yang sama dengan locate.
+      for (let q = -15; q <= 15; q++) {
+        const a = (hint + q + N * 2) % N;
+        const b = (a + 1) % N;
+        const dx = edge.x[b] - edge.x[a];
+        const dz = edge.z[b] - edge.z[a];
+        const len2 = dx * dx + dz * dz;
+        if (len2 < 1e-8) continue;
+        const t = clamp(((x - edge.x[a]) * dx + (z - edge.z[a]) * dz) / len2, 0, 1);
+        const pxWall = edge.x[a] + t * dx;
+        const pzWall = edge.z[a] + t * dz;
+        const dist2 = (x - pxWall) ** 2 + (z - pzWall) ** 2;
+        if (dist2 < best) {
+          best = dist2;
+          const sign = side < 0 ? 1 : -1;
+          const inv = sign / Math.sqrt(len2);
+          nx = -dz * inv;
+          nz = dx * inv;
+          cx = pxWall;
+          cz = pzWall;
+        }
+      }
+      out.gap = (x - cx) * nx + (z - cz) * nz;
+      out.nx = nx;
+      out.nz = nz;
+      // Tangent tetap searah lintasan, termasuk pada sisi kanan.
+      out.heading = Math.atan2(nz * (side < 0 ? 1 : -1), -nx * (side < 0 ? 1 : -1));
+      return out;
     },
 
     surfaceAt(i, d) {
@@ -776,5 +831,13 @@ export function createTrack(id = 'tanjung') {
       return SURFACE.GRASS;
     },
   };
+  if (pit) {
+    // Frame kedua bantalan ujung (kotak 1,2 x 0,85 m di environment).
+    // Indeks pit.wall saja tidak menutupi muka kotak di depan/belakangnya.
+    pit.endCaps = [pit.sWall0, pit.sWall1].map((s) => {
+      const p = track.pose(s, -11.1);
+      return { x: p.x, z: p.z, tx: p.tx, tz: p.tz };
+    });
+  }
   return track;
 }
