@@ -493,6 +493,8 @@ export class BikeModel {
       this.screen.visible = false;
       this.paint.attach(asset.liveryMaterial, 'livery');
       this.body.add(asset.root);
+      // Aset dimuat asinkron: warisi layer tambahan dari motor induk (kamera refleksi).
+      asset.root.traverse((o) => { o.layers.mask |= this.root.layers.mask; });
       this.motorAsset = asset;
       this.motorSockets = asset.sockets;
       asset.pose(0, 0, 0);
@@ -522,6 +524,7 @@ export class BikeModel {
       }
       for (const { material, kind } of asset.paintable) this.paint.attach(material, kind);
       this.chassis.add(asset.root);
+      asset.root.traverse((o) => { o.layers.mask |= this.root.layers.mask; });
       this.assetRider = asset;
       this.setFirstPerson(this.firstPerson);
       if (this.lastState) this.update(0, this.lastState);

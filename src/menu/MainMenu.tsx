@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ArrowRight, Flag, Maximize2, Minimize2, SlidersHorizontal, Timer, Users, Volume2, VolumeX } from "lucide-react";
+import { raceModeLabel, type RaceCondition } from "../game/raceConditions.js";
 import { formatTime, loadRecord } from "../game/lapTimer.js";
 import { ridersForClass } from "../game/riders.js";
 import { classLabel } from "../game/classes.js";
@@ -23,7 +24,9 @@ type MainMenuProps = SetupProps & {
   settings: ReactNode;
   race: RaceOptions;
   onRaceOptions: (race: RaceOptions) => void;
-  onStartRace: () => void;
+  condition: RaceCondition;
+  onCondition: (condition: RaceCondition) => void;
+  onStartRace: (condition: RaceCondition) => void;
 };
 
 export function MainMenu({
@@ -36,6 +39,8 @@ export function MainMenu({
   settings,
   race,
   onRaceOptions,
+  condition,
+  onCondition,
   onStartRace,
   ...setup
 }: MainMenuProps) {
@@ -70,12 +75,12 @@ export function MainMenu({
       } else if (e.code === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) {
         if (screen === "home") setScreen("timeattack");
         else if (screen === "timeattack") onStart();
-        else if (screen === "quickrace") onStartRace();
+        else if (screen === "quickrace") onStartRace(condition);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, screen, onStart, onStartRace]);
+  }, [active, screen, onStart, onStartRace, condition]);
 
   const moveFocus = (e: ReactKeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
@@ -225,7 +230,7 @@ export function MainMenu({
               description={solo ? "Veda di P1. Selesaikan balapan solo di lintasan." : "Pilih posisi start dan tantang lima rider AI."}
               onBack={() => open("home")}
             />
-            <TimeAttackSetup {...setup} onStart={onStartRace} startLabel="Ke grid start" raceOptionsPlacement="after-class" extra={<RaceOptionsForm value={race} onChange={onRaceOptions} classId={setup.classId} index="02" />} />
+            <TimeAttackSetup {...setup} condition={condition} onCondition={onCondition} onStart={() => onStartRace(condition)} startLabel={condition === "day" ? "Ke grid start" : `Mulai ${raceModeLabel(condition)}`} raceOptionsPlacement="after-class" extra={<RaceOptionsForm value={race} onChange={onRaceOptions} classId={setup.classId} index="02" />} />
           </>
         )}
         {screen === "multiplayer" && (

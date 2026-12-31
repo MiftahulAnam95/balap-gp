@@ -4,6 +4,7 @@ import { Game, type GameMode, type LapEvent, type Phase, type RaceEvent } from "
 import { createPhotoFullscreenRecovery } from "./photoFullscreenRecovery.js";
 import { formatTime } from "./game/lapTimer.js";
 import type { RacingClass } from "./game/classes.js";
+import { raceSessionLabel, type RaceCondition } from "./game/raceConditions.js";
 import { Hud, type HudHandle } from "./Hud";
 import { RaceResults } from "./RaceResults";
 import { RaceReplayOverlay } from "./RaceReplayOverlay";
@@ -97,13 +98,15 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const [riderIds, setRiderIds] = useState(prefs.riderIds);
   const riderId = riderIds[classId];
   const [race, setRace] = useState(prefs.race);
+  // Kondisi dipilih di bagian sirkuit Quick Race, bukan mode menu atau preferensi permanen.
+  const [condition, setCondition] = useState<RaceCondition>("day");
   // Posisi finish pemain di Quick Race; selama terisi, panel hasil ditampilkan.
   const [finish, setFinish] = useState<number | null>(null);
   const [trackLoading, setTrackLoading] = useState(false);
   const [, setReplayRev] = useState(0);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
-  const [launch, setLaunch] = useState<{ kind: "time" | "race"; progress: number; closing: boolean } | null>(null);
+  const [launch, setLaunch] = useState<{ kind: "time" | "race"; condition: RaceCondition; progress: number; closing: boolean } | null>(null);
   const launchToken = useRef(0);
   const raceRef = useRef(race);
   raceRef.current = race;
@@ -236,7 +239,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     setRiderIds((current) => ({ ...current, [classId]: id }));
     game?.setRider(id);
   };
-  const requestLaunch = (kind: "time" | "race") => {
+  const requestLaunch = (kind: "time" | "race", selected: RaceCondition = "day") => {
     // Klik mulai memberi user activation bila browser menolak fullscreen saat rotasi.
     if (!game || game.trackId !== trackId || trackLoading || launch) return;
     // Buat AudioContext selagi ketukan Mulai masih memiliki user activation;
@@ -247,7 +250,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     setFinish(null);
     launchToken.current += 1;
     const token = launchToken.current;
-    setLaunch({ kind, progress: 0, closing: false });
+    setLaunch({ kind, condition: selected, progress: 0, closing: false });
     const started = performance.now();
     const duration = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 700 : 1680;
     let entered = false;
@@ -256,14 +259,14 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
       const progress = Math.min(1, (now - started) / duration);
       if (!entered && progress >= 0.64) {
         entered = true;
-        if (kind === "race") gameInstance.current?.startRace(raceRef.current);
+        if (kind === "race") gameInstance.current?.startRace(raceRef.current, selected);
         else gameInstance.current?.start();
       }
       if (progress < 1) {
-        setLaunch({ kind, progress, closing: false });
+        setLaunch({ kind, condition: selected, progress, closing: false });
         requestAnimationFrame(tick);
       } else {
-        setLaunch({ kind, progress: 1, closing: true });
+        setLaunch({ kind, condition: selected, progress: 1, closing: true });
         window.setTimeout(() => {
           if (launchToken.current === token) setLaunch(null);
         }, 460);
@@ -272,7 +275,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     requestAnimationFrame(tick);
   };
   const begin = () => requestLaunch("time");
-  const beginRace = () => requestLaunch("race");
+  const beginRace = (selected: RaceCondition) => requestLaunch("race", selected);
   const reset = () => {
     setToast(null);
     setFinish(null);
@@ -427,7 +430,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
 
       {launch && (
         <LaunchGate
-          mode={launch.kind === "race" ? "Quick Race" : "Time Attack"}
+          mode={launch.kind === "time" ? "Time Attack" : raceSessionLabel(launch.condition)}
           rider={findRider(riderId, classId).name}
           track={trackPreview(trackId).name}
           progress={launch.progress}
@@ -447,6 +450,8 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           onStart={begin}
           race={race}
           onRaceOptions={setRace}
+          condition={condition}
+          onCondition={setCondition}
           onStartRace={beginRace}
           active={!blocked}
           muted={muted}
@@ -461,7 +466,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
       {game && phase === "paused" && !game.photo && (
         <Panel>
           <div>
-            <p className="gp-ui-panel-eyebrow">{game.race ? "QUICK RACE · RACE CONTROL" : "TIME ATTACK · SESSION CONTROL"}</p>
+            <p className="gp-ui-panel-eyebrow">{game.race ? `${raceSessionLabel(game.condition).toUpperCase()} · RACE CONTROL` : "TIME ATTACK · SESSION CONTROL"}</p>
             <h2 className="gp-ui-panel-title">Jeda balapan</h2>
             <p className="gp-ui-panel-lead">{game.track.name} · {game.classId === "moto3" ? "Moto3" : "MotoGP"}. Istirahat sejenak sebelum kembali ke lintasan.</p>
           </div>

@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { createTrack, startDistance } from './track.js';
 import { BikePhysics } from './physics.js';
 import { LapTimer } from './lapTimer.js';
-import { buildEnvironment, SUN_DIR } from './environment.js';
+import { buildEnvironment } from './environment.js';
+import { RACE_CONDITIONS, normalizeCondition } from './raceConditions.js';
+import { REFLECTION_LAYER } from './wetReflection.js';
 import { BikeModel } from './bikeModel.js';
 import { CameraRig } from './cameraRig.js';
 import { MENU_STAGE } from './menuStage.js';
@@ -45,6 +47,8 @@ export class Game {
     this.phase = 'menu';
     /** @type {'timeattack'|'race'} */
     this.mode = 'timeattack';
+    this.condition = 'day'; // dipilih bersama sirkuit Quick Race; Time Attack tetap normal
+    this.sunDirection = new THREE.Vector3().fromArray(RACE_CONDITIONS.day.sunDirection).normalize();
     this.race = null; // Quick Race yang sedang berjalan (lihat race.js)
     this.rivals = []; // model 3D motor AI: dibuat saat Quick Race pertama, lalu dipakai ulang
     this.classId = normalizeClass(classId);
@@ -59,18 +63,21 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.12, 4200);
     this.buildTrack(trackId);
 
-    const sun = (this.sun = new THREE.DirectionalLight(0xffe6c4, 3.5));
+    const day = RACE_CONDITIONS.day;
+    const sun = (this.sun = new THREE.DirectionalLight(day.sunColor, day.sunIntensity));
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
     sc.near = 1;
     sc.far = 260;
     this.scene.add(sun, sun.target);
-    // Fill lebih redup: bidang yang membelakangi matahari pada suit dan fairing
-    // mempertahankan detail tetapi tidak menjadi abu-abu rata seperti overcast.
-    this.scene.add(new THREE.HemisphereLight(0xbcd6f0, 0x535b5b, 0.37));
+    this.hemisphere = new THREE.HemisphereLight(day.skyLight, day.groundLight, day.fill);
+    this.scene.add(this.hemisphere);
 
     this.bike = new BikeModel(findRider(this.riderId, this.classId));
+    this.bike.root.traverse((o) => o.layers.enable(REFLECTION_LAYER));
+    this.sun.layers.enable(REFLECTION_LAYER);
+    this.hemisphere.layers.enable(REFLECTION_LAYER);
     this.scene.add(this.bike.root);
     this.studio = buildMenuStudio();
     this.bike.root.add(this.studio);
@@ -78,10 +85,12 @@ export class Game {
     this.menuClock = 0;
     this.bike.presenting = true;
     this.applyMenuStage(true);
-    this.fx = new SurfaceFX(this.scene, this.track); // kerikil, rumput, dan debu dari ban
+    this.fx = new SurfaceFX(this.scene, this.track); // kerikil, rumput, debu, dan air dari ban
+    this.fx.group.traverse((o) => o.layers.enable(REFLECTION_LAYER));
     this.rig = new CameraRig(this.camera);
     this.rig.setTrack(this.track, this.sight);
     this.post = new PostFX(renderer);
+    this.post.reflection = this.env.reflection;
     this.audio = new GameAudio();
     this.kerbContact = new KerbContact(this.track);
     this.kerbHaptics = new KerbHaptics();
@@ -158,6 +167,8 @@ export class Game {
     this.track = createTrack(id);
     if (this.kerbContact) this.kerbContact.track = this.track;
     this.env = buildEnvironment(this.track, this.renderer, this.scene);
+    if (this.condition !== 'day') this.env.setCondition(this.condition);
+    if (this.post) this.post.reflection = this.env.reflection;
     this.physics = new BikePhysics(this.track, this.classId);
     // Fisika baru selalu mulai dengan transmisi otomatis: pasang lagi pilihan pemain.
     this.physics.auto = this.autoShift ?? true;
@@ -170,6 +181,27 @@ export class Game {
     this.sight = new Sightline(this.env.root);
     this.replay.sight = this.sight;
     this.rig?.setTrack(this.track, this.sight);
+  }
+
+  /** Atur suasana tanpa membangun ulang lintasan, fisika, atau data replay. */
+  setCondition(value) {
+    const condition = normalizeCondition(value);
+    if (this.condition === condition) return;
+    this.condition = condition;
+    const preset = RACE_CONDITIONS[condition];
+    this.sunDirection.fromArray(preset.sunDirection).normalize();
+    this.sun.color.setHex(preset.sunColor);
+    this.sun.intensity = this.phase === 'menu' ? 2.1 : preset.sunIntensity;
+    this.hemisphere.color.setHex(preset.skyLight);
+    this.hemisphere.groundColor.setHex(preset.groundLight);
+    this.hemisphere.intensity = preset.fill;
+    this.env.setCondition(condition);
+    this.worldBackground = this.env.background;
+    this.worldFog = this.env.fog;
+    if (this.phase === 'menu') this.applyMenuStage(true);
+    this.fx.setWet(condition === 'wet');
+    this.sun.shadow.needsUpdate = true;
+    this.post.valid = false;
   }
 
   /** Ganti sirkuit saat di menu: dunia lama dibuang lalu dibangun ulang. */
@@ -207,8 +239,8 @@ export class Game {
 
   // ---------------------------------------------------------------- Alur permainan
   captureWorld() {
-    this.worldBackground = this.scene.background;
-    this.worldFog = this.scene.fog;
+    this.worldBackground = this.env.background;
+    this.worldFog = this.env.fog;
   }
 
   /** Menu memakai studio tertutup, bukan lintasan balapan. */
@@ -222,7 +254,7 @@ export class Game {
     } else if (this.worldBackground) {
       this.scene.background = this.worldBackground;
       this.scene.fog = this.worldFog;
-      this.sun.intensity = 3.5;
+      this.sun.intensity = RACE_CONDITIONS[this.condition].sunIntensity;
     }
   }
 
@@ -254,6 +286,7 @@ export class Game {
   start() {
     this.primeAudio();
     this.endRace();
+    this.setCondition('day');
     this.newSession();
     this.setPhase('running');
   }
@@ -261,10 +294,12 @@ export class Game {
   /**
    * Quick Race MotoGP: pemain + 5 AI. Moto3: Veda solo sampai ada rider lain.
    * @param {{difficulty?:number, laps?:number, gridPos?:number}} [options] difficulty 0..100 (%)
+   * @param {'day'|'wet'|'afternoon'} [condition] suasana visual balapan
    */
-  startRace(options = {}) {
+  startRace(options = {}, condition = 'day') {
     this.primeAudio();
     this.endRace();
+    this.setCondition(condition);
     const player = findRider(this.riderId, this.classId);
     const rivals = ridersForClass(this.classId).filter((r) => r.id !== player.id).slice(0, RIVAL_COUNT);
     this.mode = 'race';
@@ -292,6 +327,7 @@ export class Game {
   ensureRivals(riders) {
     while (this.rivals.length < riders.length) {
       const model = new BikeModel(riders[this.rivals.length]);
+      model.root.traverse((o) => o.layers.enable(REFLECTION_LAYER));
       this.scene.add(model.root);
       this.rivals.push({ model, prev: {}, view: {}, fresh: true, dt: 0 });
     }
@@ -319,6 +355,7 @@ export class Game {
     this.input.clear();
     this.audio.suspend();
     this.endRace();
+    this.setCondition('day');
     this.newSession();
     this.setPhase('menu');
   }
@@ -795,6 +832,13 @@ export class Game {
         if (playbackDt || force) this.updateRaceReplay(playbackDt || 1, force);
       } else if (playbackDt || rp.justCut) this.updateReplayBike(playbackDt || 1);
       this.replayFocusDirty = false;
+      if (raceReplay && this.condition === 'wet' && playbackDt > 0) {
+        for (let i = 1; i < rp.samples.length; i++) {
+          const sample = rp.samples[i];
+          if (!this.replayModelFor(i).root.visible || Math.hypot(sample.x - this.camera.position.x, sample.z - this.camera.position.z) > 95) continue;
+          this.fx.emitRivalWater(playbackDt, sample, Math.floor(sample.s / this.track.ds) % this.track.N, i - 1);
+        }
+      }
       this.fx.update(playbackDt, s, Math.floor(s.s / this.track.ds) % this.track.N);
       const first = rp.mode === 'first';
       if (raceReplay) {
@@ -960,6 +1004,10 @@ export class Game {
       const ahead = dx * fwd.x + dz * fwd.z; // < 0 = di belakang bidang kamera
       root.visible = dist < 30 || (dist < 450 && ahead > -4);
       if (!root.visible) continue;
+      if (this.condition === 'wet' && this.phase === 'running' && dist < 95) {
+        this.fx.emitRivalWater(dt, { ...v, speed: v.v, throttle: q.throttle, brake: q.brakeF,
+          brakeR: q.brakeR, wheelspin: q.wheelspin }, q.loc.i, i);
+      }
       root.position.set(v.x, 0, v.z);
       root.rotation.y = v.course - v.slip;
       // Pose pembalap (IK + kontak tangki/jok) adalah bagian termahal: ±1 ms per motor.
@@ -1003,14 +1051,14 @@ export class Game {
     const x = v.x + Math.sin(v.course) * ahead;
     const z = v.z + Math.cos(v.course) * ahead;
     const texel = 2 * area / shadow.mapSize.x;
-    const right = R1.crossVectors(UP, SUN_DIR).normalize();
-    const up = R2.crossVectors(SUN_DIR, right);
+    const right = R1.crossVectors(UP, this.sunDirection).normalize();
+    const up = R2.crossVectors(this.sunDirection, right);
     const px = Math.round((x * right.x + z * right.z) / texel) * texel;
     const py = Math.round((x * up.x + z * up.z) / texel) * texel;
-    const pz = x * SUN_DIR.x + z * SUN_DIR.z;
+    const pz = x * this.sunDirection.x + z * this.sunDirection.z;
     const t = this.sun.target.position;
-    t.set(0, 0, 0).addScaledVector(right, px).addScaledVector(up, py).addScaledVector(SUN_DIR, pz);
-    this.sun.position.copy(t).addScaledVector(SUN_DIR, 120);
+    t.set(0, 0, 0).addScaledVector(right, px).addScaledVector(up, py).addScaledVector(this.sunDirection, pz);
+    this.sun.position.copy(t).addScaledVector(this.sunDirection, 120);
   }
 
   /** Turunkan resolusi render bertahap bila perangkat tidak sanggup menjaga frame rate. */

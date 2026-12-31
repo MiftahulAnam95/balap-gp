@@ -2,6 +2,7 @@ import type { ReplayModeId, ReplaySystem } from './replay.js';
 import type { PhotoMode } from './photoMode.js';
 import type { Race, RaceOptions } from './race.js';
 import type { RacingClass } from './classes.js';
+import type { RaceCondition } from './raceConditions.js';
 
 export type Phase = 'menu' | 'running' | 'paused' | 'replay';
 export type LapEvent = { type: 'start' | 'lap'; time?: number; best?: boolean; record?: boolean };
@@ -25,6 +26,7 @@ export class Game {
   phase: Phase;
   returnPhase: Phase;
   mode: GameMode;
+  condition: RaceCondition;
   /** Quick Race yang sedang berjalan; null di Time Attack dan menu. */
   race: Race | null;
   input: {
@@ -110,7 +112,8 @@ export class Game {
   };
   primeAudio(): void;
   start(): void;
-  startRace(options?: Partial<RaceOptions>): void;
+  startRace(options?: Partial<RaceOptions>, condition?: RaceCondition): void;
+  setCondition(condition: RaceCondition): void;
   pause(): void;
   resume(): void;
   restart(): void;
