@@ -1,10 +1,8 @@
 import { useMemo, useRef, useImperativeHandle, type Ref } from "react";
-import { Camera } from "lucide-react";
 import type { Game, GameMode } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { classLabel } from "./game/classes.js";
 import { RaceSignals, RaceTower, type RaceHudHandle } from "./RaceHud";
-import { TapButton, useTouchDevice } from "./TouchControls";
 
 export type HudHandle = { update: (g: Game) => void };
 
@@ -125,7 +123,6 @@ export function Hud({
   const signals = useRef<RaceHudHandle>(null);
   const racing = mode === "race";
   const cache = useRef(new Map<Element, string>());
-  const isTouch = useTouchDevice();
 
   // Ditulis langsung ke DOM tiap frame; React tidak me-render ulang saat balapan.
   useImperativeHandle(ref, () => ({
@@ -292,19 +289,8 @@ export function Hud({
         Salah arah
       </div>
 
-      {/* Kiri bawah: kamera tepat di atas peta; keduanya naik di atas tombol belok di HP. */}
+      {/* Kiri bawah: peta berada di atas tombol belok di HP; kamera kini di atas tengah. */}
       <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
-        {isTouch && !paused && !replaying && (
-          <div className="pointer-events-auto mb-2">
-            <TapButton
-              game={game}
-              tap="camera"
-              label="KAMERA"
-              Icon={Camera}
-              className="h-12 w-12 rounded-xl [@media(pointer:coarse)]:h-[76px] [@media(pointer:coarse)]:w-[76px]"
-            />
-          </div>
-        )}
         <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ? game.race.riders.length - 1 : 0} />
       </div>
 

@@ -216,6 +216,26 @@ export class BikePhysics {
     }
   }
 
+  updateThrottle(dt, throttle = 0) {
+    const target = clamp(throttle, 0, 1);
+    this.throttle = approach(this.throttle, target, dt * (target > this.throttle ? 4.5 : 9));
+  }
+
+  updateRpm(dt) {
+    const wheelRpm = this.gearRpm(this.gear);
+    // Kopling slip saat start: rpm naik mengikuti gas walau roda masih pelan.
+    const launch = RPM_IDLE + this.throttle * 6800;
+    let rpmTarget = this.gear === 1 ? Math.max(wheelRpm, launch * (1 - clamp(this.v / 24, 0, 1)) + wheelRpm * 0.6) : wheelRpm;
+    rpmTarget = clamp(rpmTarget * (1 + this.wheelspin * 0.08), RPM_IDLE, RPM_MAX);
+    this.rpm += (rpmTarget - this.rpm) * (1 - Math.exp(-dt * 26));
+  }
+
+  /** Selama lampu merah hanya mesin yang hidup; roda, posisi, dan waktu fisika tetap terkunci. */
+  rev(dt, throttle = 0) {
+    this.updateThrottle(dt, throttle);
+    this.updateRpm(dt);
+  }
+
   /**
    * @param input { throttle:0|1, brake:0|1, rearBrake:0|1, steer:-1..1 (kanan positif) }
    */
@@ -244,7 +264,7 @@ export class BikePhysics {
     this.rearSlide += (slideTarget - this.rearSlide) * (1 - Math.exp(-dt * (slideTarget > this.rearSlide ? 6 : 2.4)));
 
     // ---- Input keyboard (0/1) dihaluskan jadi input analog ----
-    this.throttle = approach(this.throttle, input.throttle, dt * (input.throttle > this.throttle ? 4.5 : 9));
+    this.updateThrottle(dt, input.throttle);
     this.brakeF = approach(this.brakeF, input.brake, dt * (input.brake > this.brakeF ? 6 : 10));
     this.brakeR = approach(this.brakeR, input.rearBrake, dt * (input.rearBrake > this.brakeR ? 7 : 9));
     let sr = 3.6;
@@ -335,11 +355,7 @@ export class BikePhysics {
     this.shiftHold = Math.max(0, this.shiftHold - dt);
     this.autoShift(input);
     const wheelRpm = this.gearRpm(this.gear);
-    // Kopling slip saat start: rpm naik mengikuti gas walau roda masih pelan.
-    const launch = RPM_IDLE + this.throttle * 6800;
-    let rpmTarget = this.gear === 1 ? Math.max(wheelRpm, launch * (1 - clamp(v / 24, 0, 1)) + wheelRpm * 0.6) : wheelRpm;
-    rpmTarget = clamp(rpmTarget * (1 + this.wheelspin * 0.08), RPM_IDLE, RPM_MAX);
-    this.rpm += (rpmTarget - this.rpm) * (1 - Math.exp(-dt * 26));
+    this.updateRpm(dt);
 
     // ---- Gaya longitudinal (m/s^2) ----
     let drive = 0;

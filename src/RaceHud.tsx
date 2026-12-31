@@ -98,7 +98,7 @@ export function RaceSignals({ ref }: { ref: Ref<RaceHudHandle> }) {
   }));
 
   return (
-    <div className="absolute inset-x-0 top-[14%] flex flex-col items-center gap-[0.8em]">
+    <div className="race-signals absolute inset-x-0 top-[14%] flex flex-col items-center gap-[0.8em]">
       <div ref={box} role="img" aria-label="Lampu start" className="slab gap-[0.7em] px-[1.3em] pb-[1.2em] pt-[0.9em]" style={{ display: "none" }}>
         {LIGHTS.map((i) => (
           <span

@@ -30,9 +30,11 @@ export class CameraRig {
     this.snap = true;
   }
 
-  /** Atur orbit kamera di sekitar rider dari tombol hold; null kembali ke default. */
+  /** Orbit chase / arah kepala helmet: J/K/L atau sudut drag sentuh; null kembali ke depan. */
   setLook(dir) {
-    this.lookWant = dir === 'back' ? Math.PI : dir === 'left' ? Math.PI / 2 : dir === 'right' ? -Math.PI / 2 : 0;
+    this.lookWant = typeof dir === 'number' && Number.isFinite(dir)
+      ? clamp(dir, -Math.PI, Math.PI)
+      : dir === 'back' ? Math.PI : dir === 'left' ? Math.PI / 2 : dir === 'right' ? -Math.PI / 2 : 0;
   }
 
   /** s: keadaan motor hasil interpolasi */
@@ -54,7 +56,7 @@ export class CameraRig {
     this.yaw += e * (1 - Math.exp(-dt * (5.2 + 2.2 * speedN)));
     this.side = damp(this.side, s.lean, 4.2, dt);
     this.roll = damp(this.roll, s.lean, 5, dt);
-    // Orbit halus; saat tombol dilepas lookWant kembali ke 0.
+    // Orbit/pandangan halus; saat tombol dilepas lookWant kembali ke 0.
     this.look = damp(this.look, this.lookWant, 7.5, dt);
 
     if (this.mode === 'first') {
@@ -62,8 +64,8 @@ export class CameraRig {
       this.probe.set(-s.lean * 0.1, 1.245 - s.brake * 0.01, 0.13).applyMatrix4(bike.chassis.matrixWorld);
       cam.position.copy(this.probe);
       this.lookYaw = damp(this.lookYaw, clamp(s.yawRate * 0.34, -0.3, 0.3), 5, dt);
-      // First-person tetap dari kokpit; orbit J/K/L hanya untuk chase cam.
-      const yaw = s.course - this.lookYaw;
+      // Helmet cam tetap di kokpit: gestur memutar pandangan kepala, bukan posisi kamera.
+      const yaw = s.course - this.lookYaw - this.look;
       this.target.set(
         cam.position.x + Math.sin(yaw) * 10,
         cam.position.y - 0.95 - s.accel * 0.012,
@@ -78,7 +80,7 @@ export class CameraRig {
     this.dist = damp(this.dist, 3.15 + speedN * 0.12 + clamp(s.accel * 0.028, -0.4, 0.3) + portrait * 1.1, 3.4, dt);
     // Kamera merunduk & sedikit bergeser ke dalam saat motor rebah: siluet rebah terlihat jelas
     // seperti siaran MotoGP, tanpa mengubah arah pandang secara mendadak.
-    // Saat J/K/L aktif, kamera mengorbit rider dan target berpindah ke rider.
+    // Saat melihat ke samping/belakang (keyboard atau touch), target berpindah ke rider.
     const orbit = clamp(Math.abs(this.look) / (Math.PI / 2), 0, 1);
     const h = 1.52 + speedN * 0.05 - Math.abs(this.side) * 0.3 + orbit * 0.35;
     const a = this.yaw + this.look;

@@ -77,7 +77,11 @@ function LandscapeGate() {
   );
 }
 
-function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFullscreenGesture: (force?: boolean) => void }) {
+function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
+  blocked: boolean;
+  onFullscreenGesture: (force?: boolean) => void;
+  onFullscreenExit: () => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const hud = useRef<HudHandle>(null);
   const replayOverlay = useRef<ReplayOverlayHandle>(null);
@@ -235,6 +239,9 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   const requestLaunch = (kind: "time" | "race") => {
     // Klik mulai memberi user activation bila browser menolak fullscreen saat rotasi.
     if (!game || game.trackId !== trackId || trackLoading || launch) return;
+    // Buat AudioContext selagi ketukan Mulai masih memiliki user activation;
+    // animasi launch baru menyalakan fisika balapan beberapa saat kemudian.
+    game.primeAudio();
     onFullscreenGesture();
     setToast(null);
     setFinish(null);
@@ -289,10 +296,12 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   }, [game, phase, blocked, onFullscreenGesture]);
 
   const fullscreen = () => {
-    // Tombol keluar adalah pilihan pemain: jangan otomatis masuk lagi setelahnya.
     photoFullscreenRecovery.current?.cancel();
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else onFullscreenGesture(true);
+    if (document.fullscreenElement) {
+      // Hormati pilihan keluar: rotasi berikutnya tidak boleh masuk lagi otomatis.
+      onFullscreenExit();
+      void document.exitFullscreen().catch(() => {});
+    } else onFullscreenGesture(true);
   };
 
   const settings = (
@@ -392,7 +401,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
         <button
           type="button"
           onClick={fullscreen}
-          className="pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 hidden -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-paper/20 bg-hot px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wide text-paper shadow-[0_6px_20px_rgb(0_0_0_/_0.45)] transition-colors hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
+          className="fullscreen-prompt pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 hidden -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-paper/20 bg-hot px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wide text-paper shadow-[0_6px_20px_rgb(0_0_0_/_0.45)] transition-colors hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
           aria-label="Aktifkan layar penuh"
         >
           <Maximize2 className="size-4" strokeWidth={2.5} aria-hidden="true" />
@@ -401,7 +410,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
       )}
 
       {toast && phase === "running" && finish === null && (
-        <div className="hud pointer-events-none absolute inset-x-0 top-[12%] flex justify-center">
+        <div className="race-toast hud pointer-events-none absolute inset-x-0 top-[12%] flex justify-center">
           <div
             key={toast.id}
             role="status"
@@ -507,33 +516,51 @@ export default function App() {
   const wasPortrait = useRef(isMobilePortrait());
   const attemptedOnOpen = useRef(false);
   const fullscreenRetry = useRef(false);
+  const manualFullscreenOff = useRef(false);
+  // Ref bertahan melewati remount effect StrictMode: rotasi tidak menyalip
+  // permintaan pembukaan yang belum selesai, lalu dapat dicoba setelah ditolak.
+  const fullscreenRequesting = useRef(false);
+  const fullscreenPendingLandscape = useRef(false);
 
-  // Jika rotasi tidak memiliki user activation (umum di browser mobile), satu
-  // ketukan pada Mulai/Lanjutkan atau tombol Layar penuh akan mencoba lagi.
+  // Browser yang menolak upaya otomatis boleh dicoba lagi langsung dari klik Mulai/
+  // Lanjutkan. Tombol manual tetap dapat dipakai meski sebelumnya pemain keluar.
   const onFullscreenGesture = useCallback((force = false) => {
-    if (isMobilePortrait() || (!force && !fullscreenRetry.current)) return;
+    if (force) manualFullscreenOff.current = false;
+    if (manualFullscreenOff.current || (!force && (isMobilePortrait() || !fullscreenRetry.current))) return;
     fullscreenRetry.current = false;
-    void requestGameFullscreen();
+    void requestGameFullscreen().then((entered) => { fullscreenRetry.current = !entered; });
+  }, []);
+  const onFullscreenExit = useCallback(() => {
+    manualFullscreenOff.current = true;
+    fullscreenRetry.current = false;
   }, []);
 
   useEffect(() => {
-    let requesting = false;
     const tryAutoFullscreen = () => {
-      if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen || document.fullscreenElement) return;
+      if (manualFullscreenOff.current || !document.fullscreenEnabled || !document.documentElement.requestFullscreen || document.fullscreenElement) return;
+      if (fullscreenRequesting.current) {
+        // Rotasi bisa terjadi saat permintaan dari pembukaan halaman masih pending.
+        // Jika ditolak, jangan sampai percobaan pada landscape ikut terlewat.
+        if (!isMobilePortrait()) fullscreenPendingLandscape.current = true;
+        return;
+      }
+      fullscreenRequesting.current = true;
       fullscreenRetry.current = true;
-      if (requesting) return;
-      requesting = true;
-      // Panggil langsung dari event orientasi/resize, bukan menunggu render React.
+      // Panggil langsung dari pembukaan/event orientasi, bukan menunggu render React.
       void requestGameFullscreen().then((entered) => {
-        requesting = false;
-        if (entered) fullscreenRetry.current = false;
+        fullscreenRequesting.current = false;
+        fullscreenRetry.current = !entered;
+        if (fullscreenPendingLandscape.current && !entered && !isMobilePortrait()) {
+          fullscreenPendingLandscape.current = false;
+          tryAutoFullscreen();
+        } else fullscreenPendingLandscape.current = false;
       });
     };
     const check = () => {
       const portrait = isMobilePortrait();
       setBlocked(portrait);
       if (!portrait) setHasLandscape(true);
-      if (!portrait && isMobileDevice() && (wasPortrait.current || !attemptedOnOpen.current)) {
+      if (isMobileDevice() && (!attemptedOnOpen.current || (wasPortrait.current && !portrait))) {
         attemptedOnOpen.current = true;
         tryAutoFullscreen();
       }
@@ -550,7 +577,7 @@ export default function App() {
 
   return (
     <>
-      {hasLandscape && <RacingGame blocked={blocked} onFullscreenGesture={onFullscreenGesture} />}
+      {hasLandscape && <RacingGame blocked={blocked} onFullscreenGesture={onFullscreenGesture} onFullscreenExit={onFullscreenExit} />}
       {blocked && <LandscapeGate />}
     </>
   );

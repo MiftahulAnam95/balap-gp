@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { ChevronLeft, ChevronRight, Disc, Disc2, Zap, type LucideIcon } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Disc, Disc2, Zap, type LucideIcon } from "lucide-react";
 import type { Game } from "./game/game.js";
 
 type HoldAction = "left" | "right" | "throttle" | "brake" | "rearBrake";
@@ -115,6 +115,7 @@ export function TapButton({
         setFlash(true);
         window.setTimeout(() => setFlash(false), 140);
       }}
+      onClick={(e) => { if (e.detail === 0) game.input.tap(tap); }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <Icon className="size-6 [@media(pointer:coarse)]:size-8" strokeWidth={2.4} />
@@ -123,52 +124,133 @@ export function TapButton({
   );
 }
 
+type LookPointer = { id: number; x: number; angle: number };
+
+/** Di atas tengah: ketuk kamera untuk ganti mode, tahan/geser sisi kiri-kanan untuk orbit. */
+function TouchCamera({ game }: { game: Game }) {
+  const pointer = useRef<LookPointer | null>(null);
+  const glanceTimer = useRef(0);
+  useEffect(() => () => {
+    window.clearTimeout(glanceTimer.current);
+    game.input.setTouchLook(null);
+  }, [game]);
+
+  const down = (e: RPointerEvent<HTMLButtonElement>, angle: number) => {
+    e.preventDefault();
+    window.clearTimeout(glanceTimer.current);
+    if (pointer.current) return;
+    pointer.current = { id: e.pointerId, x: e.clientX, angle };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* fallback ke pointer leave */ }
+    game.input.setTouchLook(angle);
+    navigator.vibrate?.(8);
+  };
+  const move = (e: RPointerEvent<HTMLButtonElement>) => {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    e.preventDefault();
+    const distance = Math.min(180, Math.max(100, window.innerWidth * 0.24));
+    game.input.setTouchLook(p.angle + ((p.x - e.clientX) / distance) * Math.PI);
+  };
+  const release = (e: RPointerEvent<HTMLButtonElement>) => {
+    if (pointer.current?.id !== e.pointerId) return;
+    pointer.current = null;
+    game.input.setTouchLook(null);
+  };
+  const glance = (angle: number) => {
+    // Aktivasi keyboard/pembaca layar tidak membuat PointerEvent: beri pandangan singkat.
+    window.clearTimeout(glanceTimer.current);
+    game.input.setTouchLook(angle);
+    glanceTimer.current = window.setTimeout(() => {
+      if (!pointer.current) game.input.setTouchLook(null);
+    }, 850);
+  };
+  const lookButton = (side: "left" | "right") => {
+    const left = side === "left";
+    const Icon = left ? ChevronLeft : ChevronRight;
+    return (
+      <button
+        type="button"
+        aria-label={`Tahan atau geser untuk melihat ke ${left ? "kiri" : "kanan"}`}
+        className="flex h-full min-w-0 flex-1 flex-col items-center justify-center rounded-xl text-paper/80 transition-colors active:bg-paper/20 focus-visible:outline-2 focus-visible:outline-paper"
+        style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
+        onPointerDown={(e) => down(e, left ? Math.PI / 2 : -Math.PI / 2)}
+        onPointerMove={move}
+        onPointerUp={release}
+        onPointerCancel={release}
+        onLostPointerCapture={release}
+        onPointerLeave={(e) => { if (!e.currentTarget.hasPointerCapture(e.pointerId)) release(e); }}
+        onClick={(e) => { if (e.detail === 0) glance(left ? Math.PI / 2 : -Math.PI / 2); }}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <Icon className="size-6" strokeWidth={2.3} aria-hidden="true" />
+        <span className="text-[9px] font-extrabold tracking-wide">PUTAR</span>
+      </button>
+    );
+  };
+
+  return (
+    <div
+      className="touch-camera pointer-events-auto absolute left-1/2 top-[max(0.5rem,env(safe-area-inset-top))] z-30 flex h-14 w-[min(40vw,15rem)] -translate-x-1/2 items-center gap-1 rounded-2xl border border-paper/25 bg-ink/70 p-1 shadow-[0_8px_24px_rgb(0_0_0/0.35)] backdrop-blur-md"
+      role="group"
+      aria-label="Kamera: ketuk tengah untuk ganti mode, tahan atau geser kiri-kanan untuk memutar"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {lookButton("left")}
+      <TapButton game={game} tap="camera" label="KAMERA" Icon={Camera} className="camera-switch h-full w-16 shrink-0 rounded-xl border-hot/60 bg-hot/90 text-paper focus-visible:outline-2 focus-visible:outline-paper" />
+      {lookButton("right")}
+    </div>
+  );
+}
+
 /**
  * Kontrol sentuh untuk mobile landscape.
- * Kiri: belok kiri/kanan. Kanan: rem belakang - rem depan - gas (dengan ikon).
- * Kamera berada tepat di atas minimap dalam HUD; gigi manual tetap lewat keyboard.
+ * Atas tengah: kamera dan orbit; bawah kiri: belok; bawah kanan: rem dan gas.
+ * Gigi manual tetap lewat keyboard.
  */
 export function TouchControls({ game, active }: { game: Game; active: boolean }) {
   const isTouch = useTouchDevice();
   if (!isTouch || !active) return null;
   return (
-    <div
-      className="touch-controls pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2"
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {/* Kiri: belok kiri / kanan */}
-      <div className="pointer-events-auto flex items-end gap-3">
-        <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
-        <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
-      </div>
+    <>
+      <TouchCamera game={game} />
+      <div
+        className="touch-controls pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2"
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {/* Kiri: belok kiri / kanan */}
+        <div className="pointer-events-auto flex items-end gap-3">
+          <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+          <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+        </div>
 
-      {/* Kanan: rem belakang - rem depan - gas */}
-      <div className="pointer-events-auto flex items-end gap-2">
-        <HoldButton
-          game={game}
-          action="rearBrake"
-          label="REM BLK"
-          Icon={Disc2}
-          className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-          activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
-        />
-        <HoldButton
-          game={game}
-          action="brake"
-          label="REM DPN"
-          Icon={Disc}
-          className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-          activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
-        />
-        <HoldButton
-          game={game}
-          action="throttle"
-          label="GAS"
-          Icon={Zap}
-          className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16"
-          activeClassName="border-[#35c776] bg-[#35c776]/90 text-ink"
-        />
+        {/* Kanan: rem belakang - rem depan - gas */}
+        <div className="pointer-events-auto flex items-end gap-2">
+          <HoldButton
+            game={game}
+            action="rearBrake"
+            label="REM BLK"
+            Icon={Disc2}
+            className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
+            activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
+          />
+          <HoldButton
+            game={game}
+            action="brake"
+            label="REM DPN"
+            Icon={Disc}
+            className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
+            activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
+          />
+          <HoldButton
+            game={game}
+            action="throttle"
+            label="GAS"
+            Icon={Zap}
+            className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16"
+            activeClassName="border-[#35c776] bg-[#35c776]/90 text-ink"
+          />
+        </div>
       </div>
-    </div>
+    </>
   );
 }
