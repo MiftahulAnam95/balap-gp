@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { RACE_CONDITIONS, normalizeCondition, raceModeLabel, raceSessionLabel } from '../src/game/raceConditions.js';
+import { LapTimer, loadRecord } from '../src/game/lapTimer.js';
 import { SurfaceFX } from '../src/game/surfaceFx.js';
 import { createTrack, HALF_WIDTH, SURFACE } from '../src/game/track.js';
 import { puddlesForTrack, puddleDepthAt, puddleGeometry } from '../src/game/wetPuddles.js';
@@ -18,6 +19,57 @@ test('pilihan kondisi sirkuit memisahkan Normal dari Wet Race dan Afternoon Race
   }
   assert.ok(RACE_CONDITIONS.afternoon.sunDirection[1] < RACE_CONDITIONS.day.sunDirection[1], 'matahari senja lebih rendah');
   assert.ok(RACE_CONDITIONS.wet.sunIntensity < RACE_CONDITIONS.day.sunIntensity, 'cahaya basah mendung');
+});
+
+test('rekor Time Attack dipisah per kondisi dan kelas tanpa mengubah rekor Normal lama', () => {
+  const previous = globalThis.localStorage;
+  const values = new Map([
+    ['tanjung-angin-record-v1', '95.5'],
+    ['record-v1-sentul-moto3', '135.3'],
+  ]);
+  globalThis.localStorage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  try {
+    assert.equal(loadRecord('tanjung'), 95.5, 'kunci Normal historis tetap dibaca');
+    assert.equal(loadRecord('sentul', 'moto3'), 135.3);
+    assert.equal(loadRecord('tanjung', 'motogp', 'wet'), null);
+    assert.equal(loadRecord('tanjung', 'motogp', 'afternoon'), null);
+    const timer = new LapTimer(2400, 'tanjung', 'motogp', 'wet');
+    timer.reset(2398);
+    assert.equal(timer.update(1, 2)?.type, 'start');
+    for (let i = 1; i < 24; i++) timer.update(5, i * 100 + 2);
+    const wet = timer.update(5, 2);
+    assert.equal(wet?.type, 'lap');
+    assert.equal(wet?.record, true);
+    assert.equal(loadRecord('tanjung', 'motogp', 'wet'), wet.time);
+    assert.equal(loadRecord('tanjung'), 95.5, 'rekor Normal tidak tertimpa oleh Wet');
+    timer.setCondition('afternoon', 2);
+    assert.equal(timer.record, null);
+    assert.equal(timer.lap, 0, 'ganti kondisi mereset pengukuran sesi');
+    timer.setClass('moto3', 2);
+    assert.equal(timer.record, null, 'Moto3 dan MotoGP berbeda walau cuaca sama');
+    timer.setCondition('afternoon', 2398);
+    timer.update(1, 2);
+    for (let i = 1; i < 24; i++) timer.update(5, i * 100 + 2);
+    const afternoon = timer.update(5, 2);
+    assert.equal(afternoon?.record, true);
+    assert.equal(loadRecord('tanjung', 'moto3', 'afternoon'), afternoon.time);
+    assert.equal(loadRecord('tanjung', 'motogp', 'afternoon'), null);
+    timer.setCondition('day', 2);
+    assert.equal(timer.record, null, 'rekor Moto3 Normal tetap milik Moto3');
+    timer.setClass('motogp', 2);
+    assert.equal(timer.record, 95.5);
+    timer.setCondition('wet', 2398);
+    timer.persist = false; // Quick Race tidak boleh menulis rekor Time Attack
+    timer.update(1, 2);
+    for (let i = 1; i < 24; i++) timer.update(2, i * 100 + 2);
+    assert.equal(timer.update(2, 2)?.record, false);
+    assert.equal(loadRecord('tanjung', 'motogp', 'wet'), wet.time);
+  } finally {
+    globalThis.localStorage = previous;
+  }
 });
 
 test('genangan stabil di beberapa ruas kecil trek/pitlane, bukan wallpaper reflektif seluruh aspal', () => {

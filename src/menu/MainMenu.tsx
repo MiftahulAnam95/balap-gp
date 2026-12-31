@@ -26,6 +26,8 @@ type MainMenuProps = SetupProps & {
   onRaceOptions: (race: RaceOptions) => void;
   condition: RaceCondition;
   onCondition: (condition: RaceCondition) => void;
+  timeCondition: RaceCondition;
+  onTimeCondition: (condition: RaceCondition) => void;
   onStartRace: (condition: RaceCondition) => void;
 };
 
@@ -41,6 +43,8 @@ export function MainMenu({
   onRaceOptions,
   condition,
   onCondition,
+  timeCondition,
+  onTimeCondition,
   onStartRace,
   ...setup
 }: MainMenuProps) {
@@ -195,7 +199,7 @@ export function MainMenu({
               </span>
             </div>
             <div className="gp-session-record">
-              <small>REKOR {classLabel(setup.classId).toUpperCase()}</small>
+              <small>REKOR NORMAL · {classLabel(setup.classId).toUpperCase()}</small>
               <strong className="tnum">{record === null ? "Belum ada rekor" : formatTime(record)}</strong>
             </div>
             <span className="gp-session-action gp-session-action--static">
@@ -216,10 +220,15 @@ export function MainMenu({
             <PanelHeader
               eyebrow="TIME TRIAL"
               title="Time Attack"
-              description="Pilih motor, rider, dan sirkuit. Catat waktu lap terbaikmu."
+              description="Pilih motor, rider, sirkuit, dan kondisi lintasan. Catat waktu lap terbaikmu."
               onBack={() => open("home")}
             />
-            <TimeAttackSetup {...setup} />
+            <TimeAttackSetup
+              {...setup}
+              condition={timeCondition}
+              onCondition={onTimeCondition}
+              startLabel={timeCondition === "day" ? "Mulai Time Attack" : `Mulai Time Attack · ${raceModeLabel(timeCondition)}`}
+            />
           </>
         )}
         {screen === "quickrace" && (

@@ -5,17 +5,22 @@
  * maju. Waktu lintas garis dihitung dengan interpolasi di dalam satu langkah fisika.
  */
 import { normalizeClass } from './classes.js';
+import { normalizeCondition } from './raceConditions.js';
 
 export const CHECKPOINTS = 24;
-// Kunci MotoGP sengaja tidak diubah: rekor historis tetap terbaca. Moto3 tidak
-// membandingkan waktu motor 175 km/jam dengan motor MotoGP 350 km/jam.
-const recordKey = (id, classId) => normalizeClass(classId) === 'moto3'
-  ? `record-v1-${id}-moto3`
-  : (id === 'tanjung' ? 'tanjung-angin-record-v1' : `record-v1-${id}`);
+// Kunci Normal MotoGP/Moto3 sengaja tidak diubah agar rekor lama tetap terbaca.
+// Wet dan Afternoon mendapat kunci sendiri supaya catatan waktu tidak tercampur.
+const recordKey = (id, classId, condition) => {
+  const base = normalizeClass(classId) === 'moto3'
+    ? `record-v1-${id}-moto3`
+    : (id === 'tanjung' ? 'tanjung-angin-record-v1' : `record-v1-${id}`);
+  const weather = normalizeCondition(condition);
+  return weather === 'day' ? base : `${base}-${weather}`;
+};
 
-export function loadRecord(id, classId = 'motogp') {
+export function loadRecord(id, classId = 'motogp', condition = 'day') {
   try {
-    const v = parseFloat(localStorage.getItem(recordKey(id, classId)));
+    const v = parseFloat(localStorage.getItem(recordKey(id, classId, condition)));
     return Number.isFinite(v) && v > 10 ? v : null;
   } catch {
     return null;
@@ -23,11 +28,12 @@ export function loadRecord(id, classId = 'motogp') {
 }
 
 export class LapTimer {
-  constructor(length, trackId = 'tanjung', classId = 'motogp') {
+  constructor(length, trackId = 'tanjung', classId = 'motogp', condition = 'day') {
     this.length = length;
     this.trackId = trackId;
     this.classId = normalizeClass(classId);
-    this.record = loadRecord(trackId, this.classId);
+    this.condition = normalizeCondition(condition);
+    this.record = loadRecord(trackId, this.classId, this.condition);
     // Quick Race mematikan ini: lap balapan (ada slipstream) tidak menjadi rekor Time Attack.
     this.persist = true;
     this.reset(0);
@@ -35,7 +41,13 @@ export class LapTimer {
 
   setClass(classId, s = 0) {
     this.classId = normalizeClass(classId);
-    this.record = loadRecord(this.trackId, this.classId);
+    this.record = loadRecord(this.trackId, this.classId, this.condition);
+    this.reset(s);
+  }
+
+  setCondition(condition, s = 0) {
+    this.condition = normalizeCondition(condition);
+    this.record = loadRecord(this.trackId, this.classId, this.condition);
     this.reset(s);
   }
 
@@ -124,7 +136,7 @@ export class LapTimer {
     if (record) {
       this.record = time;
       try {
-        localStorage.setItem(recordKey(this.trackId, this.classId), String(time));
+        localStorage.setItem(recordKey(this.trackId, this.classId, this.condition), String(time));
       } catch {
         /* penyimpanan tidak tersedia: rekor hanya berlaku di sesi ini */
       }

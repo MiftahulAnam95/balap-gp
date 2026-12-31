@@ -43,6 +43,7 @@ export class Game {
   photo: PhotoMode | null;
   audio: { muted: boolean };
   timer: {
+    condition: RaceCondition;
     lap: number;
     lapTime: number;
     last: number | null;
@@ -111,7 +112,7 @@ export class Game {
     };
   };
   primeAudio(): void;
-  start(): void;
+  start(condition?: RaceCondition): void;
   startRace(options?: Partial<RaceOptions>, condition?: RaceCondition): void;
   setCondition(condition: RaceCondition): void;
   pause(): void;

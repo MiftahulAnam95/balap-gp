@@ -2,7 +2,7 @@ import { useMemo, useRef, useImperativeHandle, type Ref } from "react";
 import type { Game, GameMode } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { classLabel } from "./game/classes.js";
-import { raceSessionLabel } from "./game/raceConditions.js";
+import { raceModeLabel, raceSessionLabel } from "./game/raceConditions.js";
 import { RaceSignals, RaceTower, type RaceHudHandle } from "./RaceHud";
 
 export type HudHandle = { update: (g: Game) => void };
@@ -216,7 +216,7 @@ export function Hud({
           <div className="wide text-[1.05em] font-extrabold leading-tight">{racing ? raceSessionLabel(game.condition) : "Time Attack"} · {classLabel(game.classId)}</div>
           <div className="text-[0.76em] text-mute">
             {game.track.name.replace("Sirkuit ", "").replace(" International Circuit", "")}
-            {racing && game.race ? (game.race.riders.length === 1 ? " · Solo" : ` · AI ${game.race.difficulty}%`) : ""}
+            {racing && game.race ? (game.race.riders.length === 1 ? " · Solo" : ` · AI ${game.race.difficulty}%`) : game.condition !== "day" ? ` · ${raceModeLabel(game.condition)}` : ""}
           </div>
           <div className="mt-[0.6em] h-[2px] w-full bg-hot" />
           {racing ? (
