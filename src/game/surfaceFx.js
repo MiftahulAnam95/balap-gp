@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SURFACE } from './track.js';
+import { puddleDepthAt } from './wetPuddles.js';
 
 /**
  * Partikel ban di rumput & gravel: kerikil, helai rumput, gumpalan tanah, dan debu.
@@ -28,8 +29,8 @@ const COLORS = {
   // Debu selalu lebih terang daripada gravel/rumput di bawahnya.
   dustGravel: palette(0xe6d6b6, 0xdcc8a2, 0xefe4cc),
   dustGrass: palette(0xb3a27c, 0xa0946c, 0xc2b28c),
-  droplets: palette(0xa0cfe4, 0xc8e5f1, 0x87afc4),
-  waterMist: palette(0xa1c4d7, 0xc1dce8, 0x90b4ca),
+  droplets: palette(0xbfcdd1, 0xd6dfe0, 0xa6b8c1),
+  waterMist: palette(0xa7b5bb, 0xc2cdd0, 0x98aab2),
 };
 const pick = (list) => list[(Math.random() * list.length) | 0];
 
@@ -65,12 +66,13 @@ const FIELDS = 21;
 
 /** Kolam serpihan padat (InstancedMesh): gravitasi, hambatan udara, pantulan, lalu diam. */
 class Debris {
-  constructor(geometry, material, max, { drag, bounce, flutter = 0, layFlat = false }) {
+  constructor(geometry, material, max, { drag, bounce, flutter = 0, layFlat = false, expireOnImpact = false }) {
     this.max = max;
     this.drag = drag;
     this.bounce = bounce;
     this.flutter = flutter;
     this.layFlat = layFlat;
+    this.expireOnImpact = expireOnImpact;
     this.count = 0;
     this.next = 0;
     this.data = new Float32Array(max * FIELDS);
@@ -118,6 +120,11 @@ class Debris {
         d[o + RZ] += d[o + WZ] * dt;
         const floor = d[o + FLOOR] + (this.layFlat ? 0.006 : d[o + SY] * 0.6);
         if (d[o + PY] < floor) {
+          if (this.expireOnImpact) {
+            this.count--;
+            if (i < this.count) d.copyWithin(o, this.count * FIELDS, (this.count + 1) * FIELDS);
+            continue; // air tidak menetap sebagai batu biru di atas aspal
+          }
           d[o + PY] = floor;
           if (this.bounce && d[o + VY] < -0.8) {
             d[o + VY] *= -this.bounce;
@@ -188,6 +195,7 @@ const DUST_FRAGMENT = /* glsl */ `
   varying float vAlpha;
   varying float vSeed;
   varying float vHeight;
+  uniform float mist;
   #include <fog_pars_fragment>
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
@@ -202,8 +210,14 @@ const DUST_FRAGMENT = /* glsl */ `
     float r = edge + (n - 0.5) * 0.9;
     // Topeng (1 - edge) tanpa noise menjamin tepi quad selalu transparan (tidak kotak).
     float alpha = vAlpha * (1.0 - smoothstep(0.35, 1.05, r)) * (1.0 - smoothstep(0.7, 1.0, edge)) * smoothstep(-0.05, 0.25, vHeight);
+    if (mist > 0.5) {
+      // Semprotan air jauh lebih tipis dan lembut daripada debu/kerikil;
+      // tanpa cakram putih besar atau noise bertepi kasar seperti asap kartun.
+      float radius = length(vUv * 2.0 - 1.0) + (n - 0.5) * 0.12;
+      alpha = vAlpha * exp(-4.0 * radius * radius) * (1.0 - smoothstep(0.68, 1.0, edge)) * smoothstep(-0.03, 0.16, vHeight);
+    }
     if (alpha < 0.004) discard;
-    gl_FragColor = vec4(vTint * (0.82 + 0.36 * n), alpha);
+    gl_FragColor = vec4(vTint * (mist > 0.5 ? 1.0 : 0.82 + 0.36 * n), alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -212,7 +226,7 @@ const DUST_FRAGMENT = /* glsl */ `
 
 /** Debu: billboard lembut yang mengembang, melambat, lalu memudar. */
 class Dust {
-  constructor(max) {
+  constructor(max, mist = false) {
     this.max = max;
     this.items = [];
     this.next = 0;
@@ -228,7 +242,7 @@ class Dust {
     }
     geometry.instanceCount = 0;
     const material = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), mist: { value: mist ? 1 : 0 } },
       vertexShader: DUST_VERTEX,
       fragmentShader: DUST_FRAGMENT,
       fog: true,
@@ -283,18 +297,56 @@ class Dust {
   }
 }
 
-/** Hujan lembut di dekat motor, tanpa ribuan draw call atau objek tiap tetes. */
+// Dua segmen per tetes dengan ujung transparan: bukan garis seragam berwarna
+// biru. Shader memudarkan tetes di dekat lensa dan jauh dari motor.
+const RAIN_VERTEX = /* glsl */ `
+  attribute float fade;
+  varying float vFade;
+  #include <fog_pars_vertex>
+  void main() {
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    float distanceToCamera = -mvPosition.z;
+    vFade = fade * smoothstep(0.7, 1.8, distanceToCamera) * (1.0 - smoothstep(15.0, 27.0, distanceToCamera));
+    gl_Position = projectionMatrix * mvPosition;
+    #include <fog_vertex>
+  }
+`;
+const RAIN_FRAGMENT = /* glsl */ `
+  varying float vFade;
+  #include <fog_pars_fragment>
+  void main() {
+    if (vFade < 0.004) discard;
+    gl_FragColor = vec4(0.69, 0.75, 0.78, vFade);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <fog_fragment>
+  }
+`;
+
+/** Hujan tipis dengan panjang bervariasi, mengikuti dunia dan gerak motor. */
 class Rain {
-  constructor(max = 210) {
+  constructor(max = globalThis.matchMedia?.('(pointer: coarse)').matches ? 160 : 260) {
     this.max = max;
-    this.positions = new Float32Array(max * 6);
+    this.positions = new Float32Array(max * 12); // empat titik: ujung, tengah, tengah, ujung
+    this.fades = new Float32Array(max * 4);
+    this.lengths = new Float32Array(max);
+    this.strengths = new Float32Array(max);
     this.geometry = new THREE.BufferGeometry();
-    const attribute = new THREE.BufferAttribute(this.positions, 3);
-    attribute.setUsage(THREE.DynamicDrawUsage);
-    this.geometry.setAttribute('position', attribute);
-    this.mesh = new THREE.LineSegments(this.geometry, new THREE.LineBasicMaterial({
-      color: 0xb2cfe1, transparent: true, opacity: 0.28, depthWrite: false,
-    }));
+    const position = new THREE.BufferAttribute(this.positions, 3);
+    const fade = new THREE.BufferAttribute(this.fades, 1);
+    position.setUsage(THREE.DynamicDrawUsage);
+    fade.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('position', position);
+    this.geometry.setAttribute('fade', fade);
+    const material = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      vertexShader: RAIN_VERTEX, fragmentShader: RAIN_FRAGMENT,
+      transparent: true, depthWrite: false, fog: true,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    this.mesh = new THREE.LineSegments(this.geometry, material);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.ready = false;
@@ -308,28 +360,37 @@ class Rain {
   update(dt, bike) {
     if (dt <= 0) return;
     for (let i = 0; i < this.max; i++) {
-      const o = i * 6;
+      const o = i * 12;
       let x = this.positions[o];
       let y = this.positions[o + 1];
       let z = this.positions[o + 2];
-      if (!this.ready || y < 0.5 || Math.hypot(x - bike.x, z - bike.z) > 24) {
-        x = bike.x + rand(-18, 18);
-        y = rand(1.4, 12);
-        z = bike.z + rand(-18, 18);
+      if (!this.ready || y < 0.35 || Math.hypot(x - bike.x, z - bike.z) > 22) {
+        const angle = rand(0, Math.PI * 2);
+        const radius = Math.sqrt(Math.random()) * 20;
+        x = bike.x + Math.cos(angle) * radius;
+        z = bike.z + Math.sin(angle) * radius;
+        y = rand(1.5, 11);
+        this.lengths[i] = rand(0.16, 0.34);
+        this.strengths[i] = rand(0.1, 0.19);
       } else {
         x += 0.8 * dt;
         y -= 16 * dt;
         z += 1.1 * dt;
       }
-      this.positions[o] = x;
-      this.positions[o + 1] = y;
-      this.positions[o + 2] = z;
-      this.positions[o + 3] = x - 0.05;
-      this.positions[o + 4] = y + 0.46;
-      this.positions[o + 5] = z - 0.07;
+      const length = this.lengths[i];
+      const p = this.positions;
+      p[o] = x; p[o + 1] = y; p[o + 2] = z;
+      p[o + 3] = p[o + 6] = x - 0.014;
+      p[o + 4] = p[o + 7] = y + length * 0.42;
+      p[o + 5] = p[o + 8] = z - 0.02;
+      p[o + 9] = x - 0.034; p[o + 10] = y + length; p[o + 11] = z - 0.048;
+      const a = i * 4;
+      this.fades[a] = this.fades[a + 3] = 0;
+      this.fades[a + 1] = this.fades[a + 2] = this.strengths[i];
     }
     this.ready = this.mesh.visible = true;
     this.geometry.attributes.position.needsUpdate = true;
+    this.geometry.attributes.fade.needsUpdate = true;
   }
 }
 
@@ -350,8 +411,17 @@ export class SurfaceFX {
     this.clods = new Debris(chunkGeometry(8.3, 0.9), solid({ flatShading: true }), 420, { drag: 0.7, bounce: 0.15 });
     this.blades = new Debris(bladeGeometry(), solid({ side: THREE.DoubleSide }), 900, { drag: 3, bounce: 0, flutter: 9, layFlat: true });
     this.dust = new Dust(420);
-    this.drops = new Debris(chunkGeometry(4.4, 0.32), solid({ flatShading: true, emissive: 0x244052, emissiveIntensity: 0.25 }), 900, { drag: 1.8, bounce: 0 });
-    this.spray = new Dust(350);
+    const water = new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: 0.2, transparent: true, opacity: 0.46, depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    this.drops = new Debris(new THREE.SphereGeometry(1, 6, 5), water, 650,
+      { drag: 1.1, bounce: 0, expireOnImpact: true });
+    this.drops.mesh.receiveShadow = false;
+    this.drops.mesh.renderOrder = 2;
+    this.spray = new Dust(240, true);
     this.rain = new Rain();
     this.wet = false;
     this.rivalWheels = new Map();
@@ -417,7 +487,7 @@ export class SurfaceFX {
       const surface = this.track.surfaceAt(this.loc.i, this.loc.d);
       const lifted = wheel.key === 'front' ? s.wheelie > 0.03 : s.wheelie < -0.03;
       if (isLoose(surface) && !lifted) this.emit(wheel, surface, x, z, dt, s);
-      if (this.wet && (surface === SURFACE.TRACK || surface === SURFACE.RUNOFF) && !lifted) this.emitWater(wheel, x, z, dt, s);
+      if (this.wet && (surface === SURFACE.TRACK || surface === SURFACE.RUNOFF) && !lifted) this.emitWater(wheel, x, z, dt, s, surface);
       wheel.x = x;
       wheel.zw = z;
       wheel.seen = true;
@@ -448,59 +518,76 @@ export class SurfaceFX {
       }
       this.track.locate(x, z, hint, this.loc);
       const surface = this.track.surfaceAt(this.loc.i, this.loc.d);
-      if ((surface === SURFACE.TRACK || surface === SURFACE.RUNOFF) && !(wheel.key === 'front' && s.wheelie > 0.03)) this.emitWater(wheel, x, z, dt, s);
+      if ((surface === SURFACE.TRACK || surface === SURFACE.RUNOFF) && !(wheel.key === 'front' && s.wheelie > 0.03)) this.emitWater(wheel, x, z, dt, s, surface);
       wheel.x = x;
       wheel.zw = z;
       wheel.seen = true;
     }
   }
 
-  emitWater(wheel, x, z, dt, s) {
+  emitWater(wheel, x, z, dt, s, surface) {
     const speed = s.speed ?? s.v ?? 0;
     const rear = wheel.key === 'rear';
-    const intensity = smoothstep(speed, 2, 27) * (rear ? 1 : 0.68);
-    const total = (wheel.acc.water || 0) + (rear ? 170 : 100) * intensity * dt * this.density;
+    // Aspal basah biasa menyisakan film air; hanya ketika ban menyentuh
+    // genangan aktual volume yang terlempar meningkat drastis.
+    const depth = surface === SURFACE.TRACK ? puddleDepthAt(this.track, this.loc.s, this.loc.d) : 0;
+    const wetness = (surface === SURFACE.RUNOFF ? 0.1 : 0.18) + depth * 0.82;
+    const intensity = smoothstep(speed, 3, 28) * (rear ? 1 : 0.55) * wetness;
+    const total = (wheel.acc.water || 0) + (rear ? 120 : 80) * intensity * dt * this.density;
     const count = Math.floor(total);
     wheel.acc.water = total - count;
     for (let i = 0; i < count; i++) {
       const u = wheel.seen ? Math.random() : 1;
       this.spawnWater(wheel.seen ? wheel.x + (x - wheel.x) * u : x,
-        wheel.seen ? wheel.zw + (z - wheel.zw) * u : z, rear, s);
+        wheel.seen ? wheel.zw + (z - wheel.zw) * u : z, rear, s, depth);
+    }
+    // Kabut tipis memakai laju sendiri, bukan satu gumpalan besar untuk
+    // setiap tetes. Akumulator menjaganya halus pada frame rate rendah.
+    const mistTotal = (wheel.acc.mist || 0) + (rear ? 24 : 9) * intensity * dt * this.density;
+    const mistCount = Math.floor(mistTotal);
+    wheel.acc.mist = mistTotal - mistCount;
+    for (let i = 0; i < mistCount; i++) {
+      const u = wheel.seen ? Math.random() : 1;
+      this.spawnWaterMist(wheel.seen ? wheel.x + (x - wheel.x) * u : x,
+        wheel.seen ? wheel.zw + (z - wheel.zw) * u : z, rear, s, depth);
     }
   }
 
-  spawnWater(x, z, rear, s) {
+  spawnWater(x, z, rear, s, depth) {
     const speed = s.speed ?? s.v ?? 0;
     const angle = s.course - (s.slip || 0);
     const fx = Math.sin(angle), fz = Math.cos(angle);
-    const side = rand(-2.7, 2.7) + (s.lean || 0) * 0.8;
-    const along = speed * rand(0.12, 0.4) - rand(0.5, rear ? 4.8 : 2.5);
+    const side = rand(-1.1, 1.1) * (0.7 + depth) - (s.lean || 0) * 0.35;
+    const along = speed * rand(0.28, 0.58) - rand(0.2, rear ? 2 : 0.8);
     const vx = fx * along - fz * side;
     const vz = fz * along + fx * side;
     const color = pick(COLORS.droplets);
-    const radius = rand(0.011, 0.033);
+    const radius = rand(0.004, 0.008) + depth * Math.random() ** 3 * 0.006;
     this.drops.spawn([
-      x + rand(-0.1, 0.1), rear ? rand(0.05, 0.25) : rand(0.04, 0.15), z + rand(-0.1, 0.1),
-      vx, rear ? rand(2.4, 5.5) : rand(1.1, 3.2), vz,
+      x + rand(-0.055, 0.055), rand(0.06, 0.14) + depth * 0.04, z + rand(-0.055, 0.055),
+      vx, (rear ? rand(0.85, 1.65) : rand(0.4, 1)) + depth * rand(0.8, 2), vz,
       0, 0, 0, 0, 0, 0,
-      radius, radius * rand(0.8, 1.6), radius,
-      0, rand(0.25, 0.65), 0.008,
+      radius, radius * rand(1.2, 1.8), radius,
+      0, rand(0.28, 0.5), 0.008,
       color.r, color.g, color.b,
     ]);
-    // Semburan air yang menyelubungi ban belakang dan naik ke buritan motor.
-    if (Math.random() < (rear ? 0.23 : 0.1)) {
-      const y = rear ? rand(0.22, 0.9) : rand(0.15, 0.4);
-      this.spray.spawn({
-        x: x - fx * 0.22, y, z: z - fz * 0.22,
-        vx: vx * 0.36, vy: rand(0.4, 1.6), vz: vz * 0.36,
-        floor: 0.01, age: 0, life: rand(0.3, 0.72),
-        size0: rear ? rand(0.15, 0.3) : 0.13,
-        size1: rear ? rand(0.75, 1.35) : rand(0.35, 0.7),
-        alpha: rear ? rand(0.26, 0.43) : rand(0.18, 0.28),
-        rotation: rand(0, Math.PI * 2), spin: rand(-2, 2), seed: Math.random(),
-        color: pick(COLORS.waterMist),
-      });
-    }
+  }
+
+  spawnWaterMist(x, z, rear, s, depth) {
+    const angle = s.course - (s.slip || 0);
+    const fx = Math.sin(angle), fz = Math.cos(angle);
+    const drift = (s.speed ?? s.v ?? 0) * rand(0.14, 0.27);
+    const side = rand(-0.65, 0.65);
+    this.spray.spawn({
+      x: x - fx * 0.17, y: rand(0.13, 0.28) + depth * 0.14, z: z - fz * 0.17,
+      vx: fx * drift - fz * side, vy: rand(0.15, 0.55), vz: fz * drift + fx * side,
+      floor: 0.01, age: 0, life: rear ? rand(0.35, 0.58) : rand(0.24, 0.42),
+      size0: rear ? rand(0.07, 0.13) : rand(0.05, 0.09),
+      size1: (rear ? rand(0.22, 0.4) : rand(0.12, 0.25)) + depth * (rear ? 0.22 : 0.1),
+      alpha: (rear ? rand(0.08, 0.15) : rand(0.05, 0.1)) * (0.85 + depth * 0.35),
+      rotation: rand(0, Math.PI * 2), spin: rand(-1, 1), seed: Math.random(),
+      color: pick(COLORS.waterMist),
+    });
   }
 
   emit(wheel, surface, x, z, dt, s) {

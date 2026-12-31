@@ -5,6 +5,7 @@ import * as TX from './textures.js';
 import { createTreeGeometry, createTreeTexture, TREE_VARIANTS } from './trees.js';
 import { RACE_CONDITIONS, normalizeCondition } from './raceConditions.js';
 import { createWetReflection, REFLECTION_LAYER } from './wetReflection.js';
+import { puddleGeometry } from './wetPuddles.js';
 
 const { rand } = TX;
 
@@ -360,16 +361,9 @@ export function buildEnvironment(track, renderer, scene) {
     mesh(ribbon(track, (i) => pit.wallIn[i], () => -HALF_WIDTH + 0.12, { ya: 0.007, yb: 0.007, worldUv: 4, skip: noWall }), runMat);
   }
 
-  // Satu kamera cermin untuk aspal balap dan pitlane; mesh transparan di atas
-  // aspal gelap menunjukkan pantulan aktual hanya di genangan. Garis/grid tetap
-  // terbaca karena permukaannya berada di atas lapisan air (y=0,012/0,016).
-  const reflectionParts = [ribbon(track, () => -HALF_WIDTH + 0.34, () => HALF_WIDTH - 0.34)];
-  if (pit) reflectionParts.push(ribbon(track, (i) => pit.out[i] + 0.32, (i) => pit.in[i] - 0.32, {
-    ya: 0.004, yb: 0.004, skip: (i) => !pit.active[i % N],
-  }));
-  const reflectionGeo = reflectionParts.length === 1 ? reflectionParts[0] : mergeGeometries(reflectionParts);
-  if (reflectionParts.length > 1) reflectionParts.forEach((g) => g.dispose());
-  const reflection = createWetReflection(reflectionGeo);
+  // Satu kamera cermin sungguhan untuk beberapa genangan di trek dan pitlane.
+  // Selebihnya tetap aspal lembap; cat marka/grid di atas permukaan air tidak tertutup.
+  const reflection = createWetReflection(puddleGeometry(track));
   root.add(reflection);
 
   // ---------------------------------------------------------------- Pagar pembatas + papan sponsor
