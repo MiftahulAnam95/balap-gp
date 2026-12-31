@@ -3,7 +3,7 @@ const HOLD = {
   KeyW: 'throttle',
   ArrowUp: 'throttle',
   KeyS: 'brake',
-  ArrowDown: 'brake',
+  ArrowDown: 'wheelie',
   KeyA: 'left',
   ArrowLeft: 'left',
   KeyD: 'right',
@@ -50,7 +50,7 @@ export class Input {
     this.keys = new Set();
     // Status tombol virtual sentuh (mobile). Struktur sama seperti keyboard
     // sehingga gas + rem + belok bisa ditahan bersamaan (multi-touch).
-    this.touch = { throttle: false, brake: false, rearBrake: false, left: false, right: false };
+    this.touch = { throttle: false, brake: false, rearBrake: false, wheelie: false, left: false, right: false };
     this.setTouch = (action, pressed) => {
       const on = !!pressed;
       if (action === 'left' || action === 'right') {
@@ -123,7 +123,7 @@ export class Input {
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
     window.addEventListener('blur', this.clear);
-    this.state = { throttle: 0, brake: 0, rearBrake: 0, steer: 0, look: null };
+    this.state = { throttle: 0, brake: 0, rearBrake: 0, wheelie: 0, steer: 0, look: null };
   }
 
   /** Tombol pandang terakhir yang ditahan menentukan arah; melepasnya mengaktifkan tombol lain. */
@@ -147,6 +147,7 @@ export class Input {
     s.throttle = this.touch.throttle ? 1 : 0;
     s.brake = this.touch.brake ? 1 : 0;
     s.rearBrake = this.touch.rearBrake ? 1 : 0;
+    s.wheelie = this.touch.wheelie ? 1 : 0;
     for (const k of this.keys) {
       const a = HOLD[k];
       if (a === 'left') l = true;

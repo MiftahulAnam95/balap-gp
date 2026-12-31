@@ -131,3 +131,49 @@ test('dinding pemisah nyata memiliki panel vertikal yang menghadap kedua jalur',
     env.dispose();
   }
 });
+
+test('marka merah dan hijau Samudra benar-benar tampak di kiri/kanan setelah garis, tanpa menutup pit', () => {
+  const track = createTrack('samudra');
+  const scene = new THREE.Scene();
+  const env = buildEnvironment(track, {}, scene);
+  env.root.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 5);
+  const hit = (mesh, i, d) => {
+    const at = track.pose(i * track.ds, d);
+    ray.ray.origin.set(at.x, 3, at.z);
+    return ray.intersectObject(mesh).length > 0;
+  };
+  try {
+    for (const sd of track.sides) {
+      const side = sd.dir < 0 ? 'left' : 'right';
+      const red = env.root.getObjectByName(`Samudra red run-off ${side}`);
+      const green = env.root.getObjectByName(`Samudra green track limit ${side}`);
+      assert.ok(red?.isMesh && green?.isMesh, `${side}: dua pita memang dibangun`);
+      assert.ok(red.geometry.index.count > track.N * 4, `${side}: cat merah menyambung hampir satu lap`);
+      assert.ok(green.geometry.index.count > 500, `${side}: beberapa sektor hijau terlihat`);
+      assert.equal(red.material.color.getHex(), 0xe64555);
+      assert.equal(green.material.color.getHex(), 0x3cdb79);
+      const plain = Math.round(1400 / track.ds);
+      const colored = track.corners[4].apex; // tikungan 5
+      const inner = (i, offset) => sd.dir * (HALF_WIDTH + sd.kerb[i] + offset);
+      assert.ok(hit(red, plain, inner(plain, 0.45)), `${side}: merah pada sektor tanpa hijau`);
+      assert.equal(hit(green, plain, inner(plain, 0.45)), false, `${side}: hijau bukan sepanjang putaran`);
+      assert.ok(hit(green, colored, inner(colored, 0.45)), `${side}: hijau dekat garis tepi di T5`);
+      assert.ok(hit(red, colored, inner(colored, 1.8)), `${side}: merah tersisa di luar hijau T5`);
+      assert.equal(track.surfaceAt(colored, inner(colored, 0.45)), SURFACE.RUNOFF);
+    }
+    const pit = track.pit;
+    const i = Math.floor(((pit.sGar0 + pit.sGar1) / 2 % track.length) / track.ds);
+    const left = env.root.getObjectByName('Samudra red run-off left');
+    assert.ok(hit(left, i, -9), 'marka merah di apron depan pitwall');
+    const entry = Math.floor(((pit.sEntry0 + 12) % track.length) / track.ds);
+    assert.equal(hit(left, entry, -8.5), false, 'mulut pitlane tidak tertutup cat merah');
+    env.setCondition('wet');
+    assert.equal(left.material.color.getHex(), 0xb73947, 'saat hujan cat basah meredup');
+    env.setCondition('day');
+    assert.equal(left.material.color.getHex(), 0xe64555, 'siang kembali merah terang');
+  } finally {
+    env.root.removeFromParent();
+    env.dispose();
+  }
+});

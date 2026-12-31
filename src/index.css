@@ -88,6 +88,9 @@ canvas {
 /* Ukuran dasar kontrol kamera; media landscape memperkecil ikon, teks, dan bar. */
 .touch-camera .camera-switch svg { width: 24px; height: 24px; }
 .touch-camera .camera-switch span { font-size: 11px; }
+/* Tahan wheelie bersamaan dengan gas: lebih kecil daripada tombol belok, tapi tetap bisa disentuh. */
+.touch-wheelie svg { width: 17px; height: 17px; }
+.touch-wheelie span { font-size: 8px; }
 
 @media (orientation: landscape) and (pointer: coarse) {
   /* Kontrol PUTAR/KAMERA ringkas khusus ponsel landscape; orientasi lain tetap.
@@ -135,6 +138,11 @@ canvas {
 }
 
 /* Kamera, lampu, ikon retry, dan pedal harus tetap muat di ponsel pendek. */
+@media (orientation: landscape) and (pointer: coarse) and (max-width: 520px) {
+  /* Pada landscape sangat sempit, retry duduk di bawah peta kiri-tengah. */
+  .fullscreen-retry { bottom: max(5.5rem, calc(env(safe-area-inset-bottom) + 5.5rem)); }
+}
+
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 300px) {
   .touch-camera { height: 36px; }
   .touch-camera > button { height: 32px; }
@@ -145,17 +153,23 @@ canvas {
 
 @media (pointer: coarse) {
   .hud-map {
-    bottom: 122px;
+    bottom: 170px;
     left: 10px;
     transform: scale(0.66);
     transform-origin: bottom left;
   }
 }
 
+/* Di landscape pendek tak ada ruang vertikal untuk peta di antara panel lap dan
+   wheelie; geser ke lorong kiri-tengah, tanpa menutupi HUD maupun tombol. */
+@media (orientation: landscape) and (pointer: coarse) {
+  .hud-map { left: clamp(160px, 27vw, 230px); }
+}
+
 /* Di layar landscape pendek, sisakan ruang antara kamera/peta dan tombol belok. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 340px) {
   .hud-map {
-    bottom: 94px;
+    bottom: 144px;
     transform: scale(0.6);
   }
 }

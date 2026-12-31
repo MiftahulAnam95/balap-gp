@@ -290,7 +290,7 @@ export function Hud({
         Salah arah
       </div>
 
-      {/* Kiri bawah: peta berada di atas tombol belok di HP; kamera kini di atas tengah. */}
+      {/* Di landscape ponsel, peta bergeser ke kiri-tengah agar tidak menabrak panel lap atau wheelie. */}
       <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
         <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ? game.race.riders.length - 1 : 0} />
       </div>

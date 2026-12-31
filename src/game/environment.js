@@ -366,6 +366,42 @@ export function buildEnvironment(track, renderer, scene) {
     mesh(ribbon(track, (i) => pit.wallIn[i], () => -HALF_WIDTH + 0.12, { ya: 0.007, yb: 0.007, worldUv: 4, skip: noWall }), runMat);
   }
 
+  // Samudra: run-off merah mengikuti KEDUA sisi sepanjang putaran, di luar
+  // garis putih/kerb. Sektor tertentu mendapat pita track-limit hijau di bagian
+  // terdalam; bagian merah tersisa tetap menyambung tanpa celah. Aspal di
+  // bawahnya sudah diperlebar di track.js (permukaan dan grip tetap konsisten).
+  // Cat tidak menutup mulut pitlane kiri ataupun dinding dan motif batik lama.
+  let redRunoffMat = null;
+  let greenLimitMat = null;
+  if (track.id === 'samudra') {
+    redRunoffMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.16, color: 0xe64555, roughness: 0.8 });
+    greenLimitMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.12, color: 0x3cdb79, roughness: 0.83 });
+    for (const sd of sides) {
+      const D = sd.dir;
+      const width = (i) => {
+        if (pit && D < 0 && pit.active[i]) {
+          // Di depan pitwall hanya cat apron aspal yang memang ada; di mulut pit
+          // marka berhenti bersama garis putih agar jalur masuk/keluar tetap jelas.
+          if (!pit.wall[i]) return 0;
+          return Math.min(3.05, Math.max(0, Math.abs(pit.wallIn[i]) - HALF_WIDTH - sd.kerb[i] - 0.4));
+        }
+        return Math.min(3.05, Math.max(0, sd.runoff[i] - 0.12));
+      };
+      const inner = (i) => D * (HALF_WIDTH + sd.kerb[i] + 0.06);
+      const green = (i) => Math.min(Math.max(0, width(i) - 0.12), 0.95 * (sd.greenLimit?.[i] ?? 0));
+      const middle = (i) => D * (HALF_WIDTH + sd.kerb[i] + 0.06 + green(i));
+      const outer = (i) => D * (HALF_WIDTH + sd.kerb[i] + 0.06 + width(i));
+      const red = mesh(ribbon(track, middle, outer, {
+        ya: 0.021, yb: 0.019, worldUv: 3.5, skip: (i) => width(i) < 0.16,
+      }), redRunoffMat);
+      red.name = `Samudra red run-off ${D < 0 ? 'left' : 'right'}`;
+      const limit = mesh(ribbon(track, inner, middle, {
+        ya: 0.024, yb: 0.022, worldUv: 3.5, skip: (i) => green(i) < 0.06,
+      }), greenLimitMat);
+      limit.name = `Samudra green track limit ${D < 0 ? 'left' : 'right'}`;
+    }
+  }
+
   // Satu kamera cermin sungguhan untuk beberapa genangan di trek dan pitlane.
   // Selebihnya tetap aspal lembap; cat marka/grid di atas permukaan air tidak tertutup.
   const reflection = createWetReflection(puddleGeometry(track));
@@ -995,6 +1031,12 @@ export function buildEnvironment(track, renderer, scene) {
       roadMat.bumpScale = wet ? 0.14 : 0.6;
       runMat.color.setHex(wet ? 0x79858f : 0xb2b6bc);
       runMat.roughness = wet ? 0.42 : 0.92;
+      if (redRunoffMat) {
+        redRunoffMat.color.setHex(wet ? 0xb73947 : 0xe64555);
+        redRunoffMat.roughness = wet ? 0.46 : 0.8;
+        greenLimitMat.color.setHex(wet ? 0x28995d : 0x3cdb79);
+        greenLimitMat.roughness = wet ? 0.48 : 0.83;
+      }
       if (pitRoadMat) {
         pitRoadMat.color.setHex(wet ? 0x798894 : 0xbec1c6);
         pitRoadMat.roughness = wet ? 0.33 : 0.84;

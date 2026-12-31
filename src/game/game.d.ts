@@ -30,7 +30,7 @@ export class Game {
   /** Quick Race yang sedang berjalan; null di Time Attack dan menu. */
   race: Race | null;
   input: {
-    setTouch(action: 'left' | 'right' | 'throttle' | 'brake' | 'rearBrake', pressed: boolean): void;
+    setTouch(action: 'left' | 'right' | 'throttle' | 'brake' | 'rearBrake' | 'wheelie', pressed: boolean): void;
     setTouchLook(angle: number | null): void;
     tap(action: string): void;
     clear(): void;

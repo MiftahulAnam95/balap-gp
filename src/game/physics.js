@@ -23,6 +23,9 @@ const DRAG = 0.196; // 0.5 * rho * CdA (posisi menunduk)
 const MAX_LEAN = (64 * Math.PI) / 180;
 const MIN_RADIUS = 6.2;
 const ASSIST = 0.86;
+// Wheelie berdiri harus dipancing dengan gas, laju cukup, dan motor nyaris tegak;
+// sudut puncak ~37° (roda depan naik ~0,85 m dari poros belakang).
+export const STANDING_WHEELIE = Object.freeze({ minSpeed: 13, maxSpeed: 54, maxPitch: 0.65 });
 
 // Kecepatan (m/s) tiap gigi pada RPM_LIMIT.
 const GEAR_TOP = [0, 128, 172, 214, 256, 300, 350].map((k) => k / 3.6);
@@ -164,6 +167,8 @@ export class BikePhysics {
     this.suspR = 0;
     this.suspRv = 0;
     this.wheelie = 0;
+    this.wheelieVelocity = 0;
+    this.wheelieCharge = 0;
     this.wheelspin = 0;
     this.discHeat = 0;
     this.wheelF = this.wheelF || 0;
@@ -238,7 +243,7 @@ export class BikePhysics {
   }
 
   /**
-   * @param input { throttle:0|1, brake:0|1, rearBrake:0|1, steer:-1..1 (kanan positif) }
+   * @param input { throttle:0|1, brake:0|1, rearBrake:0|1, wheelie?:0|1, steer:-1..1 (kanan positif) }
    */
   step(dt, input) {
     this.time += dt;
@@ -413,7 +418,7 @@ export class BikePhysics {
     this.collideWall(dt);
 
     this.updateLegWave(dt, mu);
-    this.updateSuspension(dt, surf, lat);
+    this.updateSuspension(dt, surf, lat, input);
     this.wheelF += (nv / 0.3) * dt * (this.wheelie > 0.05 ? 0.98 : 1);
     this.wheelR += (nv / profile.rearRadius) * dt * (1 + this.wheelspin * 0.25) * (1 - 0.3 * this.brakeR);
     const heat = this.brakeF * clamp(v / 55, 0, 1);
@@ -435,7 +440,7 @@ export class BikePhysics {
     // Histeresis: kaki boleh mulai menjulur saat tegak, tetapi ditarik kembali hanya
     // setelah motor cukup rebah (atau melewati titik masuk tikungan).
     const leanLimit = this.legWave > 0.05 ? 0.56 : 0.42;
-    if (this.v > 8 && onTrack && Math.abs(this.lean) < leanLimit) {
+    if (this.v > 8 && onTrack && this.wheelie < 0.12 && Math.abs(this.lean) < leanLimit) {
       for (const z of this.cornerZones) {
         const ahead = (z.start - loc.i + N) % N;
         if (ahead > N / 2) continue; // sudah melewati tikungan
@@ -596,7 +601,7 @@ export class BikePhysics {
     this.wallTouch = 1;
   }
 
-  updateSuspension(dt, surf, lat) {
+  updateSuspension(dt, surf, lat, input = {}) {
     const v = this.v;
     const s = this.loc.s;
     // Permukaan aspal: gelombang panjang + tekstur pendek; kerb & rumput jauh lebih kasar.
@@ -616,12 +621,33 @@ export class BikePhysics {
     this.suspRv += (kS * (tR - this.suspR) - cS * this.suspRv) * dt;
     this.suspR += this.suspRv * dt;
 
-    // Roda depan ringan saat akselerasi keras, roda belakang ringan saat rem keras.
-    let w = 0;
+    // Akselerasi biasa hanya meringankan depan beberapa sentimeter. Wheelie tinggi
+    // perlu tahan ↓/tombol + gas pada laju tertentu; rem, belok tajam, kerikil,
+    // atau lepas gas langsung memutus charge (sudutnya tetap turun secara halus).
+    let target = 0;
     const straight = 1 - clamp(Math.abs(this.lean) / 0.6, 0, 1);
-    if (acc > 0.8) w = clamp((acc - 0.8) * 0.45, 0, 0.1) * straight;
-    else if (acc < -1.0) w = -clamp((-acc - 1.0) * 0.12, 0, 0.035) * straight;
-    this.wheelie += (w - this.wheelie) * (1 - Math.exp(-dt * 5));
+    if (acc > 0.8) target = clamp((acc - 0.8) * 0.45, 0, 0.1) * straight;
+    else if (acc < -1.0) target = -clamp((-acc - 1.0) * 0.12, 0, 0.035) * straight;
+    const ready = input.wheelie > 0.5 && this.throttle > 0.8
+      && v > STANDING_WHEELIE.minSpeed && v < STANDING_WHEELIE.maxSpeed
+      && Math.abs(this.lean) < 0.2 && this.brakeF < 0.08 && this.brakeR < 0.08
+      && this.surface <= SURFACE.RUNOFF;
+    this.wheelieCharge = clamp(this.wheelieCharge + dt * (ready ? 1 / 0.7 : -1 / 0.22), 0, 1);
+    const wind = clamp((this.wheelieCharge - 0.28) / 0.72, 0, 1);
+    const eased = wind * wind * (3 - 2 * wind);
+    const speedWindow = clamp((v - STANDING_WHEELIE.minSpeed) / 8, 0, 1)
+      * clamp((STANDING_WHEELIE.maxSpeed - v) / 9, 0, 1);
+    target = Math.max(target, ready ? STANDING_WHEELIE.maxPitch * eased * speedWindow : 0);
+    // Pegas kritis dengan batas laju pitch: motor terasa berat ketika naik,
+    // mendarat lebih cepat namun tanpa snap/perpindahan posisi rekaman.
+    const omega = target > this.wheelie ? 4.2 : 6.2;
+    this.wheelieVelocity = clamp(
+      this.wheelieVelocity + (omega * omega * (target - this.wheelie) - 2 * omega * this.wheelieVelocity) * dt,
+      -0.92, 0.6,
+    );
+    this.wheelie = clamp(this.wheelie + this.wheelieVelocity * dt, -0.04, STANDING_WHEELIE.maxPitch);
+    if ((this.wheelie === STANDING_WHEELIE.maxPitch && this.wheelieVelocity > 0)
+      || (this.wheelie === -0.04 && this.wheelieVelocity < 0)) this.wheelieVelocity = 0;
   }
 
   isOffTrack() {

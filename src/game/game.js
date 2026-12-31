@@ -29,7 +29,7 @@ const LIVE_STATE_KEYS = [
   'x', 'z', 'course', 'slip', 'v', 'lean', 'leanRate', 'steer',
   'throttle', 'brakeF', 'brakeR', 'gear', 'rpm', 'shiftTimer', 'shiftHold',
   'accel', 'latAccel', 'yawRate', 'suspF', 'suspFv', 'suspR', 'suspRv',
-  'wheelie', 'wheelspin', 'discHeat', 'wheelF', 'wheelR', 'surface',
+  'wheelie', 'wheelieVelocity', 'wheelieCharge', 'wheelspin', 'discHeat', 'wheelF', 'wheelR', 'surface',
   'wallTouch', 'prevD', 'time',
 ];
 const { lerp, clamp } = THREE.MathUtils;

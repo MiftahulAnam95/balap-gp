@@ -105,7 +105,8 @@ export class CameraRig {
     // seperti siaran MotoGP, tanpa mengubah arah pandang secara mendadak.
     // Saat melihat ke samping/belakang (keyboard atau touch), target berpindah ke rider.
     const orbit = clamp(Math.abs(this.look) / (Math.PI / 2), 0, 1);
-    const h = 1.52 + speedN * 0.05 - Math.abs(this.side) * 0.3 + orbit * 0.35;
+    const lifted = clamp(((s.wheelie || 0) - 0.08) / 0.35, 0, 1);
+    const h = 1.52 + speedN * 0.05 - Math.abs(this.side) * 0.3 + orbit * 0.35 + lifted * 0.22;
     const a = this.yaw + this.look;
     const fx = Math.sin(a);
     const fz = Math.cos(a);
@@ -124,7 +125,7 @@ export class CameraRig {
     const ahead = (replayCloseUp ? 0.35 : 6.5) * (1 - orbit);
     const tl = this.side * (replayCloseUp ? 0.5 : 1.1) * (1 - orbit);
     // Pada orbit penuh target tepat di rider, bukan daerah di depan motor.
-    this.target.set(s.x + fx * ahead - fz * tl, replayCloseUp ? 0.24 : 0.68, s.z + fz * ahead + fx * tl);
+    this.target.set(s.x + fx * ahead - fz * tl, (replayCloseUp ? 0.24 : 0.68) + lifted * 0.28, s.z + fz * ahead + fx * tl);
     const zoom = replayCloseUp ? 0.9 : 1;
     this.fov = damp(this.fov, lerp(58, 78, speedN * speedN * 0.55 + speedN * 0.45) * zoom + portrait * 22, 3, dt);
     this.keepInsideWalls(dt, s);
