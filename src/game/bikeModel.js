@@ -7,6 +7,7 @@ import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
 import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection } from './riderPose.js';
+import { MENU_STAGE } from './menuStage.js';
 
 /**
  * Ducati MotoGP / Honda Moto3 + rider dari aset glTF di folder "bahan 3d",
@@ -455,6 +456,26 @@ export class BikeModel {
       ...this.chassis.children.filter((o) => o !== this.rider),
     ];
     this.pose = { hang: 0, tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0 };
+    this.presenting = false;
+    this.presentClock = 0;
+    this.standScratch = {
+      hip: new THREE.Vector3(),
+      torso: new THREE.Vector3(),
+      euler: new THREE.Euler(),
+      torsoQ: new THREE.Quaternion(),
+      headQ: new THREE.Quaternion(),
+      arms: [0, 1].map(() => ({
+        shoulder: new THREE.Vector3(),
+        wrist: new THREE.Vector3(),
+        hand: new THREE.Vector3(),
+        pole: new THREE.Vector3(),
+      })),
+      legs: [0, 1].map(() => ({
+        ankle: new THREE.Vector3(),
+        pole: new THREE.Vector3(),
+        bootQuaternion: new THREE.Quaternion(),
+      })),
+    };
     // Animasi kaki kiri menginjak tuas gigi (waktu sejak perpindahan terakhir).
     this.gearKickT = 0;
     this.gearKickDir = 1;
@@ -914,7 +935,7 @@ export class BikeModel {
    * hanya dipakai bila aset kelas belum dimuat. groundY = tinggi permukaan di bawah motor
    * (rumput sedikit lebih rendah daripada aspal).
    */
-  alignGroundContact(wheelie = 0) {
+  alignGroundContact(wheelie = 0, balance = true) {
     // y dunia terendah dari sekumpulan titik lokal pada satu matriks dunia.
     const lowestOf = (points, e) => {
       let minY = Infinity;
@@ -933,7 +954,7 @@ export class BikeModel {
     };
 
     this.root.updateWorldMatrix(true, true);
-    if (Math.abs(wheelie) <= 0.015) {
+    if (balance && Math.abs(wheelie) <= 0.015) {
       // Pitch bodi sangat halus menyeimbangkan kedua ban agar sama-sama menapak.
       const gap = lowest('front') - lowest('rear');
       const cosLean = Math.max(0.35, Math.abs(Math.cos(this.lean.rotation.z)));
@@ -948,6 +969,147 @@ export class BikeModel {
     }
   }
 
+  /**
+   * Panggung menu: motor diparkir menyamping di atas paddock stand dengan moncong
+   * sedikit menghadap kamera agar nomor fairing terlihat, rider berdiri tegap
+   * menghadap lurus ke kamera dengan tangan bersedekap dan kedua kaki lurus
+   * sejajar menapak rata. Bukan pose balap.
+   */
+  present(dt, clock = this.presentClock) {
+    this.presentClock = clock;
+    const breathe = Math.sin(clock * 1.45);
+    const shift = Math.sin(clock * 0.38);
+    const look = Math.sin(clock * 0.27 + 0.6);
+    const { rider: spot, bike } = MENU_STAGE;
+
+    this.lean.rotation.set(0, 0, 0);
+    this.lean.position.set(0, 0.1, 0);
+    this.body.position.set(0, -0.1, 0);
+    this.body.rotation.set(0, 0, 0);
+    this.chassis.position.set(0, 0, 0);
+    this.chassis.rotation.set(0, 0, 0);
+    this.contact.visible = false;
+    this.rider.visible = false;
+
+    if (this.motorAsset) {
+      // Aset: +x = moncong. yaw π membalik arah motor sehingga moncong ke kiri (-x).
+      this.motorAsset.root.position.set(bike.x, 0, bike.z);
+      this.motorAsset.root.rotation.y = bike.yaw;
+      this.motorAsset.pose(0, 0, -0.28); // roda diam, setang sedikit dibelokkan ke arah kamera
+      this.alignGroundContact(0, false);
+      this.placePaddockStand();
+    } else {
+      // Motor prosedural tidak bisa diparkir menyamping: sembunyikan sampai aset siap.
+      for (const object of this.legacyMotorObjects) object.visible = false;
+      if (this.paddockStand) this.paddockStand.visible = false;
+    }
+    if (!this.assetRider) return;
+
+    const { hip, torso, euler, torsoQ, headQ, arms, legs } = this.standScratch;
+    const rx = spot.x + shift * 0.004;
+    const rz = spot.z;
+    // Pose berdiri menghadap lurus ke kamera seperti foto referensi: badan tegak,
+    // tangan bersedekap di dada, kedua kaki lurus sejajar menapak rata.
+    // Yaw dasar dari MENU_STAGE.rider.yaw mengoreksi sudut kamera panggung.
+    const bodyYaw = (spot.yaw ?? 0) + shift * 0.012;
+    const cy = Math.cos(bodyYaw);
+    const sy = Math.sin(bodyYaw);
+    const toStage = (lx, ly, lz, out) => out.set(rx + lx * cy + lz * sy, ly, rz - lx * sy + lz * cy);
+    const dirStage = (lx, ly, lz, out) => out.set(lx * cy + lz * sy, ly, -lx * sy + lz * cy);
+
+    const hipY = 0.94 + breathe * 0.0025;
+    hip.set(rx, hipY, rz);
+    toStage(0, hipY + 0.04, 0.02, torso);
+    euler.set(-0.02 - breathe * 0.005, bodyYaw, 0.008, 'YXZ');
+    torsoQ.setFromEuler(euler);
+    // Kepala mengikuti putaran badan ke kamera, dengan gerak hidup yang halus.
+    euler.set(-0.02, bodyYaw + look * 0.06, 0.01, 'YXZ');
+    headQ.setFromEuler(euler);
+
+    // ---- tangan bersedekap rapat di tengah dada: pergelangan menyilang dekat sumbu
+    // tengah, telapak tangan kanan menumpang di atas tangan kiri, siku sedikit lebar.
+    const chestY = hipY + 0.26 + breathe * 0.004;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1; // +x lokal = kiri rider
+      const over = i === 1; // tangan kanan menumpang di atas tangan kiri
+      const arm = arms[i];
+      toStage(-side * (over ? 0.055 : 0.045), chestY + (over ? 0.045 : -0.012), over ? 0.215 : 0.195, arm.wrist);
+      toStage(-side * 0.135, chestY + (over ? 0.07 : 0.018), over ? 0.172 : 0.15, arm.hand);
+      arm.shoulder.copy(arm.wrist);
+      dirStage(side * 1.12, -0.68, 0.05, arm.pole);
+    }
+
+    // ---- kaki sedikit terbuka selebar bahu, lurus menapak rata dengan ujung
+    // sepatu menghadap lurus ke depan (sedikit keluar seperti foto referensi).
+    const leftLeg = legs[0];
+    toStage(0.165, 0.088, 0.045, leftLeg.ankle);
+    dirStage(0.08, 0.05, 1, leftLeg.pole);
+    euler.set(0.02, 0.12, 0, 'YXZ');
+    leftLeg.bootQuaternion.setFromEuler(euler);
+
+    const rightLeg = legs[1];
+    toStage(-0.165, 0.088, 0.045, rightLeg.ankle);
+    dirStage(-0.08, 0.05, 1, rightLeg.pole);
+    euler.set(0.02, -0.12, 0, 'YXZ');
+    rightLeg.bootQuaternion.setFromEuler(euler);
+
+    this.assetRider.pose({
+      torsoPosition: torso,
+      torsoQuaternion: torsoQ,
+      hipPosition: hip,
+      arms,
+      legs,
+      lengths: { upper: this.U, lower: this.F, thigh: this.T, calf: this.S },
+      headQuaternion: headQ,
+      spineFlex: -0.45,
+      armStretch: 0,
+      hang: 0,
+      gearKick: null,
+      surface: null,
+    });
+  }
+
+  /** Paddock stand belakang: motor balap tidak punya standar samping. */
+  placePaddockStand() {
+    const bone = this.motorAsset?.tyreContacts?.rear?.[0]?.bone;
+    if (!bone) return;
+    const axle = this.root.worldToLocal(bone.getWorldPosition(TMP2));
+    if (!this.paddockStand || Math.abs(this.paddockStand.userData.axleY - axle.y) > 0.01) {
+      this.disposePaddockStand();
+      this.paddockStand = buildPaddockStand(axle.y);
+      this.root.add(this.paddockStand);
+    }
+    this.paddockStand.visible = true;
+    this.paddockStand.position.set(axle.x, 0, axle.z);
+    this.paddockStand.rotation.y = this.motorAsset.root.rotation.y;
+  }
+
+  disposePaddockStand() {
+    if (!this.paddockStand) return;
+    this.paddockStand.removeFromParent();
+    this.paddockStand.traverse((o) => o.geometry?.dispose());
+    this.paddockStand.userData.material.dispose();
+    this.paddockStand = null;
+  }
+
+  /** Kembalikan motor ke sumbu sasis sebelum pose balap dipakai lagi. */
+  endPresent() {
+    this.presenting = false;
+    if (this.motorAsset) {
+      this.motorAsset.root.position.set(0, 0, 0);
+      this.motorAsset.root.rotation.y = -Math.PI / 2;
+    } else {
+      for (const object of this.legacyMotorObjects) object.visible = true;
+    }
+    if (this.paddockStand) this.paddockStand.visible = false;
+    this.body.rotation.set(0, 0, 0);
+    this.lean.rotation.set(0, 0, 0);
+    this.chassis.position.set(0, 0, 0);
+    this.chassis.rotation.set(0, 0, 0);
+    this.contact.visible = true;
+    this.setFirstPerson(this.firstPerson);
+  }
+
   /** @param s keadaan motor hasil interpolasi fisika */
   /** Pemicu animasi menginjak gigi pada boots kiri. dir: +1 naik gigi, -1 turun gigi. */
   gearShift(dir) {
@@ -957,6 +1119,10 @@ export class BikeModel {
 
   update(dt, s) {
     this.lastState = s;
+    if (this.presenting) {
+      this.present(dt, this.presentClock + Math.max(0, dt));
+      return;
+    }
     const { chassis, pose } = this;
     // Envelope tekanan tuas: cepat menekan (0,09 dtk) lalu melepas (0,21 dtk).
     const KICK_TOTAL = 0.3;
@@ -1343,6 +1509,7 @@ export class BikeModel {
     this.root.traverse((o) => {
       if (o.geometry && !o.userData.motorAsset && !o.userData.riderAsset) o.geometry.dispose();
     });
+    this.disposePaddockStand();
     this.motorAsset?.dispose();
     this.assetRider?.dispose();
     this.paint.dispose();
@@ -1358,3 +1525,37 @@ const AXIS_X = new THREE.Vector3(1, 0, 0);
 const KICK_Q = new THREE.Quaternion();
 const TMP = new THREE.Vector3();
 const TMP2 = new THREE.Vector3();
+
+/**
+ * Paddock stand belakang sederhana. Ruang lokal: +x = moncong motor, poros roda
+ * belakang di (0, axleY, 0); lengan turun ke roda kecil di lantai lalu ke gagang.
+ */
+function buildPaddockStand(axleY) {
+  const material = new THREE.MeshStandardMaterial({ color: 0x353b47, roughness: 0.42, metalness: 0.8 });
+  const group = new THREE.Group();
+  group.name = 'PaddockStand';
+  group.userData = { axleY, material };
+  const tube = (a, b, radius = 0.015) => {
+    const span = V(0, 0, 0).subVectors(b, a);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, span.length(), 10), material);
+    mesh.position.copy(a).addScaledVector(span, 0.5);
+    mesh.quaternion.setFromUnitVectors(UP, span.normalize());
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  const half = 0.205;
+  const pivotX = -0.3;
+  const pivotY = 0.05;
+  for (const side of [-1, 1]) {
+    tube(V(0, axleY - 0.02, side * half), V(pivotX, pivotY, side * half));
+    tube(V(pivotX, pivotY, side * half), V(-0.62, 0.17, side * 0.11));
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 16).rotateX(Math.PI / 2), material);
+    wheel.position.set(pivotX, 0.045, side * (half + 0.03));
+    wheel.castShadow = true;
+    group.add(wheel);
+  }
+  tube(V(pivotX, pivotY, -half), V(pivotX, pivotY, half));
+  tube(V(-0.62, 0.17, -0.11), V(-0.62, 0.17, 0.11), 0.018);
+  return group;
+}

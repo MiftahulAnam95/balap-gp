@@ -7,7 +7,7 @@ import type { RaceRider } from "./game/race.js";
 import "./results.css";
 
 const MEDALS = ["gold", "silver", "bronze"];
-const CONFETTI_COLORS = ["#ff3d14", "#f5c542", "#f4f2ec", "#2f7bff", "#35c776"];
+const CONFETTI_COLORS = ["#ff451e", "#f5c542", "#f4f2ec", "#2f7bff", "#35c776"];
 
 /** Waktu pemenang, selisih terhadapnya, atau status rider yang belum melintas garis. */
 function resultText(r: RaceRider, winner: RaceRider, done: boolean) {

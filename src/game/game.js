@@ -5,6 +5,7 @@ import { LapTimer } from './lapTimer.js';
 import { buildEnvironment, SUN_DIR } from './environment.js';
 import { BikeModel } from './bikeModel.js';
 import { CameraRig } from './cameraRig.js';
+import { MENU_STAGE } from './menuStage.js';
 import { PostFX } from './postfx.js';
 import { GameAudio } from './audio.js';
 import { KerbContact } from './kerbContact.js';
@@ -68,6 +69,12 @@ export class Game {
 
     this.bike = new BikeModel(findRider(this.riderId, this.classId));
     this.scene.add(this.bike.root);
+    this.studio = buildMenuStudio();
+    this.bike.root.add(this.studio);
+    this.captureWorld();
+    this.menuClock = 0;
+    this.bike.presenting = true;
+    this.applyMenuStage(true);
     this.fx = new SurfaceFX(this.scene, this.track); // kerikil, rumput, dan debu dari ban
     this.rig = new CameraRig(this.camera);
     this.post = new PostFX(renderer);
@@ -167,8 +174,10 @@ export class Game {
     disposeTree(this.env.root);
     this.env.dispose();
     this.buildTrack(id);
+    this.captureWorld();
     this.placeOnGrid();
     this.rig.snap = true;
+    this.applyMenuStage(true);
   }
 
   setClass(classId, riderId) {
@@ -192,9 +201,32 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- Alur permainan
+  captureWorld() {
+    this.worldBackground = this.scene.background;
+    this.worldFog = this.scene.fog;
+  }
+
+  /** Menu memakai studio tertutup, bukan lintasan balapan. */
+  applyMenuStage(on) {
+    if (this.env?.root) this.env.root.visible = !on;
+    if (this.studio) this.studio.visible = on;
+    if (on) {
+      this.scene.background = MENU_BACKDROP;
+      this.scene.fog = null;
+      this.sun.intensity = 2.1;
+    } else if (this.worldBackground) {
+      this.scene.background = this.worldBackground;
+      this.scene.fog = this.worldFog;
+      this.sun.intensity = 3.5;
+    }
+  }
+
   setPhase(p) {
     if (this.phase === p) return;
     if (p !== 'running') this.kerbHaptics.stop();
+    if (p !== 'menu' && this.bike?.presenting) this.bike.endPresent();
+    else if (p === 'menu' && this.bike) this.bike.presenting = true;
+    this.applyMenuStage(p === 'menu');
     const replayChanged = this.phase === 'replay' || p === 'replay';
     this.phase = p;
     if (replayChanged) {
@@ -775,6 +807,22 @@ export class Game {
     v.surface = p.surface;
     v.slide = p.rearSlide;
 
+    if (this.phase === 'menu') {
+      this.menuClock += dt;
+      this.applyMenuStage(true);
+      this.bike.presenting = true;
+      const { root } = this.bike;
+      root.position.set(v.x, 0, v.z);
+      root.rotation.y = v.course;
+      this.bike.groundY = 0;
+      this.bike.update(dt, v);
+      this.rig.podium(dt, v);
+      this.updateSun(v, 1.4);
+      this.post.render(this.scene, this.camera, dt, 0);
+      this.cb.onHud(this);
+      return;
+    }
+
     if (this.phase !== 'paused') {
       const { root } = this.bike;
       root.position.set(v.x, 0, v.z);
@@ -989,3 +1037,40 @@ function disposeTree(root) {
 const UP = new THREE.Vector3(0, 1, 0);
 const R1 = new THREE.Vector3();
 const R2 = new THREE.Vector3();
+const MENU_BACKDROP = new THREE.Color(0x10141c);
+
+/** Lantai dan backdrop studio untuk menu, terpisah dari dunia balapan. */
+function buildMenuStudio() {
+  const studio = new THREE.Group();
+  studio.name = 'MenuStudio';
+  studio.visible = false;
+
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(10, 72),
+    new THREE.MeshStandardMaterial({ color: 0x171b24, roughness: 0.94, metalness: 0.04 }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.002;
+  floor.receiveShadow = true;
+
+  const { center, rider } = MENU_STAGE;
+
+  const wall = new THREE.Mesh(
+    new THREE.PlaneGeometry(22, 9),
+    new THREE.MeshStandardMaterial({ color: 0x0d1118, roughness: 1, metalness: 0 }),
+  );
+  wall.position.set(center.x, 3.6, -5.4);
+
+  const key = new THREE.SpotLight(0xfff4ea, 22, 16, 0.6, 0.45, 1);
+  key.position.set(center.x - 1.4, 4.4, 4.2);
+  key.target.position.set(center.x, 0.9, center.z);
+  const fill = new THREE.DirectionalLight(0x8eb4ff, 0.6);
+  fill.position.set(center.x + 3.4, 2.2, 2.6);
+  // Cahaya tepi dari belakang memisahkan siluet rider dari latar gelap.
+  const rim = new THREE.SpotLight(0xffc7ae, 9, 9, 0.34, 0.8, 1);
+  rim.position.set(rider.x + 1.35, 3.1, -1.9);
+  rim.target.position.set(rider.x, 1.25, rider.z);
+
+  studio.add(floor, wall, key, key.target, fill, rim, rim.target);
+  return studio;
+}

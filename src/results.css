@@ -42,7 +42,19 @@
   justify-content: space-between;
   gap: 1em;
   padding-bottom: 0.8em;
-  border-bottom: 3px solid var(--color-hot);
+  border-bottom: 1px solid rgb(244 242 236 / 0.16);
+}
+
+.results-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  width: min(11em, 32%);
+  height: 3px;
+  border-radius: 3px;
+  background: var(--color-hot);
 }
 
 .results-kicker {
@@ -118,8 +130,10 @@
   align-items: center;
   gap: 1.2em;
   padding: 1.2em;
-  border-left: 0.4em solid var(--livery);
-  background: rgb(244 242 236 / 0.09);
+  border: 1px solid rgb(244 242 236 / 0.15);
+  border-left: 0.35em solid var(--livery);
+  border-radius: 12px;
+  background: rgb(244 242 236 / 0.08);
 }
 
 .results-solo-number { font-size: 2.8em; font-weight: 900; color: var(--color-hot); }
@@ -228,8 +242,10 @@
 }
 
 .results-stat {
-  padding: 0.55em 0.7em;
+  padding: 0.6em 0.75em;
+  border: 1px solid rgb(244 242 236 / 0.12);
   border-left: 3px solid var(--color-hot);
+  border-radius: 10px;
   background: rgb(244 242 236 / 0.08);
 }
 
@@ -318,13 +334,17 @@
 .results-board tbody :is(td, th) {
   height: 2.6em;
   padding: 0 0.55em;
+  border-top: 1px solid rgb(244 242 236 / 0.08);
+  border-bottom: 1px solid rgb(244 242 236 / 0.08);
   background: rgb(244 242 236 / 0.07);
   text-align: left;
 }
 
+.results-board tbody td:first-child { border-left: 1px solid rgb(244 242 236 / 0.08); border-radius: 6px 0 0 6px; }
+.results-board tbody td:last-child { border-right: 1px solid rgb(244 242 236 / 0.08); border-radius: 0 6px 6px 0; }
 .results-board tbody td.num { text-align: right; }
 .results-board tbody th { border-left: 0.32em solid var(--livery); }
-.results-board tbody tr.me :is(td, th) { background: var(--color-hot); color: #fff; }
+.results-board tbody tr.me :is(td, th) { border-color: transparent; background: var(--color-hot); color: #fff; }
 .results-board tbody tr.me .fastest,
 .results-board tbody tr.me .results-gain { color: #fff; }
 
@@ -392,18 +412,21 @@
   justify-content: center;
   gap: 0.6em;
   min-height: 3em;
-  padding: 0 1.5em;
-  background: rgb(244 242 236 / 0.12);
-  font-weight: 800;
+  padding: 0 1.35em;
+  border: 1px solid rgb(244 242 236 / 0.2);
+  border-radius: 10px;
+  background: rgb(244 242 236 / 0.1);
+  font-weight: 780;
   cursor: pointer;
-  transition: background-color 140ms, color 140ms;
+  transition: background-color 140ms, color 140ms, border-color 140ms;
 }
 
 .results-actions button.primary {
-  min-width: 18em;
+  min-width: 14.5em;
   margin-right: auto;
+  border-color: var(--color-hot);
   background: var(--color-hot);
-  font-size: 1.08em;
+  font-size: 1.05em;
 }
 
 .results-actions button:hover:not(:disabled) { background: var(--color-paper); color: var(--color-ink); }

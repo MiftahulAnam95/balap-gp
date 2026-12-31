@@ -11,6 +11,10 @@ import { ReplayOverlay, type ReplayOverlayHandle } from "./ReplayOverlay";
 import { PhotoOverlay } from "./PhotoOverlay";
 import { TouchControls } from "./TouchControls";
 import { MainMenu } from "./menu/MainMenu";
+import { LaunchGate } from "./menu/LaunchGate";
+import { BrandWordmark } from "./menu/ui";
+import { findRider } from "./game/riders.js";
+import { trackPreview } from "./game/trackPreview.js";
 import { loadPrefs, savePrefs } from "./prefs";
 import { Button, Controls, Panel, Segmented } from "./ui";
 import "./replay.css";
@@ -52,19 +56,21 @@ function LandscapeGate() {
       aria-modal="true"
       aria-labelledby="rotate-title"
       aria-describedby="rotate-description"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink px-[max(1.5rem,env(safe-area-inset-left))] py-[max(2rem,env(safe-area-inset-top))] text-center outline-none"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0c0f15] px-[max(1.5rem,env(safe-area-inset-left))] py-[max(2rem,env(safe-area-inset-top))] text-center outline-none"
+      style={{ backgroundImage: "radial-gradient(65% 55% at 50% 0%, rgb(255 69 30 / 0.16), transparent 70%)" }}
     >
-      <div className="mx-auto max-w-sm">
-        <div className="relative mx-auto mb-8 grid size-24 place-items-center rounded-3xl border border-paper/20 bg-paper/5 text-hot">
+      <div className="mx-auto flex w-full max-w-sm flex-col items-center rounded-[22px] border border-paper/15 bg-[#141923]/90 p-7 shadow-2xl">
+        <BrandWordmark compact />
+        <div className="relative mt-7 mb-6 grid size-24 place-items-center rounded-[20px] border border-paper/20 bg-paper/5 text-hot">
           <Smartphone className="size-12 rotate-90" strokeWidth={1.8} aria-hidden="true" />
           <RotateCw className="absolute -bottom-2 -right-2 size-8 rounded-full bg-hot p-1.5 text-paper" strokeWidth={2.5} aria-hidden="true" />
         </div>
-        <p className="wide mb-3 text-xs font-extrabold uppercase tracking-[0.24em] text-hot">Balap GP</p>
-        <h1 id="rotate-title" className="wide text-[clamp(1.8rem,8vw,2.8rem)] font-extrabold leading-tight">
+        <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.22em] text-hot">ORIENTASI PERANGKAT</p>
+        <h1 id="rotate-title" className="wide text-[clamp(1.65rem,7vw,2.25rem)] font-extrabold leading-tight">
           Putar ke landscape
         </h1>
-        <p id="rotate-description" className="mt-4 text-sm leading-relaxed text-mute">
-          Game hanya bisa dibuka saat layar mendatar. Putar perangkat Anda; permainan akan terbuka otomatis.
+        <p id="rotate-description" className="mt-3 text-[13px] leading-relaxed text-mute">
+          Balap GP dimainkan dalam orientasi mendatar. Putar perangkat Anda untuk melanjutkan.
         </p>
       </div>
     </section>
@@ -93,6 +99,10 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   const [, setReplayRev] = useState(0);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
+  const [launch, setLaunch] = useState<{ kind: "time" | "race"; progress: number; closing: boolean } | null>(null);
+  const launchToken = useRef(0);
+  const raceRef = useRef(race);
+  raceRef.current = race;
   const [fullscreenActive, setFullscreenActive] = useState(() => Boolean(document.fullscreenElement));
   const photoFullscreenRecovery = useRef<ReturnType<typeof createPhotoFullscreenRecovery> | null>(null);
   if (!photoFullscreenRecovery.current) {
@@ -222,21 +232,40 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
     setRiderIds((current) => ({ ...current, [classId]: id }));
     game?.setRider(id);
   };
-  const begin = () => {
+  const requestLaunch = (kind: "time" | "race") => {
     // Klik mulai memberi user activation bila browser menolak fullscreen saat rotasi.
-    if (!game || game.trackId !== trackId) return;
+    if (!game || game.trackId !== trackId || trackLoading || launch) return;
     onFullscreenGesture();
     setToast(null);
     setFinish(null);
-    game.start();
+    launchToken.current += 1;
+    const token = launchToken.current;
+    setLaunch({ kind, progress: 0, closing: false });
+    const started = performance.now();
+    const duration = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 700 : 1680;
+    let entered = false;
+    const tick = (now: number) => {
+      if (launchToken.current !== token) return;
+      const progress = Math.min(1, (now - started) / duration);
+      if (!entered && progress >= 0.64) {
+        entered = true;
+        if (kind === "race") gameInstance.current?.startRace(raceRef.current);
+        else gameInstance.current?.start();
+      }
+      if (progress < 1) {
+        setLaunch({ kind, progress, closing: false });
+        requestAnimationFrame(tick);
+      } else {
+        setLaunch({ kind, progress: 1, closing: true });
+        window.setTimeout(() => {
+          if (launchToken.current === token) setLaunch(null);
+        }, 460);
+      }
+    };
+    requestAnimationFrame(tick);
   };
-  const beginRace = () => {
-    if (!game || game.trackId !== trackId) return;
-    onFullscreenGesture();
-    setToast(null);
-    setFinish(null);
-    game.startRace(race);
-  };
+  const begin = () => requestLaunch("time");
+  const beginRace = () => requestLaunch("race");
   const reset = () => {
     setToast(null);
     setFinish(null);
@@ -267,12 +296,19 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
   };
 
   const settings = (
-    <div className="space-y-3">
-      <Segmented label="Transmisi" options={[["Otomatis", true], ["Manual", false]]} value={auto} onChange={setAuto} />
-      <Segmented label="Suara" options={[["Nyala", false], ["Mati", true]]} value={muted} onChange={(m) => game?.setMuted(m)} />
-      {document.fullscreenEnabled && (
-        <Segmented label="Layar penuh" options={[["Nyala", true], ["Mati", false]]} value={fullscreenActive} onChange={(on) => on !== fullscreenActive && fullscreen()} />
-      )}
+    <div className="gp-settings-controls">
+      <div className="gp-settings-control-group">
+        <span className="gp-settings-group-label">PENGATURAN BERKENDARA</span>
+        <Segmented label="Transmisi" options={[["Otomatis", true], ["Manual", false]]} value={auto} onChange={setAuto} />
+        <p>Transmisi otomatis direkomendasikan saat memakai keyboard atau kontrol sentuh.</p>
+      </div>
+      <div className="gp-settings-control-group">
+        <span className="gp-settings-group-label">AUDIO & TAMPILAN</span>
+        <Segmented label="Suara" options={[["Nyala", false], ["Mati", true]]} value={muted} onChange={(m) => game?.setMuted(m)} />
+        {document.fullscreenEnabled && (
+          <Segmented label="Layar penuh" options={[["Nyala", true], ["Mati", false]]} value={fullscreenActive} onChange={(on) => on !== fullscreenActive && fullscreen()} />
+        )}
+      </div>
     </div>
   );
   const help = (
@@ -289,12 +325,24 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
     <main className="fixed inset-0" inert={blocked} aria-hidden={blocked}>
       <canvas ref={canvas} className="block h-full w-full touch-none" aria-label="Game balap motor" />
 
-      {!game && !error && <div className="absolute inset-0 grid place-items-center bg-ink text-sm text-mute">Menyiapkan game…</div>}
+      {!game && !error && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-[#0c0f15] text-sm text-mute">
+          <BrandWordmark />
+          <div className="h-1 w-44 overflow-hidden rounded-full bg-paper/10">
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-hot" />
+          </div>
+          <span className="text-xs font-semibold tracking-wide">Menyiapkan sirkuit dan motor…</span>
+        </div>
+      )}
       {error && (
-        <div className="absolute inset-0 grid place-items-center bg-ink p-8 text-center">
-          <p className="max-w-sm leading-relaxed">
-            Game tidak bisa dimulai karena WebGL 2 tidak aktif. Nyalakan akselerasi hardware di browser, lalu muat ulang halaman.
-          </p>
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-[#0c0f15] p-8 text-center">
+          <BrandWordmark />
+          <div className="max-w-sm rounded-2xl border border-paper/15 bg-paper/5 p-6">
+            <h2 className="wide mb-2 text-lg font-extrabold">WebGL 2 tidak tersedia</h2>
+            <p className="text-sm leading-relaxed text-mute">
+              Game tidak bisa dimulai karena WebGL 2 tidak aktif. Nyalakan akselerasi hardware di browser, lalu muat ulang halaman.
+            </p>
+          </div>
         </div>
       )}
 
@@ -344,7 +392,7 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
         <button
           type="button"
           onClick={fullscreen}
-          className="pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 hidden -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-paper/20 bg-hot px-3 py-2 text-[11px] font-extrabold uppercase tracking-wide text-paper shadow-[0_4px_18px_rgb(0_0_0_/_0.5)] transition-colors hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
+          className="pointer-events-auto absolute left-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-20 hidden -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-paper/20 bg-hot px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wide text-paper shadow-[0_6px_20px_rgb(0_0_0_/_0.45)] transition-colors hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
           aria-label="Aktifkan layar penuh"
         >
           <Maximize2 className="size-4" strokeWidth={2.5} aria-hidden="true" />
@@ -357,10 +405,10 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
           <div
             key={toast.id}
             role="status"
-            className={`toast flex items-baseline gap-[0.8em] px-[1.2em] py-[0.5em] ${toast.tone === "hot" ? "bg-hot text-paper" : "bg-ink/88 text-paper"}`}
+            className={`toast flex items-baseline gap-[0.8em] px-[1.2em] py-[0.6em] ${toast.tone === "hot" ? "bg-hot text-paper" : "bg-ink/90 text-paper"}`}
           >
-            <span className="text-[1.1em] font-bold">{toast.title}</span>
-            {toast.time && <span className="wide tnum text-[1.6em] font-extrabold">{toast.time}</span>}
+            <span className="text-[1.05em] font-bold">{toast.title}</span>
+            {toast.time && <span className="wide tnum text-[1.5em] font-extrabold">{toast.time}</span>}
           </div>
         </div>
       )}
@@ -369,7 +417,17 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
         <RaceResults game={game} onRestart={reset} onMenu={toMenu} />
       )}
 
-      {game && phase === "menu" && (
+      {launch && (
+        <LaunchGate
+          mode={launch.kind === "race" ? "Quick Race" : "Time Attack"}
+          rider={findRider(riderId, classId).name}
+          track={trackPreview(trackId).name}
+          progress={launch.progress}
+          closing={launch.closing}
+        />
+      )}
+
+      {game && phase === "menu" && !launch && (
         <MainMenu
           classId={classId}
           onClass={chooseClass}
@@ -394,13 +452,17 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
 
       {game && phase === "paused" && (
         <Panel>
-          <h2 className="wide text-4xl font-extrabold tracking-tight">Jeda</h2>
-          <div className="mt-6 space-y-2">
+          <div>
+            <p className="gp-ui-panel-eyebrow">{game.race ? "QUICK RACE · RACE CONTROL" : "TIME ATTACK · SESSION CONTROL"}</p>
+            <h2 className="gp-ui-panel-title">Jeda balapan</h2>
+            <p className="gp-ui-panel-lead">{game.track.name} · {game.classId === "moto3" ? "Moto3" : "MotoGP"}. Istirahat sejenak sebelum kembali ke lintasan.</p>
+          </div>
+          <div className="gp-ui-panel-actions">
             <Button primary onClick={() => {
               onFullscreenGesture();
               game.resume();
             }}>
-              Lanjutkan
+              Lanjutkan balapan
             </Button>
             {game.race ? (
               <Button
@@ -426,8 +488,11 @@ function RacingGame({ blocked, onFullscreenGesture }: { blocked: boolean; onFull
             <Button onClick={reset}>{game.race ? "Ulangi balapan" : "Reset sesi"}</Button>
             <Button onClick={toMenu}>Kembali ke menu</Button>
           </div>
-          <div className="mt-7">{settings}</div>
-          {help}
+          <div className="gp-ui-settings">{settings}</div>
+          <div className="gp-ui-help">
+            <h3>Pintasan cepat</h3>
+            {help}
+          </div>
         </Panel>
       )}
     </main>

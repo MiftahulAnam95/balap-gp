@@ -1,6 +1,8 @@
+import { Info, SlidersHorizontal } from "lucide-react";
 import { LAP_CHOICES, RIVAL_COUNT, type RaceOptions } from "../game/race.js";
 import type { RacingClass } from "../game/classes.js";
 import { Segmented } from "../ui";
+import { SectionHeading } from "./ui";
 
 /** Batas atas persen, nama tingkat, dan penjelasan singkat perilaku AI. */
 const LEVELS: [number, string, string][] = [
@@ -19,66 +21,53 @@ export function difficultyLevel(percent: number) {
 const GRID = Array.from({ length: RIVAL_COUNT + 1 }, (_, i) => i + 1);
 
 /** Opsi Quick Race: kesulitan AI dalam persen, jumlah lap, dan posisi start. */
-export function RaceOptionsForm({ value, onChange, classId }: { value: RaceOptions; onChange: (v: RaceOptions) => void; classId: RacingClass }) {
+export function RaceOptionsForm({ value, onChange, classId, index = "04" }: { value: RaceOptions; onChange: (v: RaceOptions) => void; classId: RacingClass; index?: string }) {
   const level = difficultyLevel(value.difficulty);
   const solo = classId === "moto3";
   return (
-    <>
-      {!solo && <section aria-labelledby="pick-level" className="mt-7 short:mt-3">
-        <div className="flex items-end justify-between gap-3">
-          <h3 id="pick-level" className="text-lg font-bold short:text-sm">
-            Kesulitan AI
-          </h3>
-          <output htmlFor="race-difficulty" className="wide tnum text-3xl font-extrabold leading-none text-hot short:text-xl">
-            {value.difficulty}%
-          </output>
+    <section className="gp-setup-group gp-race-config" aria-label="Pengaturan balapan">
+      <SectionHeading index={index} title="Pengaturan balapan" trailing={<span className="gp-setup-tag">{solo ? "MOTO3 SOLO" : `${RIVAL_COUNT} LAWAN AI`}</span>} />
+      {!solo && (
+        <div className="gp-difficulty-card">
+          <div className="gp-difficulty-top">
+            <div>
+              <small>KESULITAN LAWAN</small>
+              <strong>{level.name}</strong>
+            </div>
+            <output htmlFor="race-difficulty" className="wide tnum">{value.difficulty}<span>%</span></output>
+          </div>
+          <input
+            id="race-difficulty"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={value.difficulty}
+            onChange={(e) => onChange({ ...value, difficulty: Number(e.target.value) })}
+            aria-label="Kesulitan AI"
+            aria-valuetext={`${value.difficulty} persen, ${level.name}`}
+            style={{ ["--range-fill" as string]: `${value.difficulty}%` }}
+            className="gp-difficulty-slider"
+          />
+          <div className="gp-difficulty-scale tnum" aria-hidden="true"><span>0% · Santai</span><span>100% · Legenda</span></div>
+          <p className="gp-difficulty-hint">{level.hint}</p>
         </div>
-        <input
-          id="race-difficulty"
-          type="range"
-          min={0}
-          max={100}
-          step={5}
-          value={value.difficulty}
-          onChange={(e) => onChange({ ...value, difficulty: Number(e.target.value) })}
-          aria-labelledby="pick-level"
-          aria-valuetext={`${value.difficulty} persen, ${level.name}`}
-          className="mt-3 h-8 w-full cursor-pointer accent-hot short:mt-1.5 short:h-6"
-        />
-        <div className="flex justify-between text-[11px] font-semibold text-mute" aria-hidden="true">
-          <span>0% · paling mudah</span>
-          <span>100% · paling sulit</span>
+      )}
+      <div className="gp-race-option-stack">
+        <div className="gp-race-option">
+          <Segmented label="Jumlah lap" options={LAP_CHOICES.map((n): [string, number] => [String(n), n])} value={value.laps} onChange={(laps) => onChange({ ...value, laps })} />
         </div>
-        <p className="mt-2.5 text-[13px] leading-relaxed text-mute short:mt-1 short:text-xs">
-          <strong className="font-bold text-paper">{level.name}.</strong> {level.hint}
-        </p>
-      </section>}
-
-      <section aria-label="Format balapan" className="mt-6 space-y-3 short:mt-3 short:space-y-2">
-        <Segmented
-          label="Jumlah lap"
-          options={LAP_CHOICES.map((n): [string, number] => [String(n), n])}
-          value={value.laps}
-          onChange={(laps) => onChange({ ...value, laps })}
-        />
-        {solo ? (
-          <p className="rounded-xl border border-paper/20 bg-paper/10 p-3 text-[13px] leading-relaxed text-paper/85 short:p-2 short:text-xs">
-            Moto3 saat ini balapan solo: hanya Veda di grid P1, tanpa lawan AI. Rider Moto3 lain akan ditambahkan saat asetnya tersedia.
-          </p>
-        ) : (
-          <>
-            <Segmented
-              label="Posisi start"
-              options={GRID.map((n): [string, number] => [`P${n}`, n])}
-              value={value.gridPos}
-              onChange={(gridPos) => onChange({ ...value, gridPos })}
-            />
-            <p className="text-[13px] leading-relaxed text-mute short:hidden">
-              Lima rider lain mengisi grid sebagai lawan AI dengan motor dan fisika yang sama denganmu.
-            </p>
-          </>
+        {!solo && (
+          <div className="gp-race-option">
+            <Segmented label="Grid start" options={GRID.map((n): [string, number] => [`P${n}`, n])} value={value.gridPos} onChange={(gridPos) => onChange({ ...value, gridPos })} />
+          </div>
         )}
-      </section>
-    </>
+      </div>
+      {solo ? (
+        <div className="gp-solo-note"><Info size={15} strokeWidth={2} aria-hidden="true" /><span>Balapan Moto3 saat ini berjalan solo di posisi P1 bersama Veda Ega Pratama.</span></div>
+      ) : (
+        <div className="gp-solo-note is-subtle"><SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" /><span>Lima rider lain mengisi grid dengan motor, fisika, dan AI aktif.</span></div>
+      )}
+    </section>
   );
 }

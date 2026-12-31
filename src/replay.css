@@ -6,7 +6,7 @@
   --right: max(var(--edge), env(safe-area-inset-right));
   --top: max(clamp(9px, 3.35vh, 30px), env(safe-area-inset-top));
   --bottom: max(clamp(9px, 2.8vh, 30px), env(safe-area-inset-bottom));
-  --surface: rgb(12 14 19 / 92%);
+  --surface: rgb(12 15 21 / 90%);
   --control: rgb(244 242 236 / 10%);
   -webkit-tap-highlight-color: transparent;
 }
@@ -17,10 +17,11 @@
   align-items: center;
   justify-content: center;
   gap: 0.48em;
+  border-radius: 7px;
   white-space: nowrap;
   cursor: pointer;
   background: var(--control);
-  transition: background-color 120ms, color 120ms;
+  transition: background-color 140ms, color 140ms, border-color 140ms;
 }
 
 :is(.replay-overlay, .photo-mode) :focus-visible {
@@ -61,7 +62,9 @@
 
 .replay-actions :is(button, select) {
   min-height: 36px;
+  border: 1px solid rgb(244 242 236 / 0.14);
   background: var(--surface);
+  backdrop-filter: blur(14px);
 }
 
 .replay-actions button {
@@ -81,7 +84,11 @@
   bottom: var(--bottom);
   left: 17em;
   right: 29.6em;
-  padding: 0 10px 9px;
+  padding: 7px 11px 9px;
+  border: 1px solid rgb(244 242 236 / 0.14);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.3);
+  backdrop-filter: blur(14px);
 }
 
 .replay-timeline {

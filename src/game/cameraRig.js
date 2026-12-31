@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MENU_STAGE } from './menuStage.js';
 
 const { damp, clamp, lerp } = THREE.MathUtils;
 
@@ -104,7 +105,40 @@ export class CameraRig {
     this.aim(this.roll * 0.2);
   }
 
-  /** Kamera menu: mengitari motor pelan-pelan, motor digeser ke kanan layar. */
+  /**
+   * Kamera menu: tegak lurus terhadap motor yang diparkir menyamping, sehingga
+   * profil motor dan rider yang berdiri di depannya terbaca utuh. Komposisi
+   * digeser ke kanan layar agar tidak tertutup panel menu.
+   */
+  podium(dt, s) {
+    const cam = this.camera;
+    this.orbit += dt * 0.2;
+    const yaw = s.course;
+    const drift = Math.sin(this.orbit) * 0.07;
+    const wide = cam.aspect > 1.15;
+    const { center } = MENU_STAGE;
+    const toWorld = (x, y, z, out) => out.set(
+      s.x + Math.cos(yaw) * x + Math.sin(yaw) * z,
+      y,
+      s.z - Math.sin(yaw) * x + Math.cos(yaw) * z,
+    );
+    // Layar lebar: panel menu memakai sisi kiri hingga ~47% layar, jadi komposisi
+    // dipusatkan di sisa ruang kanan dan kamera mundur sampai seluruh bentang
+    // rider + motor muat tanpa tertutup panel.
+    this.fov = wide ? 30 : 38;
+    const slope = Math.tan(THREE.MathUtils.degToRad(this.fov / 2)) * cam.aspect;
+    const freeStart = wide ? 0.485 : 0; // tepi kanan panel sebagai fraksi lebar layar
+    const halfSpan = 1.54; // setengah bentang rider (kiri) + motor (kanan) (m)
+    const distance = Math.max(wide ? 5.85 : 5.0, halfSpan / ((wide ? 1 - freeStart : 1.94) * slope));
+    const axisX = center.x - freeStart * distance * slope;
+    toWorld(axisX + drift, 1.12, center.z + distance, cam.position);
+    toWorld(axisX + drift * 0.35, 0.92, center.z, this.target);
+    this.snap = true;
+    this.aim(0);
+    this.fov = 60;
+  }
+
+  /** Kamera jeda: mengitari motor pelan-pelan, motor digeser ke kanan layar. */
   showcase(dt, s) {
     const cam = this.camera;
     // Menu/jeda selalu kembali ke orbit default, bukan offset tombol gameplay.

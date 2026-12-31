@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import "./ui.css";
 
 const CONTROLS: [string[], string][] = [
   [["W", "↑"], "Gas"],
@@ -38,39 +39,31 @@ export function Button({
         e.currentTarget.blur();
         if (!disabled) onClick();
       }}
-      className={
-        "w-full px-5 py-3 text-left text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper " +
-        (disabled
-          ? "cursor-not-allowed bg-paper/5 text-mute/55"
-          : primary
-            ? "wide bg-hot text-paper hover:bg-paper hover:text-ink"
-            : "bg-paper/10 text-paper hover:bg-paper/20")
-      }
+      className={`gp-ui-btn ${primary ? "is-primary" : ""}`}
     >
-      {children}
+      <span>{children}</span>
+      {!disabled && <span className="gp-ui-btn-icon" aria-hidden="true">↗</span>}
     </button>
   );
 }
 
 export function Panel({ children }: { children: ReactNode }) {
   return (
-    <div className="game-panel absolute inset-y-0 left-0 flex w-full max-w-[29rem] flex-col overflow-y-auto bg-ink/92 px-6 py-8 sm:px-10">
-      <div className="panel-content my-auto shrink-0">{children}</div>
+    <div className="game-panel gp-ui-panel absolute inset-y-0 left-0 flex w-full max-w-[29rem] flex-col overflow-y-auto px-6 py-8 sm:px-9">
+      <div className="gp-ui-panel-inner">{children}</div>
     </div>
   );
 }
 
 export function Controls() {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
+    <dl className="gp-ui-controls">
       {CONTROLS.map(([keys, label]) => (
-        <div key={label} className="flex items-center justify-between gap-2">
-          <dt className="text-mute">{label}</dt>
-          <dd className="flex gap-1">
+        <div key={label} className="gp-ui-control-row">
+          <dt>{label}</dt>
+          <dd>
             {keys.map((k) => (
-              <kbd key={k} className="key font-sans text-[12px]">
-                {k}
-              </kbd>
+              <kbd key={k} className="gp-ui-keycap font-sans">{k}</kbd>
             ))}
           </dd>
         </div>
@@ -90,10 +83,12 @@ export function Segmented<T extends string | boolean | number>({
   value: T;
   onChange: (v: T) => void;
 }) {
+  const dense = options.length >= 5;
+  const labelId = useId();
   return (
-    <fieldset className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
-      <legend className="float-left font-semibold">{label}</legend>
-      <div className="flex flex-wrap justify-end gap-1 rounded-xl bg-paper/10 p-1">
+    <div role="group" aria-labelledby={labelId} className={`gp-segmented ${dense ? "is-dense" : ""}`}>
+      <span id={labelId} className="gp-segmented-legend">{label}</span>
+      <div className={`gp-segmented-track ${dense ? "is-dense" : ""}`}>
         {options.map(([text, v]) => (
           <button
             key={text}
@@ -103,15 +98,11 @@ export function Segmented<T extends string | boolean | number>({
               e.currentTarget.blur();
               onChange(v);
             }}
-            className={
-              "rounded-lg px-4 py-1.5 font-semibold outline-none transition-colors focus-visible:outline-2 focus-visible:outline-paper " +
-              (v === value ? "bg-paper text-ink" : "text-paper/80 hover:bg-paper/10 hover:text-paper")
-            }
           >
             {text}
           </button>
         ))}
       </div>
-    </fieldset>
+    </div>
   );
 }

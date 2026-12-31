@@ -29,7 +29,7 @@ export function useTouchDevice() {
 }
 
 const BTN =
-  "flex flex-col items-center justify-center gap-0.5 rounded-2xl border font-sans backdrop-blur-sm transition-colors duration-75 select-none";
+  "flex flex-col items-center justify-center gap-0.5 rounded-[18px] border font-sans shadow-[0_8px_24px_rgb(0_0_0/0.28)] backdrop-blur-md transition-colors duration-75 select-none";
 
 function HoldButton({
   game,
@@ -150,7 +150,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
           label="REM BLK"
           Icon={Disc2}
           className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-          activeClassName="border-hot bg-hot/90 text-paper"
+          activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
         />
         <HoldButton
           game={game}
@@ -158,7 +158,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
           label="REM DPN"
           Icon={Disc}
           className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-          activeClassName="border-hot bg-hot/90 text-paper"
+          activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
         />
         <HoldButton
           game={game}

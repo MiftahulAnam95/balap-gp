@@ -246,17 +246,17 @@ export function Hud({
           )}
         </div>
         <div className="pointer-events-auto mt-[0.5em] flex flex-wrap gap-[0.4em] text-[0.8em] font-semibold">
-          <button type="button" onClick={onReset} className="bg-ink/85 px-[0.9em] py-[0.5em] transition-colors hover:bg-hot hover:text-paper">
+          <button type="button" onClick={onReset} className="rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.5em] font-semibold transition-colors hover:border-hot hover:bg-hot hover:text-paper">
             {racing ? "Ulangi balapan" : "Reset sesi"}
           </button>
-          <button type="button" onClick={onPause} className="bg-ink/85 px-[0.9em] py-[0.5em] transition-colors hover:bg-paper hover:text-ink">
+          <button type="button" onClick={onPause} className="rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.5em] font-semibold transition-colors hover:border-paper hover:bg-paper hover:text-ink">
             Jeda
           </button>
           {hasReplay && (
             <button
               type="button"
               onClick={onReplay}
-              className="bg-hot px-[0.9em] py-[0.5em] font-extrabold text-paper transition-colors hover:bg-paper hover:text-ink [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:text-xs"
+              className="rounded-lg border border-hot bg-hot px-[0.9em] py-[0.5em] font-extrabold text-paper transition-colors hover:border-paper hover:bg-paper hover:text-ink [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:text-xs"
             >
               Replay TV<span className="[@media(pointer:coarse)]:hidden"> [V]</span>
             </button>
@@ -288,7 +288,7 @@ export function Hud({
 
       {racing && !paused && !replaying && <RaceSignals ref={signals} />}
 
-      <div ref={wrong} className="wide absolute left-1/2 top-[30%] -translate-x-1/2 bg-hot px-[1em] py-[0.4em] text-[1.5em] font-extrabold text-paper" style={{ display: "none" }}>
+      <div ref={wrong} className="wide absolute left-1/2 top-[30%] -translate-x-1/2 rounded-xl bg-hot px-[1em] py-[0.4em] text-[1.5em] font-extrabold text-paper shadow-xl" style={{ display: "none" }}>
         Salah arah
       </div>
 
@@ -316,8 +316,8 @@ export function Hud({
             <span ref={speed} className="wide tnum text-[2.9em] font-extrabold leading-none">0</span>
             <span className="text-[0.8em] font-semibold text-mute">km/h</span>
           </div>
-          <div className="mt-[0.55em] h-[0.3em] w-full bg-paper/20">
-            <div ref={speedBar} className="h-full origin-left bg-paper" style={{ transform: "scaleX(0)" }} />
+          <div className="mt-[0.55em] h-[0.3em] w-full overflow-hidden rounded-full bg-paper/20">
+            <div ref={speedBar} className="h-full origin-left rounded-full bg-paper" style={{ transform: "scaleX(0)" }} />
           </div>
         </div>
         <svg viewBox="0 0 200 200" className="size-[12.5em]" role="img" aria-label="Indikator RPM dan gigi">

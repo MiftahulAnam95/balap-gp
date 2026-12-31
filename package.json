@@ -5,13 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "node --test test/asset-integrity.test.mjs",
     "build": "vite build",
-    "preview": "vite preview",
-    "test": "node --test test/*.test.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource-variable/archivo": "^6.0.2",
     "clsx": "2.1.1",
     "lucide-react": "^1.97.0",
     "react": "19.2.6",

@@ -52,7 +52,7 @@ export function RaceTower({ ref, count }: { ref: Ref<RaceHudHandle>; count: numb
         <li key={i}>
           <div
             ref={(el) => { rows.current[i] = el; }}
-            className="flex items-center gap-[0.5em] px-[0.4em] py-[0.12em] data-[player=true]:bg-hot data-[player=true]:text-paper short:py-0"
+            className="flex items-center gap-[0.5em] rounded-[0.28em] px-[0.4em] py-[0.12em] data-[player=true]:bg-hot data-[player=true]:text-paper short:py-0"
           >
             <span className="tnum w-[1em] text-[0.82em] font-bold text-paper/70">{i + 1}</span>
             <span ref={(el) => { bars.current[i] = el; }} className="h-[1.05em] w-[0.32em] shrink-0 ring-1 ring-paper/40" />
@@ -108,10 +108,10 @@ export function RaceSignals({ ref }: { ref: Ref<RaceHudHandle> }) {
           />
         ))}
       </div>
-      <div ref={go} className="wide bg-gain px-[0.9em] py-[0.1em] text-[3em] font-extrabold text-paper" style={{ display: "none" }}>
+      <div ref={go} className="wide rounded-xl bg-gain px-[0.9em] py-[0.1em] text-[3em] font-extrabold text-paper shadow-lg" style={{ display: "none" }}>
         GO!
       </div>
-      <div ref={draft} className="wide bg-ink/85 px-[0.9em] py-[0.3em] text-[0.85em] font-extrabold tracking-[0.18em] text-paper" style={{ display: "none" }}>
+      <div ref={draft} className="wide rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.3em] text-[0.85em] font-extrabold tracking-[0.18em] text-paper backdrop-blur-md" style={{ display: "none" }}>
         SLIPSTREAM
       </div>
     </div>
