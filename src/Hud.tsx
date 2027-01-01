@@ -210,10 +210,10 @@ export function Hud({
   const ticks = Array.from({ length: 10 }, (_, i) => i * 2);
   return (
     <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${racing ? "race-hud" : ""} ${replaying ? "replay-hud" : ""} ${replaying && game.replay.isRaceReplay ? "race-replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
-      {/* Kiri atas: lap */}
+      {/* Kiri atas: sesi, aksi, lalu minimap di atas kontrol belok pada ponsel landscape. */}
       <div className={`absolute left-[1.8em] top-[1.6em] ${paused || replaying ? "invisible" : ""}`}>
-        <div className="slab w-[13em] px-[1.1em] pb-[0.9em] pt-[0.8em]">
-          <div className="wide text-[1.05em] font-extrabold leading-tight">{racing ? raceSessionLabel(game.condition) : "Time Attack"} · {classLabel(game.classId)}</div>
+        <div className="hud-session-card slab w-[13em] px-[1.1em] pb-[0.9em] pt-[0.8em]">
+          <div className="hud-session-heading wide text-[1.05em] font-extrabold leading-tight">{racing ? raceSessionLabel(game.condition) : "Time Attack"} · {classLabel(game.classId)}</div>
           <div className="text-[0.76em] text-mute">
             {game.track.name.replace("Sirkuit ", "").replace(" International Circuit", "")}
             {racing && game.race ? (game.race.riders.length === 1 ? " · Solo" : ` · AI ${game.race.difficulty}%`) : game.condition !== "day" ? ` · ${raceModeLabel(game.condition)}` : ""}
@@ -250,15 +250,15 @@ export function Hud({
           <button type="button" onClick={onPause} className="rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.5em] font-semibold transition-colors hover:border-paper hover:bg-paper hover:text-ink">
             Jeda
           </button>
-          {hasReplay && (
-            <button
-              type="button"
-              onClick={onReplay}
-              className="rounded-lg border border-hot bg-hot px-[0.9em] py-[0.5em] font-extrabold text-paper transition-colors hover:border-paper hover:bg-paper hover:text-ink [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:text-xs"
-            >
-              Replay TV<span className="[@media(pointer:coarse)]:hidden"> [V]</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onReplay}
+            disabled={!hasReplay}
+            title={hasReplay ? "Buka Replay TV" : racing ? "Replay tersedia setelah finish" : "Selesaikan minimal 1 lap untuk membuka replay"}
+            className="hud-replay-action rounded-lg border border-hot bg-hot px-[0.9em] py-[0.5em] font-extrabold text-paper transition-colors hover:border-paper hover:bg-paper hover:text-ink [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:text-xs"
+          >
+            Replay TV<span className="[@media(pointer:coarse)]:hidden"> [V]</span>
+          </button>
         </div>
       </div>
 
