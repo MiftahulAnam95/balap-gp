@@ -209,7 +209,7 @@ export function Hud({
 
   const ticks = Array.from({ length: 10 }, (_, i) => i * 2);
   return (
-    <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${replaying ? "replay-hud" : ""} ${replaying && game.replay.isRaceReplay ? "race-replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
+    <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${racing ? "race-hud" : ""} ${replaying ? "replay-hud" : ""} ${replaying && game.replay.isRaceReplay ? "race-replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
       {/* Kiri atas: lap */}
       <div className={`absolute left-[1.8em] top-[1.6em] ${paused || replaying ? "invisible" : ""}`}>
         <div className="slab w-[13em] px-[1.1em] pb-[0.9em] pt-[0.8em]">
@@ -243,7 +243,7 @@ export function Hud({
             </div>
           )}
         </div>
-        <div className="pointer-events-auto mt-[0.5em] flex flex-wrap gap-[0.4em] text-[0.8em] font-semibold">
+        <div className="hud-actions pointer-events-auto mt-[0.5em] flex flex-wrap gap-[0.4em] text-[0.8em] font-semibold">
           <button type="button" onClick={onReset} className="rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.5em] font-semibold transition-colors hover:border-hot hover:bg-hot hover:text-paper">
             {racing ? "Ulangi balapan" : "Reset sesi"}
           </button>
@@ -290,7 +290,7 @@ export function Hud({
         Salah arah
       </div>
 
-      {/* Di landscape ponsel, peta bergeser ke kiri-tengah agar tidak menabrak panel lap atau baris belok/wheelie. */}
+      {/* Di landscape ponsel, minimap tepat di atas rail belok/wheelie; replay memakai tata letak sendiri. */}
       <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
         <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ? game.race.riders.length - 1 : 0} />
       </div>
