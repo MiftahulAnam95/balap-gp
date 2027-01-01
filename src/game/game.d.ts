@@ -38,6 +38,13 @@ export class Game {
   trackId: string;
   classId: RacingClass;
   riderId: string;
+  /** Motor/rider yang sedang dipilih; kesiapan lengkapnya dipantau dari menu. */
+  bike: {
+    whenReady(): Promise<void>;
+    motorAsset: unknown | null;
+    assetRider: unknown | null;
+    topSurface: unknown | null;
+  };
   readonly hasReplay: boolean;
   replay: ReplaySystem;
   photo: PhotoMode | null;

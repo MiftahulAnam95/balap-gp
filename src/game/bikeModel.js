@@ -7,7 +7,7 @@ import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
+import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
@@ -1310,7 +1310,7 @@ export class BikeModel {
       ? wheelieGripReach(sockets?.rider, sockets?.leftGrip, sockets?.rightGrip)
       : 0;
     const stand = stepWheelieRecovery(pose, s.wheelie, dt, snapPose);
-    const wheeliePose = wheelieStandingPose(s.wheelie, gripReach, stand);
+    const wheeliePose = wheelieStandingPose(s.wheelie, gripReach, stand, st);
     // Di exit/chicane motor bisa tegak sebelum badan kembali ke tengah. Tuck dan
     // helm tidak boleh langsung menunduk selagi pinggul masih menggantung.
     const straight = 1 - Math.max(Math.abs(leanN), Math.abs(pose.hang) * 0.82);
@@ -1350,12 +1350,9 @@ export class BikeModel {
     // saat tuck, lalu bangun tegap saat mengerem. Pitch dipakai juga oleh solver kontak jok.
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
     const classPitch = classPoseOffset(this.classId, tuck, brake);
-    // Saat roda depan naik, panggul maju di atas pijakan dan tungkai hampir lurus.
-    // Tegakkan torso dari pinggul (bukan melipat bahu ke stang). Nilai Kalex
-    // disesuaikan dengan tinggi jok/footpeg-nya; IK menjaga grip dan pijakan.
-    const wheelieTorsoPitch = this.classId === 'moto3' ? 0.17 : this.classId === 'moto2' ? 0.12 : 0.06;
-    const wheelieHipForward = this.classId === 'moto3' ? 0.28 : this.classId === 'moto2' ? 0.275 : 0.265;
-    const wheelieHipLift = this.classId === 'moto3' ? 0.355 : this.classId === 'moto2' ? 0.34 : 0.33;
+    // Bangun dari jok/berdiri di footpeg sambil maju di atas tangki. IK tetap
+    // mengunci grip dan boot asli untuk tiap kelas saat roda naik dan mendarat.
+    const { torsoPitch: wheelieTorsoPitch, hipForward: wheelieHipForward, hipLift: wheelieHipLift } = wheelieStance(this.classId);
     const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch + classPitch.torsoPitch - brake * BRAKE_POSE.torsoPitch
       + ah * 0.03 + stand * wheelieTorsoPitch - this.torsoRelief * (1 - brake);
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
