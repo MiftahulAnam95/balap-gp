@@ -52,8 +52,16 @@ test('five MotoGP manufacturers and riders import their own models, liveries, an
     'src/game/riderAssets.js': [
       'shared/suit/suit001_male.gltf', 'shared/suit/suit001_male.bin',
       'shared/boots/alpinestars/boots024.gltf', 'shared/boots/alpinestars/boots024.bin',
-      'shared/helmet/shoei spr pro/helmet078.gltf', 'shared/helmet/shoei spr pro/helmet078.bin',
-      'shared/helmet/shoei spr pro/visorClosed078.gltf', 'shared/helmet/shoei spr pro/visorClosed078.bin',
+      'shared/boots/dainese/boots_047.gltf', 'shared/boots/dainese/boots_047.bin',
+      ...[
+        ['shoei', 'helmet078', 'visorClosed078'],
+        ['hjc', 'helmet065_nospoiler', 'visorClosed065_nospoiler01'],
+        ['kabuto', 'helmet055_spoiler', 'visorClosed055_spoiler'],
+        ['agv', 'helmet031_spoiler', 'visorClosed031_spoiler'],
+        ['alpinestars', 'helmet_003', 'visor_closed'],
+      ].flatMap(([brand, helmet, visor]) => [helmet, visor].flatMap((piece) => [
+        `shared/helmet/${brand}/${piece}.gltf`, `shared/helmet/${brand}/${piece}.bin`,
+      ])),
       ...[
         ['Marc-Marquez', 121], ['Fabio-Quartararo', 109], ['Joan-Mir', 115],
         ['Marco-Bezzecchi', 119], ['Pedro-Acosta', 126],
@@ -117,7 +125,8 @@ test('Moto2 Kalex/Mario assets keep their own atlases, Arai helmet, and real whe
   ]) assert.ok(kalex.includes(`../../bahan 3d/${asset}?url`), `Kalex needs ${asset}`);
   for (const asset of ['Mario Aji Suit', 'Mario Aji Boots', 'Mario Aji Helmet', 'Mario Aji Visor'])
     assert.ok(rider.includes(`../../bahan 3d/moto2/riders texture/Mario-Aji/${asset}.png?url`), `Mario needs ${asset}`);
-  assert.match(rider, /const arai = classId !== 'motogp'/, 'Mario and Veda share the Arai helmet/visor models');
+  assert.match(rider, /normalizeClass\(rider\.classId\) === 'motogp' \? rider\.helmet : 'arai'/,
+    'Mario dan Veda tetap memilih helm/visor Arai, bukan model MotoGP');
   assert.match(rider, /mario:\s*\[marioSuitTextureUrl, marioBootsTextureUrl, marioHelmetTextureUrl, marioVisorTextureUrl\]/,
     'Mario gets Mario textures, not Veda or MotoGP textures');
   const path = resolve(root, 'bahan 3d/moto2/kalex/chassis201.gltf');
@@ -182,10 +191,16 @@ test('all external glTF buffers and textures remain complete', () => {
     'bahan 3d/moto2/kalex/chassis201.gltf',
     'bahan 3d/moto3/bikes/honda/chassis301.gltf',
     'bahan 3d/shared/boots/alpinestars/boots024.gltf',
+    'bahan 3d/shared/boots/dainese/boots_047.gltf',
     'bahan 3d/shared/helmet/arai rx7v/helmet063.gltf',
     'bahan 3d/shared/helmet/arai rx7v/visorClosed063.gltf',
-    'bahan 3d/shared/helmet/shoei spr pro/helmet078.gltf',
-    'bahan 3d/shared/helmet/shoei spr pro/visorClosed078.gltf',
+    ...[
+      ['shoei', 'helmet078', 'visorClosed078'],
+      ['hjc', 'helmet065_nospoiler', 'visorClosed065_nospoiler01'],
+      ['kabuto', 'helmet055_spoiler', 'visorClosed055_spoiler'],
+      ['agv', 'helmet031_spoiler', 'visorClosed031_spoiler'],
+      ['alpinestars', 'helmet_003', 'visor_closed'],
+    ].flatMap(([brand, helmet, visor]) => [helmet, visor].map((piece) => `bahan 3d/shared/helmet/${brand}/${piece}.gltf`)),
     'bahan 3d/shared/suit/suit001_male.gltf',
   ];
   for (const model of models) {

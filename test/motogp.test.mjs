@@ -32,16 +32,45 @@ test('MotoGP hanya berisi lima rider nyata, masing-masing satu motor pabrikan', 
   assert.deepEqual(ridersForClass('moto3').map((r) => r.id), ['veda']);
 });
 
-test('setiap rider MotoGP memasang empat atlas sendiri ke rig Shoei/suit/boots bersama', () => {
+test('atlas dan model helm/visor/boots dipilih untuk tiap rider MotoGP, Arai tetap untuk Moto2/Moto3', () => {
   const source = readFileSync(resolve(root, 'src/game/riderAssets.js'), 'utf8');
-  for (const [id, prefix] of [
-    ['marquez', 'marc'], ['quartararo', 'fabio'], ['mir', 'joan'],
-    ['bezzecchi', 'marco'], ['acosta', 'pedro'],
-  ]) assert.match(source, new RegExp(`${id}: \\[${prefix}SuitUrl, ${prefix}BootsUrl, ${prefix}HelmetUrl, ${prefix}VisorUrl\\]`),
-    `${id}: suit, boots, helmet, visor harus empat tekstur rider yang sama`);
-  assert.match(source, /const arai = classId !== 'motogp'/,
-    'MotoGP tetap memakai Shoei, Moto2/Moto3 memakai Arai');
-  assert.match(source, /const \[source, textures\] = await Promise\.all\(\[loadShared\(rider\.classId\), loadRiderTextures\(rider\)\]\)/);
+  const equipment = [
+    ['marquez', 'marc', 'shoei', 'alpinestars', 'helmet078', 'visorClosed078', 'boots024'],
+    ['quartararo', 'fabio', 'hjc', 'alpinestars', 'helmet065_nospoiler', 'visorClosed065_nospoiler01', 'boots024'],
+    ['mir', 'joan', 'kabuto', 'dainese', 'helmet055_spoiler', 'visorClosed055_spoiler', 'boots_047'],
+    ['bezzecchi', 'marco', 'agv', 'dainese', 'helmet031_spoiler', 'visorClosed031_spoiler', 'boots_047'],
+    ['acosta', 'pedro', 'alpinestars', 'alpinestars', 'helmet_003', 'visor_closed', 'boots024'],
+  ];
+  for (const [id, prefix, helmet, boots, helmetFile, visorFile, bootsFile] of equipment) {
+    const rider = findRider(id);
+    assert.deepEqual([rider.helmet, rider.boots], [helmet, boots], `${id}: perlengkapan sesuai merek rider`);
+    assert.match(source, new RegExp(`${id}: \\[${prefix}SuitUrl, ${prefix}BootsUrl, ${prefix}HelmetUrl, ${prefix}VisorUrl\\]`),
+      `${id}: empat atlas tekstur tetap milik rider sendiri`);
+    const part = (path) => JSON.parse(readFileSync(resolve(root, `bahan 3d/shared/${path}.gltf`), 'utf8'));
+    const head = part(`helmet/${helmet}/${helmetFile}`);
+    const visor = part(`helmet/${helmet}/${visorFile}`);
+    const feet = part(`boots/${boots}/${bootsFile}`);
+    assert.equal(head.meshes[0].name, helmetFile, `${id}: mesh helm benar-benar dari ${helmet}`);
+    assert.equal(visor.meshes[0].name, visorFile, `${id}: visor cocok dengan model helm`);
+    assert.equal(feet.meshes[0].name, bootsFile, `${id}: mesh boots dari ${boots}`);
+    for (const model of [head, visor])
+      assert.ok(model.skins[0].joints.some((node) => model.nodes[node].name === 'helmet'), `${id}: bone helm untuk pose rider`);
+    for (const side of ['l', 'r'])
+      for (const bone of [`foot_${side}`, `ball_${side}`])
+        assert.ok(feet.skins[0].joints.some((node) => feet.nodes[node].name === bone), `${id}: boots ${bone} untuk animasi/kontak aspal`);
+  }
+  assert.match(source, /const helmetBrand = normalizeClass\(rider\.classId\) === 'motogp' \? rider\.helmet : 'arai'/);
+  assert.match(source, /const bootBrand = rider\.boots \?\? 'alpinestars'/);
+  assert.match(source, /const \[source, textures\] = await Promise\.all\(\[loadShared\(rider\), loadRiderTextures\(rider\)\]\)/);
+});
+
+test('Ducati Marc memakai livery 4096px dari riders texture, bukan tekstur motor lain', () => {
+  const ducati = readFileSync(resolve(root, 'src/game/ducatiModel.js'), 'utf8');
+  assert.match(ducati, /import liveryUrl from '\.\.\/\.\.\/bahan 3d\/motogp\/riders texture\/Marc-Marquez\/livery001_d\.png\?url'/);
+  assert.match(ducati, /textureUrls: \{ livery: liveryUrl, brake: brakeUrl/);
+  const atlas = readFileSync(resolve(root, 'bahan 3d/motogp/riders texture/Marc-Marquez/livery001_d.png'));
+  assert.equal(atlas.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.deepEqual([atlas.readUInt32BE(16), atlas.readUInt32BE(20)], [4096, 4096]);
 });
 
 test('pabrikan MotoGP punya livery UV sesuai atlas dan skeleton untuk animasi roda/setang', () => {
