@@ -88,6 +88,13 @@ canvas {
 /* Ukuran dasar kontrol kamera; media landscape memperkecil ikon, teks, dan bar. */
 .touch-camera .camera-switch svg { width: 24px; height: 24px; }
 .touch-camera .camera-switch span { font-size: 11px; }
+/* Di desktop tombol layar penuh sebelumnya tersembunyi. Posisikan di ruang
+   atas-tengah, di sebelah kanan kontrol kamera jika kontrol sentuh aktif. */
+.fullscreen-retry {
+  top: max(0.5rem, env(safe-area-inset-top));
+  left: calc(50% + min(18vw, 6rem) + 0.5rem);
+}
+
 /* Ikon wheelie di tengah belok: target sentuh 44–48 px, tetap lebih kecil dari tombol belok. */
 .touch-wheelie svg { width: 23px; height: 23px; }
 

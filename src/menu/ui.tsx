@@ -49,12 +49,14 @@ export function PanelHeader({
   title,
   description,
   onBack,
+  actions,
 }: {
   step?: string;
   eyebrow: string;
   title: string;
   description: string;
   onBack: () => void;
+  actions?: ReactNode;
 }) {
   return (
     <header className="gp-panel-header">
@@ -64,6 +66,7 @@ export function PanelHeader({
           <span>Kembali</span>
         </button>
         <span className="gp-panel-brand"><BrandWordmark compact /></span>
+        {actions && <div className="gp-panel-actions">{actions}</div>}
       </div>
       <div className="gp-panel-intro">
         <div className="gp-panel-eyebrow">

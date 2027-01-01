@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Maximize2, Minimize2, RotateCw, Smartphone } from "lucide-react";
+import { Maximize2, RotateCw, Smartphone } from "lucide-react";
 import { Game, type GameMode, type LapEvent, type Phase, type RaceEvent } from "./game/game.js";
 import { createPhotoFullscreenRecovery } from "./photoFullscreenRecovery.js";
 import { installedDisplayMode, needsMobileFullscreen } from "./mobileFullscreen.js";
@@ -11,6 +11,7 @@ import { RaceResults } from "./RaceResults";
 import { RaceReplayOverlay } from "./RaceReplayOverlay";
 import { ReplayOverlay, type ReplayOverlayHandle } from "./ReplayOverlay";
 import { PhotoOverlay } from "./PhotoOverlay";
+import { FullscreenButton } from "./FullscreenButton";
 import { TouchControls } from "./TouchControls";
 import { MainMenu } from "./menu/MainMenu";
 import { LaunchGate } from "./menu/LaunchGate";
@@ -162,7 +163,9 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const [allowWindowed, setAllowWindowed] = useState(false);
   const interrupted = useRef<"running" | "replay" | null>(null);
   const wasApiFullscreen = useRef(Boolean(document.fullscreenElement));
-  const installed = installedDisplayMode(window);
+  // Bila display-mode: fullscreen ikut aktif bersama Fullscreen API, prioritaskan
+  // fullscreenElement agar tombol keluar tidak keliru dianggap mode aplikasi.
+  const installed = !fullscreenActive && installedDisplayMode(window);
   const immersive = fullscreenActive || installed;
   const fullscreenAvailable = Boolean(document.fullscreenEnabled && !installed);
   const fullscreenGateVisible = Boolean(game) && !blocked && needsMobileFullscreen({
@@ -550,6 +553,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           ref={replayOverlay}
           fullscreenAvailable={fullscreenAvailable}
           fullscreenActive={fullscreenActive}
+          fullscreenInstalled={installed}
           onToggleFullscreen={fullscreen}
           onPhotoDownload={() => photoFullscreenRecovery.current?.markDownload()}
         /> :
@@ -559,18 +563,19 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
 
       {game && <TouchControls game={game} active={phase === "running" && !blocked && finish === null} />}
 
-      {/* Tombol layar penuh tetap tersedia selama balapan, juga setelah berhasil masuk fullscreen. */}
-      {game && phase === "running" && fullscreenAvailable && !fullscreenGateVisible && finish === null && (
-        <button
-          type="button"
-          onClick={fullscreen}
-          className="fullscreen-retry pointer-events-auto absolute z-30 hidden size-11 items-center justify-center rounded-xl border border-paper/25 bg-ink/70 text-paper/80 shadow-[0_8px_24px_rgb(0_0_0/0.35)] backdrop-blur-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
-          aria-label={fullscreenActive ? "Keluar layar penuh" : "Aktifkan layar penuh"}
-          aria-pressed={fullscreenActive}
-          title={fullscreenActive ? "Keluar layar penuh" : "Aktifkan layar penuh"}
-        >
-          {fullscreenActive ? <Minimize2 className="size-5" strokeWidth={2.5} aria-hidden="true" /> : <Maximize2 className="size-5" strokeWidth={2.5} aria-hidden="true" />}
-        </button>
+      {/* Tombol fullscreen selalu ada selama gameplay/replay, kecuali ketika HUD replay sengaja disembunyikan. */}
+      {game && !fullscreenGateVisible && (
+        (phase === "running" && finish === null) ||
+        (phase === "replay" && !game.photo && !game.replay.hideHud)
+      ) && (
+        <FullscreenButton
+          available={fullscreenAvailable}
+          active={fullscreenActive}
+          installed={installed}
+          onToggle={fullscreen}
+          iconSize={20}
+          className="fullscreen-retry pointer-events-auto absolute z-30 flex size-11 items-center justify-center rounded-xl border border-paper/25 bg-ink/70 text-paper/80 shadow-[0_8px_24px_rgb(0_0_0/0.35)] backdrop-blur-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper disabled:cursor-not-allowed disabled:opacity-70"
+        />
       )}
 
       {toast && phase === "running" && finish === null && (
@@ -627,6 +632,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           onToggleMute={() => game.setMuted(!muted)}
           fullscreenAvailable={fullscreenAvailable}
           fullscreenActive={fullscreenActive}
+          fullscreenInstalled={installed}
           onToggleFullscreen={fullscreen}
           settings={settings}
         />
