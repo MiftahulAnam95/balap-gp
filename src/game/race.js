@@ -111,6 +111,13 @@ export class Race {
       const j = Math.floor(rand() * (i + 1));
       [ranks[i], ranks[j]] = [ranks[j], ranks[i]];
     }
+    // Setiap grid empat lawan punya gaya agresif, seimbang, dan defensif.
+    // Acak terpisah dari rank/skill agar tidak selalu rider tercepat yang menyerang.
+    const styles = ['aggressive', 'balanced', 'defensive', 'balanced'];
+    for (let i = styles.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [styles[i], styles[j]] = [styles[j], styles[i]];
+    }
     ai.forEach((r, i) => {
       const spread = ai.length > 1 ? 1 - (2 * ranks[i]) / (ai.length - 1) : 0;
       const skill = clamp(this.difficulty + spread * 4.5, 0, 100);
@@ -118,7 +125,7 @@ export class Race {
         percent: skill,
         seed: (this.seed * 7919 + this.runs * 104729 + i * 40503 + 13) >>> 0,
         paceBias: spread * 0.008,
-        aggression: 0.55 + rand() * 0.45,
+        style: styles[i],
       });
       r.driver.me = r;
     });
@@ -187,11 +194,13 @@ export class Race {
     }
     this.clock += dt;
     const { riders } = this;
+    // Baca keputusan semua rider dari keadaan yang SAMA di awal tick. Sebelumnya
+    // AI belakang melihat pemain/AI awal sudah maju satu langkah, AI depan belum.
     for (const r of riders) {
-      let input = playerInput;
-      if (this.clock < r.launchAt) input = IDLE;
-      else if (r.driver) input = r.driver.read(dt, riders);
-      r.physics.step(dt, input);
+      r.input = this.clock < r.launchAt ? IDLE : r.driver ? r.driver.read(dt, riders) : playerInput;
+    }
+    for (const r of riders) {
+      r.physics.step(dt, r.input);
       if (!r.finished && r.physics.v > r.topSpeed) r.topSpeed = r.physics.v;
       this.advance(r, dt);
       if (!r.isPlayer) this.drainEvents(r);
