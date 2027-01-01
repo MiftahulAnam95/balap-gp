@@ -527,10 +527,9 @@
   }
   .results-actions button.primary {
     border-color: var(--color-paper);
-    background: var(--touch-overlay-light);
+    background: var(--color-paper);
     color: var(--color-ink);
   }
-  .results-actions button:hover:not(:disabled) { background: var(--touch-overlay-light); }
 }
 
 @media (prefers-reduced-motion: reduce) {
