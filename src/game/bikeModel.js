@@ -9,6 +9,7 @@ import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
 import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
+import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { MENU_STAGE } from './menuStage.js';
 import { selectHelmetContactHeight, softenTopSurface } from './topSurface.js';
 
@@ -1246,7 +1247,11 @@ export class BikeModel {
 
     const slow = 1 - clamp(s.speed / 14, 0, 1);
     // Roda depan sedikit mengarah ke dalam tikungan (counter-steer + geometri kemudi).
-    const st = -s.steer * (0.05 + 0.2 * slow) - s.lean * 0.045;
+    // Wheelie: koreksi keseimbangan kecil hanya pada tampilan. Sudut yang sama
+    // menggerakkan setang, garpu/roda depan, dan grip aset sebelum IK tangan;
+    // arah/kemudi fisika tetap memakai s.steer asli.
+    const st = -s.steer * (0.05 + 0.2 * slow) - s.lean * 0.045
+      + wheelieSteerCorrection(s.wheelie, s.wheelR, s.lean);
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
     // Fisika menyediakan bukaan gas juga saat kopling ditahan di grid (rev tanpa
