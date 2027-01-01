@@ -32,7 +32,7 @@ test('five MotoGP manufacturers and riders import their own models, liveries, an
       'motogp/bikes/ducati/ducati.gltf', 'motogp/bikes/ducati/chassis104.bin',
       ...['brake001_d', 'cockpit001_d', 'mechanics001_d', 'rim001_d'].map((name) => `motogp/bikes/ducati/texture/${name}.png`),
       'motogp/bikes/ducati/texture/chain.png',
-      'motogp/riders texture/Marc-Marquez/livery001_d.png',
+      'motogp/riders texture/Marc-Marquez/livery004_d.png',
       'shared/tyre/motogp/tyre001_001_d.png',
     ],
     'src/game/motogpModels.js': [
@@ -50,12 +50,13 @@ test('five MotoGP manufacturers and riders import their own models, liveries, an
       'motogp/bikes/ducati/texture/chain.png', 'shared/tyre/motogp/tyre001_001_d.png',
     ],
     'src/game/riderAssets.js': [
-      'shared/suit/suit001_male.gltf', 'shared/suit/suit001_male.bin',
+      'shared/suit/alpinestars/suit001_male.gltf', 'shared/suit/alpinestars/suit001_male.bin',
+      'shared/suit/dainese/suit002_male.gltf', 'shared/suit/dainese/suit002_male.bin',
       'shared/boots/alpinestars/boots024.gltf', 'shared/boots/alpinestars/boots024.bin',
       'shared/boots/dainese/boots_047.gltf', 'shared/boots/dainese/boots_047.bin',
       ...[
         ['shoei', 'helmet078', 'visorClosed078'],
-        ['hjc', 'helmet065_nospoiler', 'visorClosed065_nospoiler01'],
+        ['hjc', 'helmet065_nospoiler', 'visorClosed065_nospoiler'],
         ['kabuto', 'helmet055_spoiler', 'visorClosed055_spoiler'],
         ['agv', 'helmet031_spoiler', 'visorClosed031_spoiler'],
         ['alpinestars', 'helmet_003', 'visor_closed'],
@@ -90,7 +91,7 @@ test('Moto3 Honda, Veda, Arai, and shared suit/boots come from their correct fol
       'shared/tyre/moto3/SlickTyre_000_d.png',
     ],
     'src/game/riderAssets.js': [
-      'shared/suit/suit001_male.gltf',
+      'shared/suit/alpinestars/suit001_male.gltf',
       'shared/boots/alpinestars/boots024.gltf',
       'shared/helmet/arai rx7v/helmet063.gltf',
       'shared/helmet/arai rx7v/helmet063.bin',
@@ -196,12 +197,13 @@ test('all external glTF buffers and textures remain complete', () => {
     'bahan 3d/shared/helmet/arai rx7v/visorClosed063.gltf',
     ...[
       ['shoei', 'helmet078', 'visorClosed078'],
-      ['hjc', 'helmet065_nospoiler', 'visorClosed065_nospoiler01'],
+      ['hjc', 'helmet065_nospoiler', 'visorClosed065_nospoiler'],
       ['kabuto', 'helmet055_spoiler', 'visorClosed055_spoiler'],
       ['agv', 'helmet031_spoiler', 'visorClosed031_spoiler'],
       ['alpinestars', 'helmet_003', 'visor_closed'],
     ].flatMap(([brand, helmet, visor]) => [helmet, visor].map((piece) => `bahan 3d/shared/helmet/${brand}/${piece}.gltf`)),
-    'bahan 3d/shared/suit/suit001_male.gltf',
+    'bahan 3d/shared/suit/alpinestars/suit001_male.gltf',
+    'bahan 3d/shared/suit/dainese/suit002_male.gltf',
   ];
   for (const model of models) {
     const document = JSON.parse(readFileSync(resolve(root, model), 'utf8'));
