@@ -81,3 +81,10 @@ export function loadMotoGPAsset(bike) {
   if (!loader) throw new Error(`Motor MotoGP tidak dikenal: ${bike}`);
   return loader();
 }
+
+/** Hangatkan binary/atlas motor lain selama pemain memilih rider di menu. */
+export function preloadMotoGPAsset(bike) {
+  const loader = LOADERS[bike];
+  if (!loader) throw new Error(`Motor MotoGP tidak dikenal: ${bike}`);
+  return loader.preload();
+}

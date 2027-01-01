@@ -149,7 +149,10 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const [, setReplayRev] = useState(0);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
-  const [launch, setLaunch] = useState<{ kind: "time" | "race"; condition: RaceCondition; progress: number; closing: boolean } | null>(null);
+  const [launch, setLaunch] = useState<{
+    kind: "time" | "race"; condition: RaceCondition; progress: number;
+    loaded: number; total: number; closing: boolean; error: string | null;
+  } | null>(null);
   const launchToken = useRef(0);
   const raceRef = useRef(race);
   raceRef.current = race;
@@ -203,6 +206,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   // Game tetap hidup setelah pertama kali terbuka, termasuk bila perangkat
   // kembali portrait. Dispose hanya saat halaman benar-benar ditutup.
   useEffect(() => () => {
+    ++launchToken.current;
     window.clearTimeout(toastTimer.current);
     gameInstance.current?.dispose();
     gameInstance.current = null;
@@ -336,40 +340,78 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     setRiderIds((current) => ({ ...current, [classId]: id }));
     game?.setRider(id);
   };
-  const requestLaunch = (kind: "time" | "race", selected: RaceCondition = "day") => {
-    // Klik mulai memberi user activation bila browser menolak fullscreen saat rotasi.
-    if (!game || game.trackId !== trackId || trackLoading || launch) return;
-    // Buat AudioContext selagi ketukan Mulai masih memiliki user activation;
-    // animasi launch baru menyalakan fisika balapan beberapa saat kemudian.
+  const startLaunch = (kind: "time" | "race", selected: RaceCondition) => {
+    if (!game) return;
+    // AudioContext perlu user activation dari ketukan Mulai/Coba lagi.
     game.primeAudio();
     onFullscreenGesture();
     setToast(null);
     setFinish(null);
-    launchToken.current += 1;
-    const token = launchToken.current;
-    setLaunch({ kind, condition: selected, progress: 0, closing: false });
+    const token = ++launchToken.current;
+    setLaunch({ kind, condition: selected, progress: 0, loaded: 0, total: 0, closing: false, error: null });
     const started = performance.now();
     const duration = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 700 : 1680;
+    let loaded = 0;
+    let total = 0;
     let entered = false;
+    let failed = false;
+    let lastProgress = -1;
     const tick = (now: number) => {
-      if (launchToken.current !== token) return;
-      const progress = Math.min(1, (now - started) / duration);
-      if (!entered && progress >= 0.64) {
-        entered = true;
-        if (kind === "race") gameInstance.current?.startRace(raceRef.current, selected);
-        else gameInstance.current?.start(selected);
+      if (launchToken.current !== token || failed) return;
+      const visual = Math.min(1, (now - started) / duration);
+      // Race: angka progres menunggu model yang benar, bukan timer palsu.
+      const progress = kind === "race"
+        ? Math.min(visual, entered ? 1 : 0.08 + 0.88 * (total ? loaded / total : 0))
+        : visual;
+      if (Math.abs(progress - lastProgress) >= 0.01) {
+        lastProgress = progress;
+        setLaunch((current) => current && !current.closing ? { ...current, progress } : current);
       }
-      if (progress < 1) {
-        setLaunch({ kind, condition: selected, progress, closing: false });
-        requestAnimationFrame(tick);
-      } else {
-        setLaunch({ kind, condition: selected, progress: 1, closing: true });
+      if (entered && visual >= 1) {
+        setLaunch((current) => current ? { ...current, progress: 1, closing: true } : current);
         window.setTimeout(() => {
           if (launchToken.current === token) setLaunch(null);
         }, 460);
-      }
+      } else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    // Beri React satu frame untuk menggambar gate sebelum konstruksi empat motor.
+    window.setTimeout(() => {
+      void (async () => {
+        try {
+          if (kind === "race") await game.prepareRace((count, size) => {
+            if (launchToken.current !== token) return;
+            loaded = count;
+            total = size;
+            setLaunch((current) => current ? { ...current, loaded: count, total: size } : current);
+          });
+          const remaining = duration * 0.64 - (performance.now() - started);
+          if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining));
+          if (launchToken.current !== token) return;
+          if (kind === "race") {
+            if (!await game.startRace(raceRef.current, selected))
+              throw new Error('Persiapan balapan dibatalkan. Coba lagi.');
+          } else game.start(selected);
+          entered = true;
+        } catch (reason) {
+          if (launchToken.current !== token) return;
+          console.error('Gagal memulai sesi dengan model 3D yang lengkap.', reason);
+          failed = true;
+          setLaunch((current) => current ? {
+            ...current, error: reason instanceof Error ? reason.message : 'Model 3D gagal dimuat. Coba lagi.',
+          } : current);
+        }
+      })();
+    }, 50);
+  };
+  const requestLaunch = (kind: "time" | "race", selected: RaceCondition = "day") => {
+    if (!game || game.trackId !== trackId || trackLoading || launch) return;
+    startLaunch(kind, selected);
+  };
+  const cancelLaunch = () => {
+    ++launchToken.current;
+    game?.cancelRacePreparation();
+    setLaunch(null);
   };
   const begin = () => requestLaunch("time", timeCondition);
   const beginRace = (selected: RaceCondition) => requestLaunch("race", selected);
@@ -551,7 +593,12 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           rider={findRider(riderId, classId).name}
           track={trackPreview(trackId).name}
           progress={launch.progress}
+          loaded={launch.loaded}
+          total={launch.total}
           closing={launch.closing}
+          error={launch.error}
+          onRetry={() => startLaunch(launch.kind, launch.condition)}
+          onCancel={phase === "menu" ? cancelLaunch : undefined}
         />
       )}
 

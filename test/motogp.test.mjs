@@ -61,7 +61,8 @@ test('atlas dan model helm/visor/boots dipilih untuk tiap rider MotoGP, Arai tet
   }
   assert.match(source, /const helmetBrand = normalizeClass\(rider\.classId\) === 'motogp' \? rider\.helmet : 'arai'/);
   assert.match(source, /const bootBrand = rider\.boots \?\? 'alpinestars'/);
-  assert.match(source, /const \[source, textures\] = await Promise\.all\(\[loadShared\(rider\), loadRiderTextures\(rider\)\]\)/);
+  assert.match(source, /function preloadRiderAssets\(rider\) \{\s*return Promise\.all\(\[loadShared\(rider\), loadRiderTextures\(rider\)\]\)/);
+  assert.match(source, /const \[source, textures\] = await preloadRiderAssets\(rider\)/);
 });
 
 test('Ducati Marc memakai livery 4096px dari riders texture, bukan tekstur motor lain', () => {
@@ -115,8 +116,10 @@ test('pergantian rider satu kelas tetap mengganti rangka, atlas, dan peta kontak
   const model = readFileSync(resolve(root, 'src/game/bikeModel.js'), 'utf8');
   const loaders = readFileSync(resolve(root, 'src/game/motogpModels.js'), 'utf8');
   const ducati = readFileSync(resolve(root, 'src/game/ducatiModel.js'), 'utf8');
-  assert.match(model, /if \(this\.classId === rider\.classId && this\.riderId === rider\.id\) return;/,
-    'kelas sama bukan alasan untuk memakai motor rider sebelumnya');
+  assert.match(model, /this\.classId === rider\.classId && this\.riderId === rider\.id && !this\.assetError/,
+    'kelas sama bukan alasan untuk memakai motor rider sebelumnya, termasuk bila loading gagal');
+  assert.match(model, /this\.cachedAssets\.get\(key\)/, 'perlengkapan menu yang pernah ditampilkan siap kembali');
+  assert.match(model, /Promise\.all\(\[this\.loadMotor\(rider, version\), this\.loadRiderAssets\(rider, version\)\]\)/);
   assert.match(model, /loadMotoGPAsset\(rider\.bike\)/);
   assert.match(model, /loadRiderAssetModels\(rider\)/);
   assert.match(model, /surfaceKey = rider\.bike \?\? classId/,

@@ -56,11 +56,11 @@ function flatten(chunks, buf, count) {
 function unwrapProgress(data, count, length) {
   const progress = new Float32Array(count);
   if (!count) return progress;
-  let prev = data[22];
+  let prev = data[21];
   let pos = prev > length / 2 ? prev - length : prev;
   let furthest = pos;
   for (let k = 0; k < count; k++) {
-    const s = data[k * STRIDE + 22];
+    const s = data[k * STRIDE + 21];
     pos += arcDelta(prev, s, length);
     prev = s;
     furthest = Math.max(furthest, pos);

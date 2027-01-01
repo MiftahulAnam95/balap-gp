@@ -9,11 +9,11 @@ const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
  * Urutan kolom sampel rekaman (27 float per sampel pada 60 Hz):
  *  0:t  1:x  2:z  3:course  4:slip  5:v  6:lean  7:steer
  *  8:throttle  9:brakeF  10:brakeR  11:suspF  12:suspR  13:wheelie
- *  14:wheelF  15:wheelR  16:discHeat  17:rpm  18:gear  19:surface
- *  20:latAccel  21:wheelspin  22:s  23:accel  24:yawRate  25:legWave  26:legSide
- *  27:rearSlide (selip ban belakang saat hard braking)
+ *  14:wheelF  15:wheelR  16:rpm  17:gear  18:surface
+ *  19:latAccel  20:wheelspin  21:s  22:accel  23:yawRate  24:legWave  25:legSide
+ *  26:rearSlide (selip ban belakang saat hard braking)
  */
-export const REPLAY_STRIDE = 28;
+export const REPLAY_STRIDE = 27;
 const STRIDE = REPLAY_STRIDE;
 const MAX_SECONDS_PER_LAP = 360; // kapasitas aman hingga 6 menit per lap pada 60 Hz
 const MAX_SAMPLES = 60 * MAX_SECONDS_PER_LAP;
@@ -201,11 +201,11 @@ export function buildTvEdit(lap, cams, length) {
   const { data, count } = lap;
   // Jarak tempuh maju per sampel (tidak turun bila motor mundur atau di-reset).
   const travelled = new Float32Array(count);
-  let prevS = data[22];
+  let prevS = data[21];
   let position = prevS > length / 2 ? prevS - length : prevS;
   let furthest = position;
   for (let k = 0; k < count; k++) {
-    const s = data[k * STRIDE + 22];
+    const s = data[k * STRIDE + 21];
     position += arcDelta(prevS, s, length);
     prevS = s;
     furthest = Math.max(furthest, position);
@@ -303,25 +303,24 @@ export function writeReplaySample(b, o, physics, t) {
   b[o + 13] = physics.wheelie;
   b[o + 14] = physics.wheelF;
   b[o + 15] = physics.wheelR;
-  b[o + 16] = physics.discHeat;
-  b[o + 17] = physics.rpm;
-  b[o + 18] = physics.gear;
-  b[o + 19] = physics.surface;
-  b[o + 20] = physics.latAccel;
-  b[o + 21] = physics.wheelspin;
-  b[o + 22] = physics.loc.s;
-  b[o + 23] = physics.accel;
-  b[o + 24] = physics.yawRate;
-  b[o + 25] = physics.legWave || 0;
-  b[o + 26] = physics.legSide || 0;
-  b[o + 27] = physics.rearSlide || 0;
+  b[o + 16] = physics.rpm;
+  b[o + 17] = physics.gear;
+  b[o + 18] = physics.surface;
+  b[o + 19] = physics.latAccel;
+  b[o + 20] = physics.wheelspin;
+  b[o + 21] = physics.loc.s;
+  b[o + 22] = physics.accel;
+  b[o + 23] = physics.yawRate;
+  b[o + 24] = physics.legWave || 0;
+  b[o + 25] = physics.legSide || 0;
+  b[o + 26] = physics.rearSlide || 0;
 }
 
 export function createReplaySample() {
   return {
     t: 0, x: 0, z: 0, course: 0, slip: 0, v: 0, speed: 0, lean: 0, steer: 0,
     throttle: 0, brake: 0, brakeF: 0, brakeR: 0, suspF: 0, suspR: 0, wheelie: 0,
-    wheelF: 0, wheelR: 0, disc: 0, discHeat: 0, rpm: 4200, gear: 1, surface: 0,
+    wheelF: 0, wheelR: 0, rpm: 4200, gear: 1, surface: 0,
     slide: 0, latAccel: 0, wheelspin: 0, s: 0, accel: 0, yawRate: 0, legWave: 0,
     legSide: 0, loc: { s: 0 }, prog: 0,
   };
@@ -554,23 +553,21 @@ export class ReplaySystem {
     out.wheelie = lerp(data[a + 13], data[b + 13], alpha);
     out.wheelF = lerp(data[a + 14], data[b + 14], alpha);
     out.wheelR = lerp(data[a + 15], data[b + 15], alpha);
-    out.discHeat = lerp(data[a + 16], data[b + 16], alpha);
-    out.disc = out.discHeat;
-    out.rpm = lerp(data[a + 17], data[b + 17], alpha);
-    out.gear = Math.round(alpha < 0.5 ? data[a + 18] : data[b + 18]);
-    out.surface = Math.round(alpha < 0.5 ? data[a + 19] : data[b + 19]);
-    out.latAccel = lerp(data[a + 20], data[b + 20], alpha);
-    out.wheelspin = lerp(data[a + 21], data[b + 21], alpha);
+    out.rpm = lerp(data[a + 16], data[b + 16], alpha);
+    out.gear = Math.round(alpha < 0.5 ? data[a + 17] : data[b + 17]);
+    out.surface = Math.round(alpha < 0.5 ? data[a + 18] : data[b + 18]);
+    out.latAccel = lerp(data[a + 19], data[b + 19], alpha);
+    out.wheelspin = lerp(data[a + 20], data[b + 20], alpha);
 
-    const ds = arcDelta(data[a + 22], data[b + 22], this.track.length);
-    out.s = (((data[a + 22] + ds * alpha) % this.track.length) + this.track.length) % this.track.length;
+    const ds = arcDelta(data[a + 21], data[b + 21], this.track.length);
+    out.s = (((data[a + 21] + ds * alpha) % this.track.length) + this.track.length) % this.track.length;
     out.loc.s = out.s;
     if (lap.progress) out.prog = lerp(lap.progress[lo], lap.progress[hi], alpha);
-    out.accel = lerp(data[a + 23], data[b + 23], alpha);
-    out.yawRate = lerp(data[a + 24], data[b + 24], alpha);
-    out.legWave = lerp(data[a + 25], data[b + 25], alpha);
-    out.legSide = alpha < 0.5 ? data[a + 26] : data[b + 26];
-    out.slide = lerp(data[a + 27] || 0, data[b + 27] || 0, alpha);
+    out.accel = lerp(data[a + 22], data[b + 22], alpha);
+    out.yawRate = lerp(data[a + 23], data[b + 23], alpha);
+    out.legWave = lerp(data[a + 24], data[b + 24], alpha);
+    out.legSide = alpha < 0.5 ? data[a + 25] : data[b + 25];
+    out.slide = lerp(data[a + 26] || 0, data[b + 26] || 0, alpha);
     return out;
   }
 

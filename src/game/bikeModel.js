@@ -7,14 +7,15 @@ import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { applyBrakeDiscGlow } from './brakeDisc.js';
 import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
+import { softenTopSurface } from './topSurface.js';
 
 /**
  * Motor pabrikan MotoGP / Kalex Moto2 / Honda Moto3 + rider dari glTF di "bahan 3d",
- * dengan motor/pembalap prosedural sebagai fallback selama aset dimuat.
+ * dengan fallback prosedural hanya di menu/Time Attack bila aset belum siap;
+ * Quick Race menunggu whenReady() untuk semua peserta sebelum membuka grid.
  * Ruang lokal: +z depan, +y atas, sisi kanan motor = -x. Satuan meter.
  */
 
@@ -58,7 +59,8 @@ export const BRAKE_POSE = {
 /**
  * Peta tinggi permukaan atas motor aset (ruang lokal `body`) untuk kontak dada & helm
  * pembalap: grid 1 cm, nilai = y tertinggi bodi/kaca pada kolom tersebut. Dilatasi 1 sel
- * membuat peta sedikit konservatif sehingga titik di antara sel tetap tidak menembus.
+ * menjaga titik di antara sel; upper envelope pada tepi tangki mencegah hentakan
+ * saat probe dada berpindah dari panel samping yang rendah ke bagian atas tangki.
  */
 export function buildTopSurface(assetRoot, body, include = () => true) {
   const CELL = 0.01;
@@ -133,11 +135,11 @@ export function buildTopSurface(assetRoot, body, include = () => true) {
         }
       top[k * NX + i] = h;
     }
+  const soft = softenTopSurface(top, NX, NZ, CELL);
   /**
    * Tinggi permukaan atas pada (x, z) ruang body; -Infinity bila tidak ada motor.
-   * Interpolasi bilinear antar pusat sel agar koreksi solver kontinu (tanpa lompatan
-   * per sel yang terlihat sebagai getaran helm). Sel kosong di tepi memakai tetangga
-   * tertinggi sehingga tetap konservatif.
+   * Interpolasi bilinear antar pusat sel di atas upper envelope: peralihan dari
+   * samping tangki yang rendah ke tepi tinggi dibatasi kemiringannya.
    */
   const heightAt = (x, z) => {
     if (cellOf(x, z) < 0) return -Infinity;
@@ -147,10 +149,10 @@ export function buildTopSurface(assetRoot, body, include = () => true) {
     const k = Math.max(0, Math.min(NZ - 2, Math.floor(gz)));
     const fx = Math.max(0, Math.min(1, gx - i));
     const fz = Math.max(0, Math.min(1, gz - k));
-    const h00 = top[k * NX + i];
-    const h10 = top[k * NX + i + 1];
-    const h01 = top[(k + 1) * NX + i];
-    const h11 = top[(k + 1) * NX + i + 1];
+    const h00 = soft[k * NX + i];
+    const h10 = soft[k * NX + i + 1];
+    const h01 = soft[(k + 1) * NX + i];
+    const h11 = soft[(k + 1) * NX + i + 1];
     const highest = Math.max(h00, h10, h01, h11);
     if (highest === -Infinity) return -Infinity;
     const f = (h) => (h === -Infinity ? highest : h);
@@ -372,7 +374,7 @@ export class BikeModel {
       tyre: mat({ color: 0x17181a, roughness: 0.9 }),
       stripe: mat({ color: 0xffd21c, roughness: 0.8 }),
       rim: mat({ color: 0xff3d14, roughness: 0.4, metalness: 0.4 }),
-      disc: mat({ color: 0x3a3c40, roughness: 0.5, metalness: 0.7, emissive: 0xff3a08, emissiveIntensity: 0 }),
+      disc: mat({ color: 0x3a3c40, roughness: 0.5, metalness: 0.7 }),
       suit: mat({ map: TX.suitBackTexture(), roughness: 0.48 }),
       white: mat({ color: 0xf4f2ec, roughness: 0.5 }),
       hot: mat({ color: 0xff3d14, roughness: 0.5 }),
@@ -413,6 +415,13 @@ export class BikeModel {
     this.classId = null;
     this.riderId = null;
     this.assetVersion = 0;
+    this.assetError = false;
+    this.ready = Promise.resolve();
+    // Hanya motor pemain di menu menyimpan instans yang pernah dilihat. Tekstur dan
+    // geometri sudah shared; menjaga skeleton/material terpasang membuat pilihan
+    // rider sebelumnya muncul tanpa kloning dan unggah ulang ke GPU.
+    this.cacheVariants = false;
+    this.cachedAssets = new Map();
     this.groundY = 0; // tinggi permukaan di bawah motor (diatur Game per frame)
     this.torsoRelief = 0; // rad, badan diangkat utuh dari pinggul bila dada mengenai tangki
     this.offFoot = { time: 0, grace: 0, side: -1, down: false }; // kaki kanan turun di rumput/gravel
@@ -478,7 +487,7 @@ export class BikeModel {
     this.gearKickT = 0;
     this.gearKickDir = 1;
     this.kv = V(0, 0, 0);
-    this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, disc: 0, yawRate: 0, legWave: 0, legSide: 0 });
+    this.update(0, { lean: 0, steer: 0, throttle: 0, brake: 0, speed: 0, suspF: 0, suspR: 0, wheelie: 0, wheelF: 0, wheelR: 0, yawRate: 0, legWave: 0, legSide: 0 });
     this.setRider(rider);
   }
 
@@ -517,7 +526,8 @@ export class BikeModel {
       if (this.lastState) this.update(0, this.lastState);
     } catch (error) {
       if (version === this.assetVersion && !this.disposed)
-        console.error(`Gagal memuat model ${classId}; menggunakan motor procedural.`, error);
+        console.error(`Gagal memuat model ${classId}; menggunakan motor procedural di menu.`, error);
+      throw error; // Quick Race tidak boleh dibuka dengan model pengganti
     }
   }
 
@@ -543,8 +553,9 @@ export class BikeModel {
       if (version === this.assetVersion && !this.disposed) {
         this.assetRider = null;
         this.setFirstPerson(this.firstPerson);
-        console.error('Gagal memuat suit/boots rider; menggunakan rider procedural.', error);
+        console.error('Gagal memuat perlengkapan rider; menggunakan rider procedural di menu.', error);
       }
+      throw error; // tolak readiness, agar grid tidak pernah menampilkan fallback
     }
   }
 
@@ -903,25 +914,67 @@ export class BikeModel {
 
   /** Tiap rider MotoGP punya motor dan atlas sendiri, walau kelasnya sama. */
   setRider(rider) {
+    if (this.classId === rider.classId && this.riderId === rider.id && !this.assetError) return this.ready;
     this.paint.set(rider);
-    if (this.classId === rider.classId && this.riderId === rider.id) return;
+    const oldId = this.riderId;
+    const oldClass = this.classId;
     this.classId = rider.classId;
     this.riderId = rider.id;
     const version = ++this.assetVersion;
-    this.motorAsset?.root.removeFromParent();
-    this.motorAsset?.dispose();
-    this.motorAsset = null;
-    this.motorSockets = null;
-    this.assetRider?.root.removeFromParent();
-    this.assetRider?.dispose();
-    this.assetRider = null;
+    if (this.cacheVariants && oldId && this.motorAsset && this.assetRider && this.topSurface) {
+      this.motorAsset.root.removeFromParent();
+      this.assetRider.root.removeFromParent();
+      this.cachedAssets.set(`${oldClass}:${oldId}`, {
+        motor: this.motorAsset, sockets: this.motorSockets, rider: this.assetRider, surface: this.topSurface,
+      });
+    } else {
+      this.motorAsset?.root.removeFromParent();
+      this.motorAsset?.dispose();
+      this.assetRider?.root.removeFromParent();
+      this.assetRider?.dispose();
+    }
+    this.motorAsset = this.motorSockets = this.assetRider = null;
+    this.assetError = false;
     for (const object of this.legacyMotorObjects) object.visible = true;
     this.topSurface = this.proceduralTopSurface;
     this.surfaceProbe.maxHeight = this.topSurface?.maxHeight ?? -Infinity;
     this.seatOffset = this.torsoRelief = 0;
+
+    const key = `${rider.classId}:${rider.id}`;
+    const cached = this.cachedAssets.get(key);
+    if (cached) {
+      this.cachedAssets.delete(key);
+      this.motorAsset = cached.motor;
+      this.motorSockets = cached.sockets;
+      this.assetRider = cached.rider;
+      this.topSurface = cached.surface;
+      this.surfaceProbe.maxHeight = cached.surface.maxHeight;
+      this.body.add(cached.motor.root);
+      this.chassis.add(cached.rider.root);
+      for (const object of this.legacyMotorObjects) object.visible = false;
+      this.screen.visible = false;
+      this.setFirstPerson(this.firstPerson);
+      this.ready = Promise.resolve();
+      if (this.lastState && !this.presenting) this.update(0, this.lastState);
+      return this.ready;
+    }
+
     this.setFirstPerson(this.firstPerson);
-    void this.loadMotor(rider, version);
-    void this.loadRiderAssets(rider, version);
+    this.ready = Promise.all([this.loadMotor(rider, version), this.loadRiderAssets(rider, version)])
+      .then(() => {
+        if (version !== this.assetVersion || this.disposed) throw new Error('Pilihan rider sudah berubah');
+        if (!this.motorAsset || !this.assetRider || !this.topSurface)
+          throw new Error(`Model motor/rider ${rider.name} belum lengkap`);
+      });
+    // Menu boleh tetap hidup dengan fallback saat koneksi gagal, tetapi caller
+    // readiness akan menerima penolakan dan menahan grid sampai pengguna retry.
+    this.ready.catch(() => { if (version === this.assetVersion) this.assetError = true; });
+    return this.ready;
+  }
+
+  /** Janji kesiapan lengkap motor, permukaan kontak, suit, helm, visor, dan boots. */
+  whenReady() {
+    return this.ready;
   }
 
   setFirstPerson(on) {
@@ -977,7 +1030,6 @@ export class BikeModel {
    */
   present(dt, clock = this.presentClock) {
     this.presentClock = clock;
-    this.updateBrakeDisc(0, 0); // motor yang diparkir tidak mewarisi pijar dari sesi sebelumnya
     const breathe = Math.sin(clock * 1.45);
     const shift = Math.sin(clock * 0.38);
     const look = Math.sin(clock * 0.27 + 0.6);
@@ -1111,14 +1163,8 @@ export class BikeModel {
     this.setFirstPerson(this.firstPerson); // mengembalikan visibilitas rider setelah panggung menu
   }
 
-  /** Murah untuk dipanggil tiap frame, termasuk ketika pose/IK rival di-skip oleh LOD. */
-  updateBrakeDisc(brake, heat) {
-    applyBrakeDiscGlow(this.M.disc, this.motorAsset, brake, heat);
-  }
-
   /** Sesi baru tidak boleh mewarisi pose exit, momentum chicane, atau kaki dari balapan/replay lama. */
   resetAnimation() {
-    this.updateBrakeDisc(0, 0);
     Object.assign(this.pose, {
       hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0,
       tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0, stand: 0,
@@ -1219,8 +1265,6 @@ export class BikeModel {
         rightGrip: readSocket('rightGrip'),
       };
     }
-
-    this.updateBrakeDisc(s.brake, s.disc);
 
     // ---- pose pembalap: hang-off ala MotoGP
     // Badan bergeser jauh ke sisi dalam, kepala turun ke dekat stang bagian dalam,
@@ -1577,6 +1621,14 @@ export class BikeModel {
     }
   }
 
+  clearCachedAssets() {
+    for (const { motor, rider } of this.cachedAssets.values()) {
+      motor.dispose();
+      rider.dispose();
+    }
+    this.cachedAssets.clear();
+  }
+
   dispose() {
     this.disposed = true;
     this.root.traverse((o) => {
@@ -1585,6 +1637,7 @@ export class BikeModel {
     this.disposePaddockStand();
     this.motorAsset?.dispose();
     this.assetRider?.dispose();
+    this.clearCachedAssets();
     this.paint.dispose();
     for (const m of Object.values(this.M)) {
       m.map?.dispose();

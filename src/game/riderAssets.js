@@ -416,8 +416,12 @@ function loadRiderTextures(rider) {
   return riderTextures.get(rider.id);
 }
 
+export function preloadRiderAssets(rider) {
+  return Promise.all([loadShared(rider), loadRiderTextures(rider)]);
+}
+
 export async function loadRiderAssets(rider = findRider()) {
-  const [source, textures] = await Promise.all([loadShared(rider), loadRiderTextures(rider)]);
+  const [source, textures] = await preloadRiderAssets(rider);
   const { suitTexture, bootsTexture, helmetTexture, visorTexture } = textures;
   const classId = rider.classId;
   const suit = { scene: cloneSkinned(source.scenes.suit) };
@@ -810,7 +814,7 @@ export async function loadRiderAssets(rider = findRider()) {
     };
     const clearance = { chest: Infinity, helmet: Infinity, chestLift: 0, helmetLift: 0 };
     if (surface && spine01Bone && chestGroups.length) {
-      const result = resolveContact(spine01Bone, lowestChest, false, chestContactMargin(classId, hang, margin));
+      const result = resolveContact(spine01Bone, lowestChest, true, chestContactMargin(classId, hang, margin));
       clearance.chest = result.clear;
       clearance.chestLift = result.lift;
     }

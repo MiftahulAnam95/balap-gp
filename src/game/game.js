@@ -6,6 +6,8 @@ import { buildEnvironment } from './environment.js';
 import { RACE_CONDITIONS, normalizeCondition } from './raceConditions.js';
 import { REFLECTION_LAYER } from './wetReflection.js';
 import { BikeModel } from './bikeModel.js';
+import { preloadMotoGPAsset } from './motogpModels.js';
+import { preloadRiderAssets } from './riderAssets.js';
 import { CameraRig } from './cameraRig.js';
 import { MENU_STAGE } from './menuStage.js';
 import { PostFX } from './postfx.js';
@@ -29,7 +31,7 @@ const LIVE_STATE_KEYS = [
   'x', 'z', 'course', 'slip', 'v', 'lean', 'leanRate', 'steer',
   'throttle', 'brakeF', 'brakeR', 'gear', 'rpm', 'shiftTimer', 'shiftHold',
   'accel', 'latAccel', 'yawRate', 'suspF', 'suspFv', 'suspR', 'suspRv',
-  'wheelie', 'wheelieVelocity', 'wheelieCharge', 'wheelspin', 'discHeat', 'wheelF', 'wheelR', 'surface',
+  'wheelie', 'wheelieVelocity', 'wheelieCharge', 'wheelspin', 'wheelF', 'wheelR', 'surface',
   'wallTouch', 'prevD', 'time',
 ];
 const { lerp, clamp } = THREE.MathUtils;
@@ -51,7 +53,10 @@ export class Game {
     this.condition = 'day'; // dipilih bersama sirkuit pada Time Attack atau Quick Race
     this.sunDirection = new THREE.Vector3().fromArray(RACE_CONDITIONS.day.sunDirection).normalize();
     this.race = null; // Quick Race yang sedang berjalan (lihat race.js)
-    this.rivals = []; // model 3D motor AI: dibuat saat Quick Race pertama, lalu dipakai ulang
+    this.rivals = []; // model 3D motor AI: dibuat saat persiapan Quick Race, lalu dipakai ulang
+    this.raceLaunchId = 0;
+    this.menuPreloadId = 0;
+    this.disposed = false;
     this.classId = normalizeClass(classId);
     this.riderId = findRider(riderId, this.classId).id;
     const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
@@ -76,6 +81,7 @@ export class Game {
     this.scene.add(this.hemisphere);
 
     this.bike = new BikeModel(findRider(this.riderId, this.classId));
+    this.bike.cacheVariants = true; // pilihan menu yang pernah dibuka langsung tersedia lagi
     this.bike.root.traverse((o) => o.layers.enable(REFLECTION_LAYER));
     this.sun.layers.enable(REFLECTION_LAYER);
     this.hemisphere.layers.enable(REFLECTION_LAYER);
@@ -144,6 +150,36 @@ export class Game {
       this.frame(t);
     };
     this.raf = requestAnimationFrame(this.loop);
+    this.preloadMenuRiders();
+  }
+
+  /** Saat menu idle, unduh/parse model dan atlas lainnya tanpa mengganti rider
+   * terpilih atau membuat skeleton/material. Batasi dua rider per idle turn agar
+   * menu yang sedang dibuka tetap responsif; Quick Race memakai cache yang sama. */
+  preloadMenuRiders() {
+    const token = ++this.menuPreloadId;
+    if (this.classId !== 'motogp') return;
+    const selected = this.riderId;
+    void this.bike.whenReady().then(async () => {
+      const others = ridersForClass('motogp').filter((r) => r.id !== selected);
+      for (let i = 0; i < others.length; i += 2) {
+        if (token !== this.menuPreloadId || this.disposed || this.phase !== 'menu') return;
+        await new Promise((resolve) => {
+          if (window.requestIdleCallback) window.requestIdleCallback(resolve, { timeout: 700 });
+          else window.setTimeout(resolve, 150);
+        });
+        if (token !== this.menuPreloadId || this.disposed || this.phase !== 'menu') return;
+        await Promise.all(others.slice(i, i + 2).map(async (rider) => {
+          try {
+            await Promise.all([preloadMotoGPAsset(rider.bike), preloadRiderAssets(rider)]);
+          } catch (error) {
+            // Kegagalan prefetch tidak memblokir menu; saat Quick Race diminta,
+            // prepareRace akan mencoba ulang dan menampilkan error bila tetap gagal.
+            console.warn(`Prefetch ${rider.name} belum berhasil`, error);
+          }
+        }));
+      }
+    }).catch(() => {});
   }
 
   resize(scale = this.post.scale) {
@@ -209,6 +245,7 @@ export class Game {
   /** Ganti sirkuit saat di menu: dunia lama dibuang lalu dibangun ulang. */
   setTrack(id) {
     if (id === this.trackId || this.phase !== 'menu') return;
+    this.raceLaunchId++;
     this.env.root.removeFromParent();
     disposeTree(this.env.root);
     this.env.dispose();
@@ -223,6 +260,7 @@ export class Game {
     if (this.phase !== 'menu') return;
     const next = normalizeClass(classId);
     if (next === this.classId) return this.setRider(riderId);
+    this.raceLaunchId++;
     this.classId = next;
     this.physics.setClass(next);
     this.audio.setClass(next);
@@ -236,8 +274,10 @@ export class Game {
   setRider(id) {
     if (this.phase !== 'menu') return;
     const rider = findRider(id, this.classId);
+    if (rider.id !== this.riderId) this.raceLaunchId++;
     this.riderId = rider.id;
     this.bike.setRider(rider);
+    this.preloadMenuRiders();
   }
 
   // ---------------------------------------------------------------- Alur permainan
@@ -287,6 +327,8 @@ export class Game {
 
   /** Mulai Time Attack pada kondisi yang dipilih; pemanggil lama tetap Normal. */
   start(condition = 'day') {
+    this.raceLaunchId++;
+    this.menuPreloadId++;
     this.primeAudio();
     this.endRace();
     this.setCondition(condition);
@@ -294,12 +336,48 @@ export class Game {
     this.setPhase('running');
   }
 
+  /** Persiapkan SELURUH motor dan perlengkapan sebelum hitung mundur Quick Race.
+   * Model hanya dibuat di belakang menu; tidak ada frame grid dengan fallback. */
+  async prepareRace(onProgress) {
+    if (this.phase !== 'menu' || this.disposed) throw new Error('Menu balapan sudah ditutup');
+    ++this.menuPreloadId; // hentikan prefetch prioritas rendah; permintaan ini prioritas utama
+    const player = findRider(this.riderId, this.classId);
+    const rivals = ridersForClass(this.classId).filter((r) => r.id !== player.id).slice(0, RIVAL_COUNT);
+    this.bike.setRider(player); // retry bila pemuatan pilihan menu sebelumnya gagal
+    this.ensureRivals(rivals, false);
+    const models = [{ model: this.bike, name: player.name }, ...this.rivals.slice(0, rivals.length)
+      .map(({ model }, i) => ({ model, name: rivals[i].name }))];
+    let loaded = 0;
+    onProgress?.(loaded, models.length);
+    await Promise.all(models.map(async ({ model, name }) => {
+      try {
+        await model.whenReady();
+        // Bukan cukup glTF/atlas di cache: node motor dan rider harus sudah
+        // terpasang pada BikeModel dengan peta permukaan motor yang benar.
+        if (!model.motorAsset || !model.assetRider || !model.topSurface)
+          throw new Error('Aset belum terpasang lengkap');
+      } catch (error) {
+        throw new Error(`Model 3D ${name} gagal dimuat. Periksa koneksi dan coba lagi.`, { cause: error });
+      }
+      onProgress?.(++loaded, models.length);
+    }));
+  }
+
   /**
    * Quick Race MotoGP: pemain + 4 AI nyata. Moto2/Moto3: Mario/Veda solo.
    * @param {{difficulty?:number, laps?:number, gridPos?:number}} [options] difficulty 0..100 (%)
    * @param {'day'|'wet'|'afternoon'} [condition] suasana visual balapan
+   * @returns {Promise<boolean>} false jika pemain meninggalkan menu saat aset dimuat
    */
-  startRace(options = {}, condition = 'day') {
+  async startRace(options = {}, condition = 'day') {
+    if (this.phase !== 'menu' || this.disposed) return false;
+    const launchId = ++this.raceLaunchId;
+    const classId = this.classId;
+    const riderId = this.riderId;
+    const trackId = this.trackId;
+    await this.prepareRace();
+    if (this.disposed || this.phase !== 'menu' || launchId !== this.raceLaunchId ||
+        this.classId !== classId || this.riderId !== riderId || this.trackId !== trackId) return false;
     this.primeAudio();
     this.endRace();
     this.setCondition(condition);
@@ -307,9 +385,20 @@ export class Game {
     const rivals = ridersForClass(this.classId).filter((r) => r.id !== player.id).slice(0, RIVAL_COUNT);
     this.mode = 'race';
     this.race = new Race(this.track, this.physics, { ...options, gridPos: rivals.length ? options.gridPos : 1, player, rivals, seed: (Math.random() * 1e9) | 0 });
-    this.ensureRivals(rivals);
+    this.ensureRivals(rivals, true);
     this.newSession();
     this.setPhase('running');
+    return true;
+  }
+
+  /** Batalkan permintaan start yang masih menunggu aset tanpa membuang cache yang
+   * sudah diunduh (berguna saat pemain kembali ke menu). */
+  cancelRacePreparation() {
+    ++this.raceLaunchId;
+    if (this.phase === 'menu') {
+      this.ensureRivals([], false);
+      this.preloadMenuRiders();
+    }
   }
 
   /** Tinggalkan mode balapan: lawan disembunyikan, motor pemain kembali ke kendali penuh pemain. */
@@ -327,15 +416,16 @@ export class Game {
     }
   }
 
-  ensureRivals(riders) {
+  ensureRivals(riders, visible = true) {
     while (this.rivals.length < riders.length) {
       const model = new BikeModel(riders[this.rivals.length]);
+      model.root.visible = false; // loading tidak pernah muncul di studio atau grid
       model.root.traverse((o) => o.layers.enable(REFLECTION_LAYER));
       this.scene.add(model.root);
       this.rivals.push({ model, prev: {}, view: {}, fresh: true, dt: 0 });
     }
     this.rivals.forEach((rival, i) => {
-      rival.model.root.visible = i < riders.length;
+      rival.model.root.visible = visible && i < riders.length;
       if (riders[i]) rival.model.setRider(riders[i]);
       // Model dipakai ulang antar balapan: jangan bawa pose/LOD sesi sebelumnya.
       rival.fresh = true;
@@ -358,12 +448,14 @@ export class Game {
   }
 
   toMenu() {
+    ++this.raceLaunchId;
     this.input.clear();
     this.audio.suspend();
     this.endRace();
     this.setCondition('day');
     this.newSession();
     this.setPhase('menu');
+    this.preloadMenuRiders();
   }
 
   get hasReplay() {
@@ -472,7 +564,6 @@ export class Game {
     v.steer = p.steer;
     v.throttle = p.throttle;
     v.brake = p.brakeF;
-    v.disc = p.discHeat;
     v.legSide = p.legSide;
     v.surface = p.surface;
     v.slide = p.rearSlide;
@@ -818,12 +909,7 @@ export class Game {
       model.groundY = THREE.MathUtils.damp(model.groundY, surfaceHeight(smp.surface), 25, fresh ? 1 : dt);
       const every = focus ? 1 : replayPoseInterval(this.camera, smp, dist, ahead);
       if (rival) rival.replayDt = fresh ? 0 : (rival.replayDt ?? 0) + dt;
-      if (!fresh && (this.frameNo + i) % every !== 0) {
-        // Pose/IK boleh hemat, tetapi nyala rem harus mengikuti sampel replay
-        // setiap frame, termasuk saat penonton berganti fokus atau kecepatan.
-        model.updateBrakeDisc(smp.brakeF, smp.discHeat);
-        continue;
-      }
+      if (!fresh && (this.frameNo + i) % every !== 0) continue;
       if (rival) rival.fresh = false;
       // Model yang muncul kembali atau dipilih lewat seek/cut HARUS langsung
       // cocok dengan sampel baru; dt=1 sebelumnya meninggalkan transisi/IK
@@ -942,7 +1028,6 @@ export class Game {
     v.steer = p.steer;
     v.throttle = p.throttle;
     v.brake = p.brakeF;
-    v.disc = p.discHeat;
     v.legSide = p.legSide;
     v.surface = p.surface;
     v.slide = p.rearSlide;
@@ -1075,18 +1160,12 @@ export class Game {
       // Motor di belakang kamera tetap ada (bayangan, dan siap muncul saat menyusul atau saat
       // pemain menoleh), tetapi posenya tidak perlu halus.
       const every = v.v < 1 || ahead < -0.5 ? 4 : dist < 16 ? 1 : dist < 60 ? 2 : dist < 160 ? 3 : 5;
-      if (!fresh && (this.frameNo + i) % every !== 0) {
-        // Jangan biarkan piringan AI tetap berpijar 2–5 frame hanya karena
-        // solver pose rider sedang di-skip untuk motor yang lebih jauh.
-        rival.model.updateBrakeDisc(q.brakeF, q.discHeat);
-        continue;
-      }
+      if (!fresh && (this.frameNo + i) % every !== 0) continue;
       rival.fresh = false;
       v.speed = v.v;
       v.steer = q.steer;
       v.throttle = q.throttle;
       v.brake = q.brakeF;
-      v.disc = q.discHeat;
       v.legSide = q.legSide;
       v.surface = q.surface;
       v.slide = q.rearSlide;
@@ -1142,6 +1221,9 @@ export class Game {
   }
 
   dispose() {
+    this.disposed = true;
+    ++this.menuPreloadId;
+    ++this.raceLaunchId;
     this.kerbHaptics.stop();
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.onResize);
@@ -1151,7 +1233,11 @@ export class Game {
     document.removeEventListener('fullscreenchange', this.onFs);
     this.input.dispose();
     this.audio.dispose();
-    for (const rival of this.rivals) rival.model.paint.dispose();
+    for (const model of [this.bike, ...this.rivals.map((rival) => rival.model)]) {
+      model.disposed = true;
+      model.clearCachedAssets();
+      model.paint.dispose();
+    }
     this.post.dispose();
     this.fx.dispose();
     this.env.dispose();
