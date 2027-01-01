@@ -6,14 +6,14 @@ import { Race } from '../src/game/race.js';
 import { ReplaySystem } from '../src/game/replay.js';
 import { RaceReplaySystem } from '../src/game/raceReplay.js';
 import { stepCornerHang } from '../src/game/riderPose.js';
+import { RIDERS } from '../src/game/riders.js';
 
 const STEP = 1 / 120;
-const RIDERS = ['P', 'A', 'B', 'C', 'D', 'E'].map((id, i) => ({ id, name: `Rider ${id}`, number: i + 1, main: '#000000', accent: '#ffffff' }));
 
 function recordRace(trackId, options = {}) {
   const track = createTrack(trackId);
   const race = new Race(track, new BikePhysics(track), {
-    player: RIDERS[0], rivals: RIDERS.slice(1), laps: 1, difficulty: 80, gridPos: 6, seed: 5, autoPlayer: 90, ...options,
+    player: RIDERS[0], rivals: RIDERS.slice(1), laps: 1, difficulty: 80, gridPos: 5, seed: 5, autoPlayer: 90, ...options,
   });
   const replay = new RaceReplaySystem(track);
   replay.startRaceRecording(race);
@@ -47,11 +47,12 @@ test('penanda finish pada tick fisika ganjil tidak terpotong oleh sampel replay 
   assert.ok(clip.events.some((event) => event.type === 'finish'), 'penanda finish ikut sampai akhir klip');
 });
 
-test('Quick Race merekam keenam motor dalam satu garis waktu dan bisa diputar setelah finish', () => {
+test('Quick Race merekam lima rider nyata dalam satu garis waktu dan bisa diputar setelah finish', () => {
   const { replay, clip, race } = recordRace('tanjung');
   assert.ok(clip, 'klip terbentuk');
   assert.equal(clip.kind, 'race');
-  assert.equal(clip.riders.length, 6);
+  assert.equal(clip.riders.length, 5);
+  assert.deepEqual(clip.riders.map((r) => [r.info.id, r.info.bike]), RIDERS.map((r) => [r.id, r.bike]));
   assert.ok(clip.duration > 30 && clip.duration < 200);
   assert.ok(replay.hasRaceReplay);
   assert.equal(replay.raceRecord, null, 'buffer kerja dilepas setelah klip jadi');
@@ -65,24 +66,24 @@ test('Quick Race merekam keenam motor dalam satu garis waktu dan bisa diputar se
 
   assert.ok(replay.startRacePlayback());
   assert.ok(replay.isRaceReplay);
-  assert.equal(replay.samples.length, 6);
+  assert.equal(replay.samples.length, 5);
   replay.seek(clip.duration * 0.5);
   const mid = replay.samples.map((s) => [s.x, s.z, s.v, s.lean]);
   for (const s of replay.samples) {
     assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.course));
     assert.ok(s.v >= 0 && s.v < 110);
   }
-  // Keenam motor berada di posisi berbeda pada saat yang sama.
+  // Kelima motor berada di posisi berbeda pada saat yang sama.
   const keys = new Set(mid.map(([x, z]) => `${x.toFixed(1)}|${z.toFixed(1)}`));
-  assert.ok(keys.size >= 5, 'posisi peserta tidak menumpuk di satu titik');
+  assert.ok(keys.size >= 4, 'posisi peserta tidak menumpuk di satu titik');
   // Seek deterministik: waktu yang sama selalu menghasilkan sampel yang sama.
   replay.seek(clip.duration * 0.25);
   const a = replay.samples.map((s) => s.x);
   replay.seek(clip.duration * 0.5);
   replay.seek(clip.duration * 0.25);
   assert.deepEqual(replay.samples.map((s) => s.x), a);
-  assert.equal(replay.raceOrder.length, 6);
-  assert.deepEqual(replay.raceOrder.map((r) => r.position).sort(), [1, 2, 3, 4, 5, 6]);
+  assert.equal(replay.raceOrder.length, 5);
+  assert.deepEqual(replay.raceOrder.map((r) => r.position).sort(), [1, 2, 3, 4, 5]);
   assert.ok(replay.raceOrder.some((r) => r.isPlayer));
   assert.equal(race.player.finished, true);
 });
@@ -123,13 +124,14 @@ test('pemilih rider replay mengubah sampel fokus dan cut kamera TV', () => {
   const player = replay.sample;
   replay.setRaceFocus(3);
   assert.equal(replay.focusIndex, 3);
+  assert.equal(replay.raceClip.riders[3].info.bike, 'aprilia', 'fokus replay tetap terikat pada motor Marco');
   assert.equal(replay.sample, replay.samples[3]);
   assert.notEqual(replay.sample.x, player.x);
   assert.equal(clip.focusIndex, 3);
   assert.equal(clip.data, clip.riders[3].data);
   assert.equal(clip.tvEdit, null, 'edit TV disusun ulang untuk rider baru');
   replay.setRaceFocus(99);
-  assert.equal(replay.focusIndex, 5, 'indeks dijepit ke peserta terakhir');
+  assert.equal(replay.focusIndex, 4, 'indeks dijepit ke peserta terakhir');
   replay.setRaceFocus(-2);
   assert.equal(replay.focusIndex, 0);
 });

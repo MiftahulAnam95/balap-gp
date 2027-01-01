@@ -6,7 +6,7 @@ import { ridersForClass } from "../game/riders.js";
 import { classLabel } from "../game/classes.js";
 import { trackPreview } from "../game/trackPreview.js";
 import { Controls } from "../ui";
-import type { RaceOptions } from "../game/race.js";
+import { RIVAL_COUNT, type RaceOptions } from "../game/race.js";
 import { RaceOptionsForm } from "./QuickRaceSetup";
 import { TimeAttackSetup, type SetupProps } from "./TimeAttackSetup";
 import { BrandWordmark, PanelHeader, TrackSilhouette } from "./ui";
@@ -152,7 +152,7 @@ export function MainMenu({
                       GRID RACE
                     </span>
                     <strong className="wide">Quick Race</strong>
-                    <span className="gp-mode-desc">{solo ? "Balapan solo dari grid start." : "Lights out dari grid melawan 5 pembalap AI."}</span>
+                    <span className="gp-mode-desc">{solo ? "Balapan solo dari grid start." : `Lights out dari grid melawan ${RIVAL_COUNT} pembalap AI.`}</span>
                   </span>
                   <span className="gp-mode-arrow" aria-hidden="true"><ArrowRight size={19} strokeWidth={2.4} /></span>
                 </button>

@@ -2,18 +2,16 @@ import * as THREE from 'three';
 import { normalizeClass } from './classes.js';
 
 /**
- * MotoGP memakai geometri Ducati & suit/helm Marc; paint mengubah warna livery
- * rider fiksi. Moto2 memakai Kalex & Mario Aji; Moto3 memakai Honda & Veda.
- * Kedua kelas memakai rig suit/boots dan helm Arai yang sama, tetapi atlas rider
- * masing-masing berbeda. Rival Quick Race selalu berasal dari kelas yang sama.
+ * Satu rider nyata = satu motor pabrikan, livery motor, dan empat atlas perlengkapan.
+ * Suit, boots, dan helm Shoei MotoGP memakai mesh shared; Moto2/Moto3 tetap
+ * memakai Kalex/Honda, helm Arai, serta tekstur Mario/Veda masing-masing.
  */
 export const RIDERS = [
-  { id: 'marquez', name: 'Marc Márquez', number: 93, main: '#a50d08', accent: '#c0913a', paint: false, classId: 'motogp' },
-  { id: 'raka', name: 'Raka Pradana', number: 27, main: '#1746b8', accent: '#d5dae2', paint: true, classId: 'motogp' },
-  { id: 'dimas', name: 'Dimas Wiratama', number: 11, main: '#08704a', accent: '#e4e0cf', paint: true, classId: 'motogp' },
-  { id: 'bayu', name: 'Bayu Santoso', number: 58, main: '#24272e', accent: '#e8b90c', paint: true, classId: 'motogp' },
-  { id: 'arga', name: 'Arga Mahendra', number: 46, main: '#e3b505', accent: '#15171c', paint: true, classId: 'motogp' },
-  { id: 'kenzo', name: 'Kenzo Halim', number: 5, main: '#6a35c2', accent: '#e6e3ee', paint: true, classId: 'motogp' },
+  { id: 'marquez', name: 'Marc Márquez', number: 93, bike: 'ducati', main: '#bd191d', accent: '#f4f2ec', paint: false, classId: 'motogp' },
+  { id: 'quartararo', name: 'Fabio Quartararo', number: 20, bike: 'yamaha', main: '#1459a0', accent: '#f4f2ec', paint: false, classId: 'motogp' },
+  { id: 'mir', name: 'Joan Mir', number: 36, bike: 'honda', main: '#bb212d', accent: '#f4f2ec', paint: false, classId: 'motogp' },
+  { id: 'bezzecchi', name: 'Marco Bezzecchi', number: 72, bike: 'aprilia', main: '#252a30', accent: '#d02e42', paint: false, classId: 'motogp' },
+  { id: 'acosta', name: 'Pedro Acosta', number: 37, bike: 'ktm', main: '#f06c21', accent: '#f4f2ec', paint: false, classId: 'motogp' },
 ];
 
 export const MOTO2_RIDERS = [

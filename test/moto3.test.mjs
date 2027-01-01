@@ -35,8 +35,8 @@ function straightTrack() {
   };
 }
 
-test('rider Moto3 terpisah; Veda memakai Honda #9, rider MotoGP tetap enam', () => {
-  assert.equal(ridersForClass('motogp').length, 6);
+test('rider Moto3 terpisah; Veda memakai Honda #9, rider MotoGP tetap lima', () => {
+  assert.equal(ridersForClass('motogp').length, 5);
   assert.deepEqual(ridersForClass('moto3').map((r) => [r.id, r.number, r.paint]), [['veda', 9, false]]);
   assert.equal(findRider('marquez', 'moto3').id, 'veda', 'rider kelas lain tidak terbawa');
   assert.equal(findRider('veda', 'motogp').id, 'marquez');
@@ -129,9 +129,9 @@ test('preferensi lama rider MotoGP dimigrasi dan pilihan tiap kelas diingat', ()
   try {
     const migrated = loadPrefs();
     assert.equal(migrated.classId, 'motogp');
-    assert.deepEqual(migrated.riderIds, { motogp: 'bayu', moto2: 'mario', moto3: 'veda' });
+    assert.deepEqual(migrated.riderIds, { motogp: 'marquez', moto2: 'mario', moto3: 'veda' }, 'rider kloning tidak lagi tersedia');
     assert.equal(migrated.trackId, 'sentul');
-    const saved = { ...migrated, classId: 'moto3', riderIds: { motogp: 'raka', moto2: 'mario', moto3: 'veda' } };
+    const saved = { ...migrated, classId: 'moto3', riderIds: { motogp: 'quartararo', moto2: 'mario', moto3: 'veda' } };
     savePrefs(saved);
     assert.deepEqual(loadPrefs(), saved);
     store.setItem('balap-gp-prefs-v1', JSON.stringify({ classId: 'moto3', riderIds: { moto3: 'marquez', motogp: 'veda' } }));
