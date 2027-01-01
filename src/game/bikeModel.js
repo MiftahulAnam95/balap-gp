@@ -10,7 +10,7 @@ import { RiderPaint, findRider } from './riders.js';
 import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
-import { softenTopSurface } from './topSurface.js';
+import { selectHelmetContactHeight, softenTopSurface } from './topSurface.js';
 
 /**
  * Motor pabrikan MotoGP / Kalex Moto2 / Honda Moto3 + rider dari glTF di "bahan 3d",
@@ -137,11 +137,11 @@ export function buildTopSurface(assetRoot, body, include = () => true) {
     }
   const soft = softenTopSurface(top, NX, NZ, CELL);
   /**
-   * Tinggi permukaan atas pada (x, z) ruang body; -Infinity bila tidak ada motor.
-   * Interpolasi bilinear antar pusat sel di atas upper envelope: peralihan dari
-   * samping tangki yang rendah ke tepi tinggi dibatasi kemiringannya.
+   * Interpolasi bilinear tinggi permukaan pada (x, z) ruang body. Upper envelope
+   * meratakan tepi tangki untuk dada; peta asli tetap konservatif (dilatasi 1 sel)
+   * untuk helm yang tidak boleh "menabrak" permukaan semu di luar kaca.
    */
-  const heightAt = (x, z) => {
+  const sample = (grid, x, z) => {
     if (cellOf(x, z) < 0) return -Infinity;
     const gx = (x - X0) / CELL - 0.5;
     const gz = (z - Z0) / CELL - 0.5;
@@ -149,15 +149,17 @@ export function buildTopSurface(assetRoot, body, include = () => true) {
     const k = Math.max(0, Math.min(NZ - 2, Math.floor(gz)));
     const fx = Math.max(0, Math.min(1, gx - i));
     const fz = Math.max(0, Math.min(1, gz - k));
-    const h00 = soft[k * NX + i];
-    const h10 = soft[k * NX + i + 1];
-    const h01 = soft[(k + 1) * NX + i];
-    const h11 = soft[(k + 1) * NX + i + 1];
+    const h00 = grid[k * NX + i];
+    const h10 = grid[k * NX + i + 1];
+    const h01 = grid[(k + 1) * NX + i];
+    const h11 = grid[(k + 1) * NX + i + 1];
     const highest = Math.max(h00, h10, h01, h11);
     if (highest === -Infinity) return -Infinity;
     const f = (h) => (h === -Infinity ? highest : h);
     return lerp(lerp(f(h00), f(h10), fx), lerp(f(h01), f(h11), fx), fz);
   };
+  const heightAt = (x, z) => sample(soft, x, z);
+  heightAt.rawHeight = (x, z) => sample(top, x, z);
   // Titik tertinggi motor: probe di atasnya pasti tidak bersentuhan (dilewati solver).
   heightAt.maxHeight = top.reduce((a, b) => Math.max(a, b), -Infinity);
   return heightAt;
@@ -434,8 +436,13 @@ export class BikeModel {
       margin: TUCK_POSE.contactMargin,
       toLocal: this.bodyInverse, // dunia -> ruang peta (lokal body), diperbarui tiap update
       toWorld: this.body.matrixWorld, // ruang peta -> dunia
-      /** Tinggi permukaan atas motor pada (x, z) ruang body; -Infinity = tidak ada motor. */
+      /** Dada menggunakan upper envelope agar punggung tidak tersentak di tepi tangki. */
       height: (x, z) => (this.topSurface ? this.topSurface(x, z) : -Infinity),
+      /** Helm Moto2/Moto3 memakai peta asli agar windscreen semu tidak menegakkan kepala. */
+      helmetHeight: (x, z) => {
+        const height = selectHelmetContactHeight(this.classId, this.topSurface);
+        return height ? height(x, z) : -Infinity;
+      },
       maxHeight: -Infinity,
     };
     // Peta motor prosedural sebagai fallback, diganti peta kelas yang aktif saat siap.

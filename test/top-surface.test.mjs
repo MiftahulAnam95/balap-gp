@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { softenTopSurface } from '../src/game/topSurface.js';
+import { selectHelmetContactHeight, softenTopSurface } from '../src/game/topSurface.js';
 
 test('tepi tangki diratakan menjadi upper envelope kontinu tanpa menghilangkan perlindungan kontak', () => {
   const nx = 32;
@@ -20,6 +20,26 @@ test('tepi tangki diratakan menjadi upper envelope kontinu tanpa menghilangkan p
   }
   assert.ok(Math.abs(soft[nx + 15] - 0.98) < 1e-6);
   assert.ok(soft[nx + 11] > 0.95, 'kontak sudah dimulai sebelum probe mencapai tepi panel');
+});
+
+test('helm Moto2/Moto3 mengikuti peta windscreen asli, dada dan MotoGP tetap memakai envelope', () => {
+  const nx = 32;
+  const raw = new Float32Array(nx * 3).fill(0.7);
+  for (let z = 0; z < 3; z++)
+    for (let x = 15; x < 26; x++) raw[z * nx + x] = 0.98;
+  const soft = softenTopSurface(raw, nx, 3, 0.01);
+  const surface = (x) => soft[nx + x];
+  surface.rawHeight = (x) => raw[nx + x];
+  assert.ok(surface(11) > surface.rawHeight(11) + 0.2, 'envelope menonjol di luar windscreen');
+  for (const classId of ['moto2', 'moto3']) {
+    const helmetHeight = selectHelmetContactHeight(classId, surface);
+    assert.equal(helmetHeight(11), raw[nx + 11], `${classId}: tidak menabrak windscreen semu`);
+    assert.equal(helmetHeight(15), raw[nx + 15], `${classId}: tetap melindungi permukaan asli`);
+  }
+  assert.equal(selectHelmetContactHeight('motogp', surface), surface, 'MotoGP tidak berubah');
+  assert.equal(selectHelmetContactHeight('moto3', surface), surface.rawHeight);
+  assert.equal(selectHelmetContactHeight('moto3', () => 0.8)(11), 0.8, 'fallback tanpa peta asli');
+  assert.equal(selectHelmetContactHeight('moto2', null), null, 'aset belum dimuat');
 });
 
 test('sel jauh dari motor tetap kosong dan peta input tidak berubah', () => {

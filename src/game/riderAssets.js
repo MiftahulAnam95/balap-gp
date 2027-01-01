@@ -660,6 +660,7 @@ export async function loadRiderAssets(rider = findRider()) {
   const lowestHelmet = (surface) => {
     const e = helmetMatrix.multiplyMatrices(surface.toLocal, helmetAnchor.matrixWorld).elements;
     const ceiling = surface.maxHeight + Math.max(0, surface.margin);
+    const height = surface.helmetHeight ?? surface.height;
     let best = Infinity;
     let bx = 0;
     let by = 0;
@@ -672,7 +673,7 @@ export async function loadRiderAssets(rider = findRider()) {
       const y = e[1] * px + e[5] * py + e[9] * pz + e[13];
       if (y > ceiling) continue;
       const z = e[2] * px + e[6] * py + e[10] * pz + e[14];
-      const clear = y - surface.height(x, z);
+      const clear = y - height(x, z);
       if (clear < best) {
         best = clear;
         bx = x;
