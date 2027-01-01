@@ -23,6 +23,10 @@ const DRAG = 0.196; // 0.5 * rho * CdA (posisi menunduk)
 const MAX_LEAN = (64 * Math.PI) / 180;
 const MIN_RADIUS = 6.2;
 const ASSIST = 0.86;
+// Uji rasa belok: 1 = respons lama. Satu angka ini sedikit memperlambat
+// input kemudi dan pegas rebah secara seragam, tanpa mengubah target lean,
+// grip, tenaga mesin, atau batas kemiringan. Mudah dikembalikan bila tidak cocok.
+export const TURN_RESPONSE_WEIGHT = 1.03;
 // Wheelie berdiri harus dipancing dengan gas, laju cukup, dan motor nyaris tegak;
 // sudut puncak ~37° (roda depan naik ~0,85 m dari poros belakang).
 export const STANDING_WHEELIE = Object.freeze({ minSpeed: 13, maxSpeed: 54, motogpMaxSpeed: 62, maxPitch: 0.65 });
@@ -286,7 +290,7 @@ export class BikePhysics {
     let sr = 3.6;
     if (input.steer === 0) sr = 4.6;
     else if (input.steer * this.steer < 0) sr = 6.5;
-    this.steer = approach(this.steer, input.steer, dt * sr);
+    this.steer = approach(this.steer, input.steer, (dt * sr) / TURN_RESPONSE_WEIGHT);
 
     // ---- Kemiringan ----
     const brakeLoad = clamp(this.brakeF, 0, 1);
@@ -342,7 +346,7 @@ export class BikePhysics {
       smooth(Math.abs(this.lean) - Math.abs(target), 0, 0.14),
       smooth(-this.lean * target, 0, 0.1),
     );
-    let wn = 9.4 - 2.5 * speedN;
+    let wn = (9.4 - 2.5 * speedN) / TURN_RESPONSE_WEIGHT;
     wn *= 1 - 0.18 * brakeLoad;
     // Gas di exit sedikit menahan pick-up agar bobot motor tidak terasa tersentak;
     // saat masuk tikungan berikutnya pegas kembali ke respons turn-in biasa.
