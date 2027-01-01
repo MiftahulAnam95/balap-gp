@@ -6,6 +6,7 @@ import { createTreeGeometry, createTreeTexture, TREE_VARIANTS } from './trees.js
 import { RACE_CONDITIONS, normalizeCondition } from './raceConditions.js';
 import { createWetReflection, REFLECTION_LAYER } from './wetReflection.js';
 import { puddleGeometry } from './wetPuddles.js';
+import { opaqueBoxWalls, splitTrackRibbon, StaticOcclusionCuller, SHADOW_TREE_LAYER, configureTreeShadowCulling } from './occlusionCulling.js';
 
 const { rand } = TX;
 
@@ -228,9 +229,12 @@ function makeSky(renderer, scene, condition = 'day') {
  * Membangun seluruh dunia sirkuit. Tribun, pagar, pit, dan gantry ditempatkan otomatis
  * di atas ruas lurus yang terdeteksi, dengan pemeriksaan jarak supaya tidak menabrak lintasan.
  */
-export function buildEnvironment(track, renderer, scene) {
+export function buildEnvironment(track, renderer, scene, mobile = false) {
   const root = new THREE.Group();
   scene.add(root);
+  const occlusionWalls = [];
+  const occlusionCandidates = [];
+  const coarseShadowTrees = [];
   const { N, ds, length, sides, straights, bounds } = track;
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cz = (bounds.minZ + bounds.maxZ) / 2;
@@ -307,7 +311,15 @@ export function buildEnvironment(track, renderer, scene) {
       return [k, k, k * (1 + g * 0.015)];
     },
   });
-  mesh(road, roadMat);
+  if (mobile) {
+    // Aspal 4 km adalah satu mesh 58k segitiga yang selalu lolos frustum.
+    // Sektor ~240 m menahan draw call sambil memungkinkan frustum bawaan
+    // dan occluder statis melewatkan ruas yang benar-benar tak terlihat.
+    for (const section of splitTrackRibbon(road, 15, Math.round(240 / ds))) {
+      occlusionCandidates.push(mesh(section, roadMat));
+    }
+    road.dispose();
+  } else mesh(road, roadMat);
 
   const paint = lit({ color: 0xe9e8e2, roughness: 0.62 });
   const pit = track.pit;
@@ -602,7 +614,11 @@ export function buildEnvironment(track, renderer, scene) {
       batch.add(crowd, cg, m);
     }
     batch.add(concrete, box(len, Y0, 0.4, 0, Y0 / 2, 0.1), m);
-    batch.add(concrete, box(len, top + 1.6, 0.4, 0, (top + 1.6) / 2, depth + 0.3), m);
+    // Belakang tribun berupa tembok beton TANPA celah: bisa menghalangi aspal
+    // atau pepohonan di belakangnya. Jangan jadikan kursi/atap sebagai occluder.
+    const standBack = box(len, top + 1.6, 0.4, 0, (top + 1.6) / 2, depth + 0.3);
+    batch.add(concrete, standBack, m);
+    if (mobile) occlusionWalls.push(...opaqueBoxWalls(standBack, m));
     for (const e of [-1, 1]) {
       // dinding samping bertingkat
       for (let r = 0; r < rows; r += 2) {
@@ -781,7 +797,9 @@ export function buildEnvironment(track, renderer, scene) {
         const c = new THREE.Vector3(0, 0, depth / 2).applyMatrix4(m);
         if (!clearAt(c.x, c.z, s, half + 8, depth / 2 + 8)) continue;
         const h = q % 4 === 0 ? 9 : 6.4;
-        batch.add(concrete, box(unit, h, depth, 0, h / 2, depth / 2), m);
+        const garageWall = box(unit, h, depth, 0, h / 2, depth / 2);
+        batch.add(concrete, garageWall, m);
+        if (mobile) occlusionWalls.push(...opaqueBoxWalls(garageWall, m));
         batch.add(concrete, faceTrack(unit - 0.35, h - 0.25).translate(0, h / 2, 0.015), m);
         batch.add(dark, box(unit * 0.72, Math.min(4.3, h - 1.7), 0.16, 0, Math.min(4.3, h - 1.7) / 2, -0.12), m);
         batch.add(steel, box(unit * 0.76, 0.35, 0.18, 0, h - 1.25, -0.13), m);
@@ -804,7 +822,9 @@ export function buildEnvironment(track, renderer, scene) {
         const uv = g.attributes.uv;
         for (let q = 0; q < uv.count; q++) uv.setX(q, uv.getX(q) * 11);
         batch.add(pit, g, m);
-        batch.add(concrete, box(L, 8.4, 11.8, 0, 4.2, 6), m);
+        const pitBuilding = box(L, 8.4, 11.8, 0, 4.2, 6);
+        batch.add(concrete, pitBuilding, m);
+        if (mobile) occlusionWalls.push(...opaqueBoxWalls(pitBuilding, m));
         batch.add(roofTop, box(L + 4, 0.4, 16, 0, 8.7, 5), m);
         batch.add(dark, box(L + 4, 0.7, 0.2, 0, 8.7, -3.05), m);
         batch.add(roofTop, box(26, 5, 10, -40, 11.2, 6), m);
@@ -964,6 +984,11 @@ export function buildEnvironment(track, renderer, scene) {
     const nearMat = treeMaterial(0.45);
     const farMat = treeMaterial(0.23);
     const geometries = new Map();
+    const shadowCells = new Map();
+    // Sel utama tetap besar untuk hemat draw call; sel bayangan lebih kecil
+    // hanya di tier mobile lambat, supaya shadow frustum tidak menggambar
+    // semua pohon dari sebuah sel besar yang sekadar menyentuh peta bayangan.
+    const shadowCell = 140;
     // Sel tetap di-cull; tiap varian hanya menambah instans, bukan mesh per pohon.
     const cells = new Map();
     for (const p of spots) {
@@ -988,9 +1013,29 @@ export function buildEnvironment(track, renderer, scene) {
         im.setMatrixAt(i, M4);
         const k = 0.85 + rand() * 0.27;
         im.setColorAt(i, c.setRGB(k * (0.96 + rand() * 0.08), k, k * (0.9 + rand() * 0.1)));
+        if (mobile && !far3) {
+          const key = `${Math.floor(x / shadowCell)}:${Math.floor(z / shadowCell)}:${variant}`;
+          if (!shadowCells.has(key)) shadowCells.set(key, { variant, items: [] });
+          shadowCells.get(key).items.push([M4.clone(), c.clone()]);
+        }
       });
       im.computeBoundingSphere();
       im.castShadow = !far3;
+      root.add(im);
+      if (mobile && !far3) coarseShadowTrees.push(im);
+      // Hanya pohon jauh tanpa bayangan; pohon dekat tetap menyumbang bayangan
+      // yang mungkin terlihat di luar siluet gedung.
+      if (mobile && far3) occlusionCandidates.push(im);
+    }
+    for (const { variant, items } of shadowCells.values()) {
+      const im = new THREE.InstancedMesh(geometries.get(`${variant}:near`), nearMat, items.length);
+      items.forEach(([matrix, color], i) => {
+        im.setMatrixAt(i, matrix);
+        im.setColorAt(i, color);
+      });
+      im.computeBoundingSphere();
+      im.castShadow = true;
+      im.layers.set(SHADOW_TREE_LAYER); // tidak masuk pass warna maupun refleksi
       root.add(im);
     }
   }
@@ -1032,8 +1077,15 @@ export function buildEnvironment(track, renderer, scene) {
     const height = g.boundingBox.max.y - g.boundingBox.min.y;
     if (height > 0.4) o.layers.enable(REFLECTION_LAYER);
   });
+  const occlusion = mobile ? new StaticOcclusionCuller(root, occlusionWalls, occlusionCandidates) : null;
 
   return {
+    occlusion,
+    /** Sel bayangan hanya dipakai ketika GPU mobile sudah turun ke tier 1/2.
+     * Mesh utama tetap dikelompokkan besar agar draw call layar tidak bertambah. */
+    setFineTreeShadows(shadowCamera, fine) {
+      if (mobile) configureTreeShadowCulling(shadowCamera, coarseShadowTrees, fine);
+    },
     startLamp: lampRed, // material lampu gantry start (dikendalikan Game saat Quick Race)
     root,
     reflection,

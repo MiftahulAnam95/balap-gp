@@ -362,10 +362,8 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     const tick = (now: number) => {
       if (launchToken.current !== token || failed) return;
       const visual = Math.min(1, (now - started) / duration);
-      // Race: angka progres menunggu model yang benar, bukan timer palsu.
-      const progress = kind === "race"
-        ? Math.min(visual, entered ? 1 : 0.08 + 0.88 * (total ? loaded / total : 0))
-        : visual;
+      // Kedua mode menahan progres sampai model motor/rider benar-benar siap.
+      const progress = Math.min(visual, entered ? 1 : 0.08 + 0.88 * (total ? loaded / total : 0));
       if (Math.abs(progress - lastProgress) >= 0.01) {
         lastProgress = progress;
         setLaunch((current) => current && !current.closing ? { ...current, progress } : current);
@@ -382,7 +380,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     window.setTimeout(() => {
       void (async () => {
         try {
-          if (kind === "race") await game.prepareRace((count, size) => {
+          await (kind === "race" ? game.prepareRace.bind(game) : game.prepareTimeAttack.bind(game))((count, size) => {
             if (launchToken.current !== token) return;
             loaded = count;
             total = size;
@@ -391,10 +389,10 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           const remaining = duration * 0.64 - (performance.now() - started);
           if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining));
           if (launchToken.current !== token) return;
-          if (kind === "race") {
-            if (!await game.startRace(raceRef.current, selected))
-              throw new Error('Persiapan balapan dibatalkan. Coba lagi.');
-          } else game.start(selected);
+          const startedSession = kind === "race"
+            ? await game.startRace(raceRef.current, selected)
+            : await game.startTimeAttack(selected);
+          if (!startedSession) throw new Error('Persiapan balapan dibatalkan. Coba lagi.');
           entered = true;
         } catch (reason) {
           if (launchToken.current !== token) return;

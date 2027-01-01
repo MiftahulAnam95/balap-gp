@@ -1,5 +1,5 @@
 /** Upload atlas yang sudah didekode sewaktu layar persiapan balapan terbuka,
- * bukan 20+ tekstur sekaligus pada frame pertama bersama seluruh motor AI. */
+ * bukan pada frame pertama di trek bersama motor terpilih/seluruh motor AI. */
 export function prewarmModelTextures(renderer, model, warmed = new Set()) {
   const visit = (object) => {
     if (!object?.visible) return;
@@ -13,5 +13,7 @@ export function prewarmModelTextures(renderer, model, warmed = new Set()) {
   };
   visit(model.motorAsset?.root);
   visit(model.assetRider?.root);
+  if (renderer.getContext?.()?.isContextLost?.())
+    throw new Error('WebGL kehilangan konteks saat memuat tekstur motor. Coba lagi atau muat ulang game.');
   return warmed;
 }
