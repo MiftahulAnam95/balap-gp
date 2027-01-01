@@ -17,6 +17,8 @@ import { LAT_MAX, brakeDecel, engineBrakeDecel, leanLimit, steerForLean } from '
  *              dengan model rem motor = titik rem. Jalur dalam yang sempit otomatis lebih
  *              pelan di apex, sehingga yang disalip punya peluang membalas di exit.
  *  3. Kemudi : pure pursuit ke titik di depan, diterjemahkan menjadi sudut rebah.
+ * Pilihan lajur/target ditahan pada 8 Hz; keselamatan & rencana rem 40 Hz;
+ * steer tetap dibaca pada setiap langkah fisika 120 Hz.
  */
 
 const G = 9.81;
@@ -25,12 +27,21 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 /** Batas lateral yang dipakai AI: sedikit di dalam tepi aspal. */
 const EDGE = HALF_WIDTH - 0.9;
-const SEP_PASS = 1.9; // m, jarak samping yang dituju saat menyalip
-const SEP_SIDE = 1.5; // m, jarak samping dasar; laju tinggi perlu ruang untuk inersia yaw/roll
-const SIDE_ZONE = 3.6; // m, |selisih jarak| yang dianggap berdampingan
+const SEP_SIDE = 1.5; // m, ruang badan rider yang sedang rebah berdampingan
+const SIDE_ZONE = 3.8; // m, |selisih jarak| yang dianggap berdampingan
+const PASS_CLEAR = 5; // m, roda belakang harus benar-benar melewati motor yang disalip
 const PLAN_STEP = 2; // sampel lintasan per titik rencana (±4 m)
 const PLAN_MAX = 150; // ±600 m: cukup untuk mengerem dari top speed
-const THINK_DT = 1 / 40;
+const THINK_DT = 1 / 40; // kontrol laju/garis & pengamatan keselamatan
+const TACTIC_DT = 1 / 8; // keputusan salip/ikuti/bertahan; bukan tiap langkah fisika
+
+// Kepribadian mengubah ruang, jarak mengikuti, waktu menyerang, dan keputusan di entry;
+// skill/kemampuan menikung tetap ditentukan difficultyProfile, bukan top speed kepribadian.
+const STYLES = Object.freeze({
+  aggressive: { aggression: 0.95, space: 1.82, headway: 0.065, trigger: 2.3, entry: 0.85 },
+  balanced: { aggression: 0.76, space: 1.92, headway: 0.085, trigger: 1.9, entry: 1.15 },
+  defensive: { aggression: 0.58, space: 2.08, headway: 0.12, trigger: 1.55, entry: 1.6 },
+});
 // Backward pass jauh di depan tetap konservatif: gigi di apex belum diketahui.
 // Tepat sebelum rem, gunakan torsi balik dari gigi/kecepatan NYATA agar AI tak
 // berkedip-kedip menekan rem yang tidak lagi diperlukan setelah downshift.
@@ -82,9 +93,9 @@ export class AIDriver {
   /**
    * @param track hasil createTrack()
    * @param physics BikePhysics yang dikendarai
-   * @param {{percent?:number, seed?:number, paceBias?:number, aggression?:number}} [opts]
+   * @param {{percent?:number, seed?:number, paceBias?:number, aggression?:number, style?:'aggressive'|'balanced'|'defensive'}} [opts]
    */
-  constructor(track, physics, { percent = 50, seed = 1, paceBias = 0, aggression = 0.7 } = {}) {
+  constructor(track, physics, { percent = 50, seed = 1, paceBias = 0, aggression, style } = {}) {
     this.track = track;
     this.p = physics;
     this.me = null; // entri rider milik Race (untuk mengenali diri sendiri di daftar lawan)
@@ -92,7 +103,10 @@ export class AIDriver {
     physics.auto = true;
     const rand = (this.rand = mulberry32(seed));
     this.paceBias = paceBias;
-    this.aggression = aggression;
+    this.style = Object.prototype.hasOwnProperty.call(STYLES, style) ? style
+      : aggression >= 0.86 ? 'aggressive' : aggression <= 0.66 ? 'defensive' : 'balanced';
+    this.tactics = STYLES[this.style];
+    this.aggression = aggression ?? this.tactics.aggression;
     this.cruise = false; // lap pendinginan setelah finish
     // Gaya pribadi: seberapa lebar lintasan dipakai + gelombang kecil yang beda tiap rider.
     this.lineScale = 0.94 + 0.06 * rand();
@@ -121,18 +135,27 @@ export class AIDriver {
   reset() {
     this.time = 0;
     this.clock = this.rand() * THINK_DT; // jadwal berpikir tiap rider tidak berbarengan
+    this.tacticClock = 0;
     this.T = 0; // offset lalu lintas yang sedang dijalani (m, relatif garis sendiri)
     this.dev = 0; // posisi lateral saat ini relatif garis balap dasar
+    this.intent = 'race'; // race / follow / defend / pass / hold
     this.passSide = 0; // -1 kiri, +1 kanan, 0 tidak sedang menyalip
-    this.passTimer = 0;
+    this.passTarget = null; // rider yang disalip; jangan lepas hanya karena keluar dari filter depan
+    this.passGoal = 0;
+    this.passAge = 0;
+    this.passNearestGap = Infinity;
+    this.holdGoal = 0;
     this.cooldown = 0;
+    this.near = []; // buffer pengamatan dipakai ulang; tidak dialokasikan per frame
+    this.nearCount = 0;
     this.fire = 0; // 0..1 semangat membalas setelah disalip
     this.fightTime = 0; // dtk sejak disalip; membatasi lamanya serangan balik
     this.rival = null;
     this.vFree = 0;
     this.cornerDir = 0;
+    this.cornerDist = Infinity;
     this.braking = false;
-    this.sideLo = -Infinity; // batas lateral karena motor yang sedang berdampingan
+    this.sideLo = -Infinity; // batas lateral nyata karena motor berdampingan
     this.sideHi = Infinity;
     this.input.throttle = this.input.brake = this.input.steer = 0;
   }
@@ -171,143 +194,289 @@ export class AIDriver {
   }
 
   // ---------------------------------------------------------------- Lalu lintas
-  /** Sisi (-1 kiri / +1 kanan) yang cukup lega untuk melewati lawan; 0 bila tidak ada. */
-  pickSide(oDev, oIndex) {
-    const { line, N, ds } = this.track;
-    let roomR = Infinity;
-    let roomL = Infinity;
-    for (let x = 0; x <= 48; x += 12) {
-      const i = (oIndex + Math.round(x / ds)) % N;
-      const d = clamp(line[i] + oDev, -EDGE, EDGE);
-      roomR = Math.min(roomR, EDGE - d);
-      roomL = Math.min(roomL, EDGE + d);
+  /** Arah dan jarak tikungan berikutnya diketahui SEBELUM keputusan traffic. */
+  previewCorner() {
+    const { k, N, ds } = this.track;
+    this.cornerDir = 0;
+    this.cornerDist = Infinity;
+    for (let x = 0; x < 170; x += ds * 4) {
+      const i = (this.p.loc.i + Math.round(x / ds)) % N;
+      if (Math.abs(k[i]) > 0.006) {
+        this.cornerDir = Math.sign(k[i]);
+        this.cornerDist = x;
+        break;
+      }
     }
-    const need = SEP_PASS - 0.3;
-    // Sisi yang sudah dipilih dipertahankan; bila tertutup, salipan dibatalkan (bukan pindah sisi mendadak).
-    if (this.passSide) return (this.passSide > 0 ? roomR : roomL) >= need ? this.passSide : 0;
-    const here = Math.sign(this.dev - oDev);
-    const score = (side, room) =>
-      (room >= need ? 0 : -100) + 0.2 * Math.min(room, 6) +
-      (side === this.cornerDir ? 1.3 * this.aggression : 0) + (side === here ? 0.6 : 0);
-    const r = score(1, roomR);
-    const l = score(-1, roomL);
-    if (Math.max(r, l) < -50) return 0;
-    return r >= l ? 1 : -1;
   }
 
-  /** Tentukan offset lalu lintas yang diinginkan + batas kecepatan karena motor di depan. */
-  traffic(riders, own0) {
-    const { p, track } = this;
-    const { length } = track;
-    const v = p.v;
-    const s0 = p.loc.s;
-    const fight = this.fire > 0.05 && !this.cruise;
-    const look = clamp(14 + v * 0.55, 18, 70);
-    let want = own0; // posisi yang diinginkan relatif garis dasar; default = garis sendiri
-    let vCap = Infinity;
-    let lo = -Infinity;
-    let hi = Infinity;
-    let blocker = null;
-    let bGap = Infinity;
-    let bDev = 0;
-    let rivalAhead = null;
-    this.sideLo = -Infinity;
-    this.sideHi = Infinity;
-    let rivalGap = 0;
-    let rivalDev = 0;
+  /** Empat lawan diamati sekali per siklus kontrol; buffer dipakai ulang. */
+  sense(riders) {
+    const { p, track, near } = this;
+    let count = 0;
+    for (const rider of riders ?? []) {
+      if (rider === this.me || rider.physics === p) continue;
+      const q = rider.physics;
+      let gap = q.loc.s - p.loc.s;
+      if (gap > track.length / 2) gap -= track.length;
+      else if (gap < -track.length / 2) gap += track.length;
+      if (rider === this.rival) {
+        if (gap < -8 || gap > 90) this.fire = Math.min(this.fire, 0.35);
+        else if (gap > 0 && gap < 35 && this.fire > 0 && this.fightTime < 30) this.fire = Math.max(this.fire, 0.7);
+      }
+      if (gap < -80 || gap > 220 || Math.abs(q.loc.d) > HALF_WIDTH + 2.5) continue;
+      const o = near[count] ?? (near[count] = {});
+      o.rider = rider;
+      o.gap = gap;
+      o.s = q.loc.s;
+      o.d = q.loc.d;
+      o.dev = q.loc.d - this.baseLine(q.loc.s);
+      o.v = q.v;
+      // Error arah laju terhadap tangent, BUKAN sudut rebah: positif berarti bergerak kiri.
+      // Prediksi singkat dibatasi supaya tidak mengekstrapolasi manuver selamanya.
+      o.dVel = clamp(-q.v * Math.sin(q.headingError()), -3.5, 3.5);
+      o.accel = clamp(q.accel || 0, -7, 4);
+      count++;
+    }
+    this.nearCount = count;
+  }
 
-    for (const o of riders) {
-      if (o === this.me) continue;
-      const q = o.physics;
-      let g = q.loc.s - s0;
-      if (g > length / 2) g -= length;
-      else if (g < -length / 2) g += length;
-      if (o === this.rival) {
-        // Sudah membalas (rival tertinggal) atau rival terlalu jauh: semangatnya mereda lebih cepat.
-        if (g < -8 || g > 90) this.fire = Math.min(this.fire, 0.35);
-        // Selama rival masih dalam jangkauan, serangan tidak kendur; dibatasi ±30 dtk agar
-        // tidak menjadi rubber band: setelah itu AI kembali ke kemampuan aslinya.
-        else if (g > 0 && g < 35 && this.fire > 0 && this.fightTime < 30) this.fire = Math.max(this.fire, 0.7);
-        if (g > SIDE_ZONE && g < 55) {
-          rivalAhead = o;
-          rivalGap = g;
-          rivalDev = q.loc.d - this.baseLine(q.loc.s);
+  predictedGap(o, t) {
+    return o.gap + (o.v - this.p.v) * t
+      + 0.5 * (o.accel - clamp(this.p.accel || 0, -7, 4)) * t * t;
+  }
+
+  predictedD(o, t) {
+    // Lawan AI cenderung meneruskan racing line; pemain manusia tidak diasumsikan
+    // mengejar garis itu. Keduanya tetap diproyeksikan dari heading terukur.
+    const line = o.rider.driver ? this.baseLine(o.s + o.v * t) + o.dev : o.d;
+    return line + o.dVel * Math.min(t, 0.5);
+  }
+
+  /** Periksa seluruh lintasan perpindahan jalur, bukan hanya lebar di sisi blocker. */
+  corridor(goal, target = null) {
+    const { p, near, nearCount, tactics } = this;
+    let edge = Infinity;
+    for (let x = 0; x <= 60; x += 12) {
+      edge = Math.min(edge, EDGE - Math.abs(this.baseLine(p.loc.s + x) + goal));
+    }
+    if (edge < 0.15) return { clear: false, reason: 'edge', score: -Infinity };
+
+    const grip = Math.min(1, Math.abs(p.latAccel) / LAT_MAX);
+    const move = clamp(Math.abs(goal - this.dev) / (2.9 * (1 - 0.6 * grip)) + 0.3, 0.55, 2.5);
+    const catchTime = target ? (target.gap + PASS_CLEAR) / Math.max(2, p.v - target.v) : 0;
+    const horizon = clamp(Math.max(1.2, move + 0.3, catchTime + 0.15), 1.2, 2.7);
+    let occupied = 0;
+    for (let j = 0; j <= 8; j++) {
+      const t = (horizon * j) / 8;
+      const myDev = lerp(this.dev, goal, clamp(t / move, 0, 1));
+      const myD = this.baseLine(p.loc.s + p.v * t) + myDev;
+      for (let i = 0; i < nearCount; i++) {
+        const o = near[i];
+        const g = this.predictedGap(o, t);
+        const lateral = Math.abs(myD - this.predictedD(o, t));
+        // Panjang motor 2,1 m + buffer saat mulai/selesai menyilang lajur.
+        if (Math.abs(g) < 4.1 && lateral < tactics.space - 0.06) {
+          return { clear: false, reason: o === target ? 'target' : 'traffic', score: -Infinity };
+        }
+        // Lajur yang ditempati motor lain di DEPAN tidak harus terlarang selamanya,
+        // tetapi kalah menarik dibanding lajur kosong. Kontrol laju menangani sisanya.
+        if (j === 6 && o !== target && g > 3 && g < 28 && lateral < tactics.space + 0.6) {
+          occupied += (28 - g) * 0.11;
         }
       }
-      // Motor yang jauh lebih lambat (atau berhenti) harus terlihat dari jauh: ±2,6 dtk sebelum kontak.
-      if (g < -SIDE_ZONE || g > Math.max(look, Math.min(220, (v - q.v) * 2.6 + 8))) continue;
-      if (Math.abs(q.loc.d) > HALF_WIDTH + 2.5) continue; // di luar lintasan: bukan halangan
-      const oDev = q.loc.d - this.baseLine(q.loc.s);
-      if (g < SIDE_ZONE) {
-        // Berdampingan: kecepatan tinggi menuntut sedikit ruang ekstra karena
-        // lean/yaw bermomentum; bukan menarik posisi motor keluar dari fisika.
-        const room = SEP_SIDE + Math.min(0.32, v * 0.005);
-        const side = this.dev !== oDev ? Math.sign(this.dev - oDev) : this.passSide || 1;
-        if (side > 0) lo = Math.max(lo, oDev + room);
-        else hi = Math.min(hi, oDev - room);
-        // Batas yang sama dalam posisi lintasan sebenarnya, dipakai langsung oleh kemudi:
-        // racing line yang menyeberang tidak boleh menarik AI ke badan motor di sebelahnya.
-        // Gerak samping motor itu 0,3 dtk ke depan ikut diperhitungkan.
-        const drift = -q.v * Math.sin(q.headingError()) * 0.3;
-        if (side > 0) this.sideLo = Math.max(this.sideLo, q.loc.d + room + Math.max(0, drift));
-        else this.sideHi = Math.min(this.sideHi, q.loc.d - room + Math.min(0, drift));
-        // Masih segaris dengan motor yang sedikit di depan (belum benar-benar berdampingan):
-        // jangan menabrak buritannya selagi bergeser ke samping.
-        if (g > 1.6 && Math.abs(this.dev - oDev) < 0.8) vCap = Math.min(vCap, q.v + (g - 2.7) * 2);
-      } else if (g < bGap && (Math.abs(oDev - this.dev) < 1.7 || Math.abs(oDev - (own0 + this.T)) < 1.5)) {
-        blocker = o;
-        bGap = g;
-        bDev = oDev;
+    }
+    return { clear: true, score: Math.min(edge, 3) * 0.35 - occupied };
+  }
+
+  /** Sisi yang aman dan tidak memotong rider belakang / rider lain di lajur tujuan. */
+  pickSide(blocker) {
+    let best = null;
+    for (const side of [-1, 1]) {
+      const goal = blocker.dev + side * (this.tactics.space + 0.18);
+      const path = this.corridor(goal, blocker);
+      if (!path.clear) continue;
+      const score = path.score
+        + (side === Math.sign(this.dev - blocker.dev) ? 0.65 : 0)
+        + (side === this.cornerDir && this.cornerDist < 110 ? 1.1 * this.aggression : 0);
+      if (!best || score > best.score) best = { side, goal, score };
+    }
+    return best;
+  }
+
+  /** Strategi 8 Hz: satu target/sisi salipan sampai benar-benar terlewati. */
+  decide(own0) {
+    const { near, nearCount, p } = this;
+    if (this.passTarget) {
+      let target = null;
+      for (let i = 0; i < nearCount; i++) if (near[i].rider === this.passTarget) target = near[i];
+      if (target && target.gap >= -PASS_CLEAR - 0.02 * p.v && target.gap < 90) {
+        this.passAge += TACTIC_DT;
+        this.passNearestGap = Math.min(this.passNearestGap, target.gap);
+        // Lawan sudah menarik jarak belasan meter dan kini lebih cepat: itu
+        // bukan salipan yang masih berlangsung. Hentikan mengejar dari lajur luar.
+        const escaped = this.passAge > 4 && target.gap > Math.max(20, this.passNearestGap + 9)
+          && target.v >= p.v - 0.5;
+        // Bila sebelum berdampingan celah mendadak tertutup: tetap di sisi sekarang,
+        // batalkan serangan dan rem; JANGAN banting setir ke sisi lain.
+        const path = this.corridor(this.passGoal, target);
+        if (target.gap > SIDE_ZONE + 0.8 && (escaped || (!path.clear
+          && (path.reason !== 'target' || target.dVel * this.passSide > 0.7)))) {
+          this.holdGoal = this.dev;
+          this.intent = 'hold';
+          this.cooldown = escaped ? 2.5 : 0.9;
+          this.passTarget = null;
+          this.passSide = 0;
+          return;
+        }
+        // Bila hanya kecepatan tutup yang membuat prediksi tertabrak buritan,
+        // JANGAN buang sisi salip: rem sebentar hingga motor selesai bergeser.
+        const desired = target.dev + this.passSide * (this.tactics.space + 0.18);
+        if (this.corridor(desired, target).clear) {
+          this.passGoal += clamp(desired - this.passGoal, -0.22, 0.22);
+        }
+        this.intent = 'pass';
+        return;
+      }
+      // Belakang motor sudah clear (atau target jauh sekali): kembali bertahap,
+      // tetapi jangan menyilang ke lajur lain bila ditempati rider berikutnya.
+      this.passTarget = null;
+      this.passSide = 0;
+      this.holdGoal = this.dev;
+      this.intent = 'hold';
+      this.cooldown = 0.35;
+    }
+    if (this.intent === 'hold' && Math.abs(this.T) > 0.25 && !this.corridor(own0).clear) {
+      this.holdGoal = this.dev;
+      return;
+    }
+
+    let blocker = null;
+    let rear = null;
+    for (let i = 0; i < nearCount; i++) {
+      const o = near[i];
+      if (o.gap > SIDE_ZONE && o.gap < 85
+        && (Math.abs(o.dev - this.dev) < 1.65 || Math.abs(o.dev - own0 - this.T) < 1.5)) {
+        if (!blocker || o.gap < blocker.gap) blocker = o;
+      }
+      if (o.gap < -2 && o.gap > -28 && o.v > p.v + 3 && Math.abs(o.dev - this.dev) < 2.5) {
+        if (!rear || o.gap > rear.gap) rear = o;
       }
     }
 
     if (blocker && !this.cruise) {
-      const q = blocker.physics;
-      const closing = v - q.v;
-      const ttc = (bGap - 2.3) / Math.max(closing, 0.05); // dtk hingga menyentuh
-      const faster = this.vFree > q.v + (fight ? -0.5 : 0.8);
-      // Sisi yang lega untuk lewat (belum tentu langsung dipakai).
-      let side = 0;
-      if (faster && (this.passSide !== 0 || this.cooldown <= 0)) {
-        side = this.pickSide(bDev, q.loc.i);
-        if (!side && this.passSide) {
-          // Celah tertutup sebelum sempat sejajar: batalkan, coba lagi sebentar kemudian.
-          this.passSide = 0;
-          this.cooldown = fight ? 0.4 : 1;
+      // Saat mengikuti, laju aktual hampir sama dengan rider depan karena rem;
+      // gunakan laju bebas di lintasan untuk memutuskan KAPAN mencari celah.
+      const closing = Math.max(p.v, Math.min(this.vFree, p.v + 18)) - blocker.v;
+      const ttc = (blocker.gap - 3) / Math.max(closing, 0.1);
+      const fight = this.fire > 0.05;
+      const faster = this.vFree > blocker.v + (fight ? -0.5 : 0.8);
+      const trigger = ttc < this.tactics.trigger + (fight ? 0.35 : 0)
+        || blocker.gap < (fight ? 10 : 7);
+      const passTime = (blocker.gap + PASS_CLEAR) / Math.max(closing, 2);
+      // Jangan memulai perubahan lajur di titik rem bila tak sempat selesai
+      // sebelum entry; rider yang SUDAH sejajar tetap mempertahankan sisinya.
+      const entry = this.cornerDist < p.v * this.tactics.entry
+        && passTime * p.v > this.cornerDist - 6;
+      if (faster && trigger && !entry && this.cooldown <= 0) {
+        const choice = this.pickSide(blocker);
+        if (choice) {
+          this.passSide = choice.side;
+          this.passTarget = blocker.rider;
+          this.passGoal = choice.goal;
+          this.passAge = 0;
+          this.passNearestGap = blocker.gap;
+          this.intent = 'pass';
+          return;
         }
       }
-      const trigger = ttc < (fight ? 2.4 : 1.7) || bGap < (fight ? 9 : 6.5);
-      if (side && (this.passSide !== 0 || trigger)) {
-        if (side !== this.passSide) this.passTimer = 1.2;
-        this.passSide = side;
-        want = bDev + side * (fight ? SEP_PASS - 0.15 : SEP_PASS);
-      } else if (faster && bGap < 42 && this.cornerDir === 0) {
-        // Trek lurus dan belum cukup dekat: tempel di belakangnya untuk slipstream.
-        want = lerp(own0, bDev, 0.85);
-      }
-      // Selama belum ada ruang di samping, kecepatan dibatasi oleh motor di depan. Bila ada
-      // sisi yang lega, AI dibiarkan mendekat membawa momentum (itulah cara menyalip); bila
-      // tidak, ia menjaga jarak ikut yang wajar.
-      if (Math.abs(this.dev - bDev) < 1.25) {
-        const gMin = side ? 2.9 + 0.03 * v : fight ? 3.6 + 0.05 * v : 4.2 + 0.08 * v;
-        vCap = q.v + clamp((bGap - gMin) * 1.5, -5, side ? 14 : 10);
-        // Tanpa celah untuk lewat, selisih kecepatan besar harus sudah direm dari jauh. Begitu
-        // juga saat pelan (mis. motor mogok di grid): motor sulit bergeser ke samping di
-        // kecepatan rendah, jadi AI mendekat dengan kecepatan yang masih bisa dihentikan.
-        if (!side || v < 14) vCap = Math.min(vCap, Math.sqrt(q.v * q.v + 15 * Math.max(0, bGap - gMin)));
-      }
-    } else if (blocker) {
-      // Lap pendinginan: cukup jaga jarak.
-      vCap = blocker.physics.v + clamp((bGap - 8) * 1.2, -5, 4);
+      // Ikuti buritan di lurus (slipstream), bukan ganti jalur setiap frame.
+      this.holdGoal = faster && blocker.gap < 42 && this.cornerDir === 0
+        ? lerp(own0, blocker.dev, 0.8) : own0;
+      this.intent = 'follow';
+    } else if (rear) {
+      // Pertahankan jalur ketika rider lebih cepat mendekat dari belakang;
+      // jangan menutup pintu pada detik terakhir dengan kembali ke racing line.
+      this.holdGoal = this.dev;
+      this.intent = 'defend';
     } else {
-      if (this.passTimer <= 0) this.passSide = 0;
-      // Baru disalip dan rival ada di depan pada lajur lain: masuk ke slipstream-nya di trek lurus.
-      if (fight && rivalAhead && this.cornerDir === 0 && rivalGap < 45) want = lerp(own0, rivalDev, 0.85);
+      this.holdGoal = own0;
+      this.intent = 'race';
+      if (this.fire > 0.05 && this.cornerDir === 0) {
+        for (let i = 0; i < nearCount; i++) {
+          const o = near[i];
+          if (o.rider === this.rival && o.gap > SIDE_ZONE && o.gap < 45) {
+            this.holdGoal = lerp(own0, o.dev, 0.8);
+            this.intent = 'follow';
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  /** Keselamatan 40 Hz: semua rider depan, samping, dan belakang, bukan satu blocker. */
+  traffic(own0) {
+    const { p, near, nearCount } = this;
+    const v = p.v;
+    let want = this.intent === 'pass' ? this.passGoal
+      : this.intent === 'race' ? own0 : this.holdGoal;
+    let vCap = Infinity;
+    this.sideLo = -Infinity;
+    this.sideHi = Infinity;
+    const room = SEP_SIDE + Math.min(0.32, v * 0.005);
+    for (let i = 0; i < nearCount; i++) {
+      const o = near[i];
+      const delta = this.dev - o.dev;
+      // Motor di belakang >1,6 m belum berdampingan: jangan banting setir
+      // melawan racing line di apex untuk memberi ruang pada penyalip yang jauh.
+      if (o.gap > -1.6 && o.gap < 2.4 && Math.abs(delta) > 0.5 && Math.abs(delta) < 3.6) {
+        const drift = clamp(o.dVel * 0.25, -0.6, 0.6);
+        if (delta > 0) this.sideLo = Math.max(this.sideLo, Math.min(EDGE - 0.15, o.d + room + Math.max(0, drift)));
+        else this.sideHi = Math.min(this.sideHi, Math.max(-EDGE + 0.15, o.d - room + Math.min(0, drift)));
+        // Perpindahan MENDADAK ke badan motor kita saat sejajar tidak bisa
+        // diselesaikan dengan setir penuh; beri mereka jalan secara longitudinal.
+        const intentionalCut = !o.rider.driver || (o.rider.driver.intent === 'pass'
+          && o.rider.driver.passSide === Math.sign(p.loc.d - o.d));
+        if (intentionalCut && Math.sign(p.loc.d - o.d) * o.dVel > (o.rider.driver ? 3.2 : 2.6)
+          && Math.abs(p.loc.d - o.d) < room + 0.9) {
+          vCap = Math.min(vCap, Math.max(0, o.v - 5));
+        }
+      }
+    }
+    // Jika diapit dan tidak ada ruang cukup, tetap di lajur sekarang, jangan
+    // mengejar titik tengah yang meloncat atau berusaha menembus rider samping.
+    if (this.sideLo > this.sideHi) want = this.dev;
+    else {
+      const base = this.baseLine(p.loc.s);
+      want = clamp(want, this.sideLo - base, this.sideHi - base);
     }
 
-    // Motor yang berdampingan membatasi ke mana boleh bergeser.
-    if (lo > hi) want = (lo + hi) / 2;
-    else want = clamp(want, lo, hi);
+    for (let i = 0; i < nearCount; i++) {
+      const o = near[i];
+      if (o.gap < 1.5) continue; // yang di belakang tidak menyebabkan rem mendadak
+      const closing = v - o.v;
+      const look = Math.max(14 + v * 0.55, Math.min(220, closing * 2.6 + 8));
+      if (o.gap > look) continue;
+      const t = clamp((o.gap - 3) / Math.max(0.5, closing), 0, 2.2);
+      // Lean dan yaw punya inersia: perubahan T bukan perpindahan posisi instan.
+      // Sisakan ±0,45 dtk sebelum menganggap motor berhasil mengisi lajur tujuan.
+      const rate = 2.1 * (1 - 0.45 * Math.min(1, Math.abs(p.latAccel) / LAT_MAX));
+      const myDev = this.dev + clamp(want - this.dev,
+        -rate * Math.max(0, t - 0.45), rate * Math.max(0, t - 0.45));
+      const myD = this.baseLine(p.loc.s + v * t) + myDev;
+      const side = Math.abs(myD - this.predictedD(o, t));
+      const passing = o.rider === this.passTarget && this.passSide !== 0;
+      // Bebaskan gas bila benar-benar sudah berada di lajur salip. Sebelum
+      // berpindah, hitung jarak rem sampai motor depan, bukan kecepatan fiktif.
+      if ((o.gap > SIDE_ZONE && side < (passing ? this.tactics.space - 0.05 : 1.3))
+        || (o.gap > 1.7 && closing > 1.5 && side < room + 0.05)
+        || (o.gap > 1.7 && side < 0.75)) {
+        const gMin = 3.6 + v * this.tactics.headway;
+        const follow = o.v + clamp((o.gap - gMin) * 1.5, -5, 10);
+        const stopping = Math.sqrt(o.v * o.v + 15 * Math.max(0, o.gap - gMin));
+        vCap = Math.min(vCap, Math.max(0, follow), stopping);
+      }
+    }
     return { want, vCap };
   }
 
@@ -319,7 +488,6 @@ export class AIDriver {
     const s0 = p.loc.s;
     const i0 = p.loc.i;
     const dt = THINK_DT;
-    this.passTimer = Math.max(0, this.passTimer - dt);
     this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.fire > 0) {
       this.fightTime += dt;
@@ -328,7 +496,14 @@ export class AIDriver {
 
     this.dev = p.loc.d - this.baseLine(s0);
     const own0 = this.own(s0);
-    const { want, vCap } = riders ? this.traffic(riders, own0) : { want: own0, vCap: Infinity };
+    this.previewCorner();
+    this.sense(riders);
+    this.tacticClock -= dt;
+    if (this.tacticClock <= 0) {
+      this.tacticClock += TACTIC_DT;
+      this.decide(own0);
+    }
+    const { want, vCap } = riders ? this.traffic(own0) : { want: own0, vCap: Infinity };
 
     // Offset bergeser dengan laju terbatas; makin pelan saat ban sedang dipakai penuh untuk menikung.
     const gripUse = Math.min(1, Math.abs(p.latAccel) / LAT_MAX);
@@ -351,7 +526,6 @@ export class AIDriver {
     const e0 = this.dev - own0 - this.T;
     const kMove = (0.6 * Math.abs(e0)) / (lam * lam); // kelengkungan tambahan karena pindah lajur
     const { kk, vc, vp } = this;
-    let cornerDir = 0;
     for (let j = 0; j <= n; j++) {
       const i = (i0 + j * PLAN_STEP) % N;
       const x = j * dx;
@@ -368,9 +542,7 @@ export class AIDriver {
       const curv = Math.abs(lineK[i] * (1 - w) + lane * w) + kMove * e;
       kk[j] = curv;
       vc[j] = Math.sqrt(aLat / Math.max(curv, 1e-4)) * this.noise(s);
-      if (!cornerDir && x < 170 && Math.abs(kc) > 0.006) cornerDir = Math.sign(kc);
     }
-    this.cornerDir = cornerDir;
 
     // ---- Backward pass: kecepatan tertinggi yang masih bisa direm untuk tiap titik di depan
     vp[n] = vc[n];
@@ -404,15 +576,19 @@ export class AIDriver {
     // BRAKE_BAND m/s), dan baru dilepas setelah rencana tidak lagi meminta melambat. Pita
     // yang sempit membuat rem berkedip: tiap turun gigi (engine brake melonjak) motor jatuh
     // di bawah kurva lalu rem dilepas-tekan lagi, dan pembalap terlihat mengangguk-angguk.
+    // Saat beringsut di belakang motor mogok, engine brake saja tidak akan
+    // menghentikan 0,3–0,8 m/s sebelum buritan: gunakan rem sungguhan.
+    const stopForTraffic = vCap < 1 && v > vCap + 0.05;
     this.braking = this.braking
-      ? over > -BRAKE_BAND && (ff > 0.03 || over > 0.2)
-      : over > 0.9 || (ff > 0.12 && over > -BRAKE_BAND * 0.75);
+      ? stopForTraffic || (over > -BRAKE_BAND && (ff > 0.03 || over > 0.2))
+      : stopForTraffic || over > 0.9 || (ff > 0.12 && over > -BRAKE_BAND * 0.75);
     // Zona rem: rencana sedang meminta melambat dan motor sudah dekat kurva pengereman.
     // Di sini gas tidak dibuka lagi (roll-off dulu, baru rem), jadi tidak ada gas-rem-gas.
     const zone = ff > 0.08 && v - this.vFree > -BRAKE_BAND - 0.6;
     if (this.braking) {
       const blend = ff > 0.03 ? clamp((over + BRAKE_BAND) / BRAKE_BAND, 0, 1) : 1;
       brake = clamp(ff * blend + Math.max(0, over - 0.2) * 0.4, 0, 1);
+      if (stopForTraffic) brake = Math.max(brake, clamp((over + 0.15) * 0.6, 0, 0.6));
     } else if (over <= 0.15 && !zone) {
       // Gas dibuka bertahap saat motor mulai tegak, seperti pembalap sungguhan di exit tikungan.
       const leanCap = lerp(1, prof.exit, clamp((gripUse - 0.55) / 0.4, 0, 1));
@@ -424,9 +600,9 @@ export class AIDriver {
     this.input.brake = throttle > 0 ? 0 : this.input.brake + (brake - this.input.brake) * 0.3;
   }
 
-  /** Jaga posisi lateral `d` di luar ruang motor yang berdampingan; di tengah bila diapit. */
+  /** Jaga jalur di samping rider lain tanpa melompat ke titik tengah saat diapit. */
   beside(d) {
-    if (this.sideLo > this.sideHi) return (this.sideLo + this.sideHi) / 2;
+    if (this.sideLo > this.sideHi) return this.p.loc.d;
     return clamp(d, this.sideLo, this.sideHi);
   }
 
@@ -455,7 +631,7 @@ export class AIDriver {
   read(dt, riders = null) {
     this.time += dt;
     this.clock -= dt;
-    if (this.clock <= 0) {
+    while (this.clock <= 0) {
       this.clock += THINK_DT;
       this.think(riders);
     }
