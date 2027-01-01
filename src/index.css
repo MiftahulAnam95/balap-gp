@@ -85,183 +85,32 @@ canvas {
   font-weight: 720;
 }
 
-/* Ukuran dasar untuk orientasi lain; di landscape tombol menjadi satu control deck. */
+/* Ukuran dasar kontrol kamera; media landscape memperkecil ikon, teks, dan bar. */
 .touch-camera .camera-switch svg { width: 24px; height: 24px; }
 .touch-camera .camera-switch span { font-size: 11px; }
+/* Ikon wheelie di tengah belok: target sentuh 44–48 px, tetap lebih kecil dari tombol belok. */
 .touch-wheelie svg { width: 23px; height: 23px; }
-/* Sebelum ada lap, Replay tetap disembunyikan di desktop seperti semula. */
-.hud-replay-action:disabled { display: none; }
 
 @media (orientation: landscape) and (pointer: coarse) {
-  /* Opasitas hanya pada bidang overlay, bukan ikon/teks atau hit-area tombol. */
-  :root {
-    --touch-overlay-dark: rgb(10 14 20 / 0.7);
-    --touch-overlay-light: rgb(244 242 236 / 0.7);
-    --touch-overlay-hot: rgb(255 69 30 / 0.7);
-    --touch-overlay-gas: rgb(53 199 118 / 0.7);
-  }
+  /* Kontrol PUTAR/KAMERA ringkas khusus ponsel landscape; orientasi lain tetap.
+     Retry fullscreen dan sinyal start mengikuti ukuran bar yang baru. */
+  .touch-camera { width: min(28vw, 9.25rem); height: 38px; border-radius: 12px; }
+  .touch-camera > button { height: 34px; border-radius: 9px; }
+  .touch-camera > button:not(.camera-switch) svg { width: 16px; height: 16px; }
+  .touch-camera > button:not(.camera-switch) span { font-size: 7px; }
+  .touch-camera .camera-switch { width: 44px; }
+  .touch-camera .camera-switch svg { width: 18px; height: 18px; }
+  .touch-camera .camera-switch span { font-size: 8px; }
 
-  /* Matte control deck: satu rail per fungsi, bukan enam kartu mengambang.
-     Warna baru muncul saat ditekan; tombol belok dan gas tetap besar untuk ibu jari. */
-  .touch-controls {
-    padding-right: max(12px, env(safe-area-inset-right));
-    padding-bottom: max(10px, env(safe-area-inset-bottom));
-    padding-left: max(12px, env(safe-area-inset-left));
+  .race-signals,
+  .race-toast {
+    top: calc(max(0.5rem, env(safe-area-inset-top)) + 3.8rem);
   }
-  .touch-steering,
-  .touch-brakes {
-    gap: 4px;
-    padding: 2px;
-    border: 1px solid rgb(244 242 236 / 0.22);
-    border-radius: 13px;
-    background: var(--touch-overlay-dark);
-    backdrop-filter: blur(9px);
-  }
-  .touch-brakes { gap: 0; }
-  .touch-pedals { gap: 8px; }
-  .touch-controls button {
-    gap: 3px;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
-    color: var(--color-paper);
-    box-shadow: none;
-    backdrop-filter: none;
-    transition: background-color 90ms ease, color 90ms ease;
-  }
-  .touch-controls button svg { width: 26px; height: 26px; stroke-width: 1.9; }
-  .touch-controls button span {
-    color: rgb(244 242 236 / 0.72);
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.055em;
-  }
-  /* Belok lebih pendek agar minimap mendapat ruang; target sentuh tetap ≥44px. */
-  .touch-controls .touch-turn { height: 64px; }
-  .touch-controls .touch-turn svg { width: 30px; height: 30px; }
-  .touch-controls .touch-wheelie {
-    border: 1px solid rgb(244 242 236 / 0.23);
-    border-radius: 9px;
-    background: rgb(244 242 236 / 0.07);
-  }
-  .touch-controls .touch-wheelie svg { width: 23px; height: 23px; }
-  .touch-brakes button + button { border-left: 1px solid rgb(244 242 236 / 0.16); }
-  .touch-controls .touch-gas {
-    border: 1px solid rgb(244 242 236 / 0.27);
-    border-radius: 13px;
-    background: var(--touch-overlay-dark);
-    backdrop-filter: blur(9px);
-  }
-  .touch-controls .touch-gas svg { width: 29px; height: 29px; }
-  .touch-controls button[data-pressed="true"] { background: var(--touch-overlay-light); color: var(--color-ink); }
-  .touch-controls button[data-pressed="true"] span { color: var(--color-ink); }
-  .touch-controls .touch-wheelie[data-pressed="true"],
-  .touch-controls .touch-brake[data-pressed="true"] { background: var(--touch-overlay-hot); color: #fff; }
-  .touch-controls .touch-brake[data-pressed="true"] span { color: #fff; }
-  .touch-controls .touch-gas[data-pressed="true"] { background: var(--touch-overlay-gas); color: var(--color-ink); }
-  .touch-controls button:focus-visible,
-  .touch-camera button:focus-visible,
-  .hud-actions button:focus-visible { outline: 2px solid var(--color-paper); outline-offset: 2px; }
-
-  /* Kamera: tiga target 44px, ikon saja. Tidak ada teks 7px yang tak terbaca. */
-  .touch-camera {
-    width: 160px;
-    height: 48px;
-    gap: 2px;
-    padding: 2px;
-    border-color: rgb(244 242 236 / 0.22);
-    border-radius: 13px;
-    background: var(--touch-overlay-dark);
-    opacity: 1;
-    box-shadow: none;
-    backdrop-filter: blur(9px);
-  }
-  .touch-camera > button {
-    min-width: 44px;
-    height: 44px;
-    gap: 0;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
-    color: var(--color-paper);
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-  .touch-camera > button span { display: none; }
-  .touch-camera > button svg { width: 21px; height: 21px; stroke-width: 1.9; }
-  .touch-camera .camera-switch {
-    width: 56px;
-    border: 0;
-    background: rgb(244 242 236 / 0.1);
-    color: var(--color-paper);
-  }
-  .touch-camera .camera-switch svg { width: 22px; height: 22px; }
-  .touch-camera > button:active,
-  .touch-camera .camera-switch[data-flash="true"] { background: var(--touch-overlay-light); color: var(--color-ink); }
-
-  /* Satu kolom di kiri: judul satu baris, aksi langsung di bawah kartu,
-     peta di bawah aksi, kemudian rail belok. Sejajar dengan safe area. */
-  .hud:not(.replay-hud) > div:first-child {
-    top: max(10px, env(safe-area-inset-top));
-    left: max(12px, env(safe-area-inset-left));
-  }
-  .hud:not(.replay-hud) .hud-session-card { width: 15.5em; padding-block: 0.6em; }
-  .hud:not(.replay-hud) .hud-session-heading { white-space: nowrap; }
-  /* "Afternoon Race · MotoGP" juga harus tetap di dalam kartu pada 480px. */
-  .hud.race-hud:not(.replay-hud) .hud-session-heading { font-size: 1em; }
-  .hud:not(.replay-hud) .hud-times { right: max(1.8em, env(safe-area-inset-right)); }
-  .hud:not(.replay-hud) .hud-instruments { right: max(10px, env(safe-area-inset-right)); }
-
-  /* Reset/Jeda/Replay tetap satu rail dengan target sentuh minimal 44px. */
-  .hud-actions {
-    position: static;
-    width: max-content;
-    margin-top: 6px;
-    padding: 2px;
-    flex-wrap: nowrap;
-    gap: 0;
-    border: 1px solid rgb(244 242 236 / 0.22);
-    border-radius: 10px;
-    background: var(--touch-overlay-dark);
-    font-size: 10px;
-    backdrop-filter: blur(9px);
-  }
-  .hud-actions button {
-    min-width: 52px;
-    min-height: 44px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--color-paper);
-    font-size: 10px;
-    font-weight: 650;
-    white-space: nowrap;
-  }
-  .hud-actions button + button { border-left: 1px solid rgb(244 242 236 / 0.17); }
-  .hud-actions button:active { background: var(--touch-overlay-light); color: var(--color-ink); }
-  .hud-actions button:disabled { color: var(--color-mute); cursor: not-allowed; }
-  .hud-actions .hud-replay-action:disabled { display: inline-flex; }
-
-  /* Lampu start berada di sela kamera dan rail aksi; di layar pendek
-     jangan sampai menutupi Replay/Jeda ketika hitungan mundur. */
-  .race-signals { top: calc(max(0.5rem, env(safe-area-inset-top)) + 50px); }
-  .race-toast { top: calc(max(0.5rem, env(safe-area-inset-top)) + 4rem); }
 
   .fullscreen-retry {
     top: max(0.5rem, env(safe-area-inset-top));
-    left: calc(50% + 88px);
-    width: 48px;
-    height: 48px;
-    border-color: rgb(244 242 236 / 0.22);
-    border-radius: 13px;
-    background: var(--touch-overlay-dark);
-    color: var(--color-paper);
-    box-shadow: none;
-    backdrop-filter: blur(9px);
+    left: calc(50% + min(14vw, 4.625rem) + 0.5rem);
   }
-  .fullscreen-retry svg { stroke-width: 1.9; }
-  .fullscreen-retry:active { background: var(--touch-overlay-light); color: var(--color-ink); }
 
   .game-panel {
     max-width: calc(clamp(285px, 46vw, 410px) + env(safe-area-inset-left));
@@ -277,17 +126,30 @@ canvas {
   .panel-help { display: none; }
 }
 
-/* Ponsel sempit: fullscreen berdampingan dengan minimap, bukan menutupi motor. */
+/* Pada layar sempit ikon retry pindah ke bawah kokpit agar tidak menabrak HUD. */
 @media (orientation: landscape) and (pointer: coarse) and (max-width: 600px) {
   .fullscreen-retry {
     top: auto;
-    left: max(12px, env(safe-area-inset-left));
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 82px);
-    transform: none;
+    left: 50%;
+    bottom: max(6.5rem, calc(env(safe-area-inset-bottom) + 6.5rem));
+    transform: translateX(-50%);
   }
 }
 
-/* Portrait dan replay mempertahankan peta semula. Posisi baru hanya gameplay landscape. */
+/* Kamera, lampu, ikon retry, dan pedal harus tetap muat di ponsel pendek. */
+@media (orientation: landscape) and (pointer: coarse) and (max-width: 520px) {
+  /* Pada landscape sangat sempit, retry duduk di bawah peta kiri-tengah. */
+  .fullscreen-retry { bottom: max(5.5rem, calc(env(safe-area-inset-bottom) + 5.5rem)); }
+}
+
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 300px) {
+  .touch-camera { height: 36px; }
+  .touch-camera > button { height: 32px; }
+  .race-signals,
+  .race-toast { top: calc(max(0.5rem, env(safe-area-inset-top)) + 3.3rem); }
+  .touch-controls button[aria-label="GAS"] { height: 80px; }
+}
+
 @media (pointer: coarse) {
   .hud-map {
     bottom: 170px;
@@ -297,76 +159,18 @@ canvas {
   }
 }
 
+/* Di landscape pendek peta tetap di lorong kiri-tengah, tidak menutupi HUD
+   maupun baris belok/wheelie. */
 @media (orientation: landscape) and (pointer: coarse) {
-  /* Peta tetap di tengah rail belok: tinggi belok 64px + rangka 6px + sela 8px.
-     Width dan bottom disesuaikan lagi untuk viewport lebih pendek. */
-  .hud:not(.replay-hud) .hud-map {
-    box-sizing: border-box;
-    width: clamp(90px, 16vh, 130px);
-    padding: 5px;
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 78px);
-    left: calc(max(12px, env(safe-area-inset-left)) + 111px);
-    border: 1px solid rgb(244 242 236 / 0.22);
-    border-radius: 12px;
-    background: var(--touch-overlay-dark);
-    backdrop-filter: blur(7px);
-    transform: translateX(-50%);
-    transform-origin: bottom center;
-  }
-  .hud:not(.replay-hud) .hud-map svg { display: block; width: 100%; height: auto; }
+  .hud-map { left: clamp(160px, 27vw, 230px); }
 }
 
-@media (orientation: landscape) and (pointer: coarse) and (max-width: 700px) {
-  /* Rail 58px (belok 52px + rangka) dengan sela 8px menuju peta. */
-  .touch-controls .touch-turn { height: 52px; }
-  .hud:not(.replay-hud) .hud-map {
-    left: calc(max(12px, env(safe-area-inset-left)) + 93px);
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 66px);
-  }
-}
-
+/* Di layar landscape pendek, sisakan ruang antara kamera/peta dan tombol belok. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 340px) {
-  .hud:not(.replay-hud) { font-size: 9px; }
-  .hud:not(.replay-hud) .hud-session-card { padding-block: 0.55em; }
-  .touch-controls .touch-turn { width: 64px; height: 48px; }
-  .touch-controls .touch-wheelie { width: 44px; height: 44px; }
-  .touch-controls .touch-brake { width: 54px; height: 64px; }
-  .touch-controls .touch-gas { width: 64px; height: 80px; }
-  .hud:not(.replay-hud) .hud-map {
-    left: calc(max(12px, env(safe-area-inset-left)) + 93px);
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 59px);
-    width: 82px;
-    padding: 4px;
+  .hud-map {
+    bottom: 144px;
+    transform: scale(0.6);
   }
-  .hud:not(.replay-hud) .hud-times > div.slab { display: none; }
-  /* 5 lampu tetap berdiameter ~21px, tetapi bingkai masuk di antara kamera
-     48px dan aksi sesi pada layar setinggi 280–340px. */
-  .race-signals > [role="img"] { gap: 4px; padding: 4px 7px 5px; }
-  .race-signals > div:last-child { padding-block: 2px; font-size: 2.6em; line-height: 1; }
-  .fullscreen-retry { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 73px); }
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 300px) {
-  /* Ruang untuk empat baris di 280px tanpa menurunkan target sentuh di bawah 44px. */
-  .hud:not(.replay-hud) .hud-session-card { padding-block: 0.35em; }
-  .hud-actions { margin-top: 4px; }
-  .touch-controls .touch-turn { height: 44px; }
-  .hud:not(.replay-hud) .hud-map {
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 55px);
-    width: 56px;
-    padding: 3px;
-  }
-  .hud:not(.replay-hud) .hud-instruments {
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 84px);
-    scale: 0.5;
-  }
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (max-width: 440px) {
-  .touch-controls .touch-turn { width: 56px; }
-  .touch-controls .touch-brake { width: 50px; }
-  .touch-controls .touch-gas { width: 58px; }
-  .hud:not(.replay-hud) .hud-map { left: calc(max(12px, env(safe-area-inset-left)) + 85px); }
 }
 
 @keyframes toast-in {
