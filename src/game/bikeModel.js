@@ -10,6 +10,7 @@ import { RiderPaint, findRider } from './riders.js';
 import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
+import { stepVisualSteer } from './steerPresentation.js';
 import { MENU_STAGE } from './menuStage.js';
 import { selectHelmetContactHeight, softenTopSurface } from './topSurface.js';
 
@@ -471,7 +472,8 @@ export class BikeModel {
       ...this.chassis.children.filter((o) => o !== this.rider),
     ];
     this.pose = { hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0, tuck: 0, brake: 0, look: 0,
-      legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0, headPitch: undefined, headPitchVelocity: 0 };
+      visualSteer: 0, legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0,
+      headPitch: undefined, headPitchVelocity: 0 };
     this.presenting = false;
     this.presentClock = 0;
     this.standScratch = {
@@ -1176,7 +1178,7 @@ export class BikeModel {
   resetAnimation() {
     Object.assign(this.pose, {
       hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0,
-      tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0,
+      tuck: 0, brake: 0, look: 0, visualSteer: 0, legWave: 0, legSide: 0, offFoot: 0,
       stand: 0, standVelocity: 0, headPitch: undefined, headPitchVelocity: 0,
     });
     this.footClock = this.gearKickT = this.seatOffset = this.torsoRelief = 0;
@@ -1247,10 +1249,13 @@ export class BikeModel {
 
     const slow = 1 - clamp(s.speed / 14, 0, 1);
     // Roda depan sedikit mengarah ke dalam tikungan (counter-steer + geometri kemudi).
+    // Ketukan pendek tidak membuat setang/grip berkedut tiap tombol dilepas.
+    // Pegas visual ini tidak mengubah lean, yaw, maupun input fisika; pada
+    // tikungan penuh ia cepat menyusul, sementara seek replay langsung snap.
+    pose.visualSteer = stepVisualSteer(pose.visualSteer, s.steer, dt, snapPose);
     // Wheelie: koreksi keseimbangan kecil hanya pada tampilan. Sudut yang sama
-    // menggerakkan setang, garpu/roda depan, dan grip aset sebelum IK tangan;
-    // arah/kemudi fisika tetap memakai s.steer asli.
-    const st = -s.steer * (0.05 + 0.2 * slow) - s.lean * 0.045
+    // menggerakkan setang, garpu/roda depan, dan grip aset sebelum IK tangan.
+    const st = -pose.visualSteer * (0.05 + 0.2 * slow) - s.lean * 0.045
       + wheelieSteerCorrection(s.wheelie, s.wheelR, s.lean);
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
@@ -1312,13 +1317,13 @@ export class BikeModel {
     if (snapPose) {
       pose.tuck = tuckT;
       pose.brake = brakeT;
-      pose.look = leanN * 0.85 + s.steer * 0.25;
+      pose.look = leanN * 0.85 + pose.visualSteer * 0.25;
     } else if (dt > 0) {
       // Begitu tuas rem ditarik, tuck dilepas lebih cepat dan badan langsung
       // bangun tegap (transisi tuck-in -> braking seperti pembalap asli).
       pose.tuck = damp(pose.tuck, tuckT, tuckT > pose.tuck ? 9 : brakeT > 0.08 ? 8.5 : 5, dt);
       pose.brake = damp(pose.brake, brakeT, 7.5, dt);
-      pose.look = damp(pose.look, leanN * 0.85 + s.steer * 0.25, 6, dt);
+      pose.look = damp(pose.look, leanN * 0.85 + pose.visualSteer * 0.25, 6, dt);
     }
     // Kaki lama pulang ke footpeg sebelum kaki sisi lawan lepas pada chicane.
     stepLegWavePose(pose, s.legWave, s.legSide, dt, snapPose);
@@ -1405,7 +1410,7 @@ export class BikeModel {
       - brake * BRAKE_POSE.headPitch + straight * 0.11 + stand * 0.45;
     this.head.rotation.set(
       stepWheelieHead(pose, headTarget, dt, snapPose),
-      clamp(-hang * 0.48 - s.steer * 0.1 - look * 0.08, -0.66, 0.66),
+      clamp(-hang * 0.48 - pose.visualSteer * 0.1 - look * 0.08, -0.66, 0.66),
       -hang * 0.46,
     );
 
