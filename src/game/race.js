@@ -163,6 +163,7 @@ export class Race {
       if (r.driver) {
         r.driver.cruise = false;
         r.driver.reset();
+        r.driver.armLaunch(); // lokasi grid ditetapkan; lurus dulu sebelum merge/racing line
       }
     });
     this.rank(false);

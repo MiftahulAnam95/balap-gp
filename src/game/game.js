@@ -1273,7 +1273,13 @@ export class Game {
       // Motor di belakang kamera tetap ada (bayangan, dan siap muncul saat menyusul atau saat
       // pemain menoleh), tetapi posenya tidak perlu halus.
       const every = v.v < 1 || ahead < -0.5 ? 4 : dist < 16 ? 1 : dist < 60 ? 2 : dist < 160 ? 3 : 5;
-      if (!fresh && (this.frameNo + i) % every !== 0) continue;
+      if (!fresh && (this.frameNo + i) % every !== 0) {
+        // IK rider/atlas mahal, tetapi seluruh motor tidak boleh rebah hanya
+        // pada frame ke-2/ke-4. Pakai lean dan suspensi fisika terinterpolasi
+        // di setiap refresh walau pembaruan pose detail dilewati.
+        rival.model.syncRoll(v);
+        continue;
+      }
       rival.fresh = false;
       v.speed = v.v;
       v.steer = q.steer;
