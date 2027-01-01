@@ -817,7 +817,12 @@ export class Game {
       model.groundY = THREE.MathUtils.damp(model.groundY, surfaceHeight(smp.surface), 25, fresh ? 1 : dt);
       const every = focus ? 1 : replayPoseInterval(this.camera, smp, dist, ahead);
       if (rival) rival.replayDt = fresh ? 0 : (rival.replayDt ?? 0) + dt;
-      if (!fresh && (this.frameNo + i) % every !== 0) continue;
+      if (!fresh && (this.frameNo + i) % every !== 0) {
+        // Pose/IK boleh hemat, tetapi nyala rem harus mengikuti sampel replay
+        // setiap frame, termasuk saat penonton berganti fokus atau kecepatan.
+        model.updateBrakeDisc(smp.brakeF, smp.discHeat);
+        continue;
+      }
       if (rival) rival.fresh = false;
       // Model yang muncul kembali atau dipilih lewat seek/cut HARUS langsung
       // cocok dengan sampel baru; dt=1 sebelumnya meninggalkan transisi/IK
@@ -1069,7 +1074,12 @@ export class Game {
       // Motor di belakang kamera tetap ada (bayangan, dan siap muncul saat menyusul atau saat
       // pemain menoleh), tetapi posenya tidak perlu halus.
       const every = v.v < 1 || ahead < -0.5 ? 4 : dist < 16 ? 1 : dist < 60 ? 2 : dist < 160 ? 3 : 5;
-      if (!fresh && (this.frameNo + i) % every !== 0) continue;
+      if (!fresh && (this.frameNo + i) % every !== 0) {
+        // Jangan biarkan piringan AI tetap berpijar 2–5 frame hanya karena
+        // solver pose rider sedang di-skip untuk motor yang lebih jauh.
+        rival.model.updateBrakeDisc(q.brakeF, q.discHeat);
+        continue;
+      }
       rival.fresh = false;
       v.speed = v.v;
       v.steer = q.steer;

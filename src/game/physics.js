@@ -52,6 +52,10 @@ export const OFF_TRACK_LEAN_CAP = {
 /** Runoff sengaja TIDAK dibatasi: hanya rumput & gravel yang membatasi rebah. */
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smooth = (v, a, b) => {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 const approach = (v, target, step) => (v < target ? Math.min(target, v + step) : Math.max(target, v - step));
 
 /** Kurva torsi ternormalisasi (1 = torsi puncak). */
@@ -332,13 +336,22 @@ export class BikePhysics {
     }
 
     const speedN = clamp(v / 92, 0, 1);
-    // Turn-in cepat & progresif, pick-up (kembali tegak) sedikit lebih tenang: karakter motor balap.
+    // Di exit/chicane, blend peredaman berdasarkan selisih sudut, bukan sakelar
+    // boolean saat target melewati sudut motor. Sakelar itu membuat percepatan
+    // roll tiba-tiba berubah tepat ketika motor ditegakkan atau berganti sisi.
+    const pickup = Math.max(
+      smooth(Math.abs(this.lean) - Math.abs(target), 0, 0.14),
+      smooth(-this.lean * target, 0, 0.1),
+    );
     let wn = 9.4 - 2.5 * speedN;
     wn *= 1 - 0.18 * brakeLoad;
+    // Gas di exit sedikit menahan pick-up agar bobot motor tidak terasa tersentak;
+    // saat masuk tikungan berikutnya pegas kembali ke respons turn-in biasa.
+    wn *= 1 - 0.08 * pickup * smooth(this.throttle, 0.25, 0.85);
     // Di permukaan lepas pegas lebih lembut & lebih teredam: perubahan sudut berjalan
     // pelan dan tidak memantul saat motor "diangkat" menuju batas lean kecil.
     wn *= 1 - 0.28 * this.offLean;
-    const zeta = (target * this.lean < 0 || Math.abs(target) < Math.abs(this.lean) ? 1.02 : 0.92) + 0.12 * this.offLean;
+    const zeta = 0.92 + 0.1 * pickup + 0.12 * this.offLean;
     this.leanRate += (wn * wn * (target - this.lean) - 2 * zeta * wn * this.leanRate) * dt;
     this.leanRate = clamp(this.leanRate, -3.1, 3.1);
     this.lean += this.leanRate * dt;
@@ -431,8 +444,14 @@ export class BikePhysics {
     this.updateSuspension(dt, surf, lat, input);
     this.wheelF += (nv / 0.3) * dt * (this.wheelie > 0.05 ? 0.98 : 1);
     this.wheelR += (nv / profile.rearRadius) * dt * (1 + this.wheelspin * 0.25) * (1 - 0.3 * this.brakeR);
-    const heat = this.brakeF * clamp(v / 55, 0, 1);
-    this.discHeat += (heat - this.discHeat) * dt * (heat > this.discHeat ? 1.1 : 0.55);
+    // Ini sinyal *nyala* piringan, bukan suhu fisik logam. Begitu tuas depan
+    // dilepas, padamkan meskipun tekanan rem fisika masih meluruh beberapa tick.
+    // Replay merekam sinyal ini sehingga tidak mewarisi pijar dari zona rem lama.
+    if (input.brake <= 0) this.discHeat = 0;
+    else {
+      const heat = this.brakeF * clamp(v / 55, 0, 1);
+      this.discHeat += (heat - this.discHeat) * (1 - Math.exp(-dt * (heat > this.discHeat ? 1.1 : 7)));
+    }
   }
 
   /**
