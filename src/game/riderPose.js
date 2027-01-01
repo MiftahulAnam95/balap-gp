@@ -9,17 +9,38 @@ const smooth = (x, a, b) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Pegas teredam kritis analitik: posisi dan laju tetap kontinu pada 30–120 Hz. */
+function followSpring(pose, key, velocityKey, target, rate, dt, limit = 1) {
+  if (!Number.isFinite(pose[key])) pose[key] = target;
+  // Antarsampel render target berubah sepanjang dt, bukan sudah berada di nilai
+  // ujung pada AWAL frame. Solusi analitik untuk target linier ini membuat
+  // shoulder/knee/balance punya fase sama pada 30/60/120 Hz dan replay 2x.
+  const targetKey = `${key}Target`;
+  const from = Number.isFinite(pose[targetKey]) ? pose[targetKey] : pose[key];
+  const slope = (target - from) / dt;
+  const velocity = pose[velocityKey] ?? 0;
+  const delta = pose[key] - from + (2 * slope) / rate;
+  const impulse = velocity - slope + rate * delta;
+  const decay = Math.exp(-rate * dt);
+  const position = target - (2 * slope) / rate + (delta + impulse * dt) * decay;
+  const nextVelocity = slope + (velocity - slope - impulse * rate * dt) * decay;
+  pose[key] = clamp(position, -limit, limit);
+  pose[velocityKey] = pose[key] !== position && nextVelocity * position > 0 ? 0 : nextVelocity;
+  pose[targetKey] = target;
+}
+
 /**
  * Badan pembalap tetap di sisi dalam saat membuka gas di exit, meski motor sudah
  * mulai ditegakkan. Pada chicane, kecepatan geser pinggul dibatasi dan diloloskan
  * lewat filter dua tingkat: tidak ada loncatan ketika target berganti sisi.
  * Mutasi state numerik ini tidak mengalokasikan objek baru pada setiap frame/AI.
  */
-export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false) {
+export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false, motion = null) {
   const leanN = clamp(lean / 1.05, -1, 1);
   if (snap) {
-    pose.hang = leanN;
-    pose.hangVelocity = 0;
+    pose.hang = pose.upperHang = pose.kneeHang = leanN;
+    pose.hangTarget = pose.upperHangTarget = pose.kneeHangTarget = leanN;
+    pose.hangVelocity = pose.upperVelocity = pose.kneeVelocity = 0;
     pose.hangLean = leanN;
     pose.exitHang = 0;
     return;
@@ -28,15 +49,27 @@ export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false) {
 
   const previous = pose.hangLean ?? leanN;
   const drive = smooth(throttle, 0.22, 0.7) * (1 - smooth(brake, 0.05, 0.3));
+  // Steer telah dihaluskan oleh BikePhysics. Kecepatan roll (atau selisih lean
+  // pada sampel replay) mengantisipasi perpindahan massa hanya saat motor
+  // benar-benar bergerak; dekat tegak, niat kemudi mengawali perpindahan sisi.
+  const speedGate = smooth(motion?.speed ?? 0, 2, 15);
+  const steer = clamp(motion?.steer ?? 0, -1, 1);
+  const rollRate = Number.isFinite(motion?.leanRate)
+    ? clamp(motion.leanRate / 1.05, -3, 3)
+    : clamp((leanN - previous) / dt, -3, 3);
+  const lead = rollRate * 0.068 * speedGate;
+  const nearUpright = 1 - smooth(Math.abs(leanN), 0.08, 0.62);
+  const intent = steer * 0.27 * speedGate * smooth(Math.abs(steer), 0.1, 0.55) * nearUpright;
+  const anticipation = clamp(lead + intent, -0.29, 0.29);
+  const reverse = speedGate * smooth(-steer * leanN, 0.03, 0.25);
   // Hanya saat motor sedang *keluar* tikungan sambil akselerasi, bukan saat
-  // pengereman/masuk tikungan. Simpan sedikit hang-off selama trek melurus.
+  // pengereman/masuk tikungan. Bila kemudi sudah mengarah ke chicane berikutnya,
+  // bonus hang-off lama harus memudar SEBELUM lean melintasi titik tegak.
   let exitTarget = 0;
   if (previous * leanN > 0 && Math.abs(leanN) < Math.abs(previous) && drive > 0) {
     const unwindRate = (Math.abs(previous) - Math.abs(leanN)) / dt;
-    // Bonus muncul bertahap setelah rider cukup masuk tikungan, tidak mulai
-    // mendadak ketika lean melintasi ambang tetap (terutama pada 30/120 Hz).
     exitTarget = Math.sign(leanN) * 0.42 * smooth(Math.abs(previous), 0.1, 0.35)
-      * smooth(unwindRate, 0.15, 1.2) * drive;
+      * smooth(unwindRate, 0.15, 1.2) * drive * (1 - reverse);
   }
   // Bonus hang-off lepas perlahan ketika lintasan melurus, tetapi memudar lebih
   // cepat secara kontinu saat chicane mulai menuju sisi sebaliknya. Tidak ada
@@ -44,19 +77,35 @@ export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false) {
   const oldExit = pose.exitHang ?? 0;
   const rising = smooth(Math.abs(exitTarget) - Math.abs(oldExit), 0, 0.08);
   const opposite = smooth(-oldExit * leanN, 0, 0.075);
-  const exitRate = 2.8 + 9.2 * rising + 11.2 * opposite;
+  const exitRate = 2.8 + 9.2 * rising + 11.2 * opposite
+    + 8 * speedGate * smooth(-oldExit * steer, 0.02, 0.25);
   pose.exitHang = exitTarget + (oldExit - exitTarget) * Math.exp(-exitRate * dt);
-  const target = clamp(leanN * (1 + 0.1 * drive) + pose.exitHang, -1, 1);
-  // Cascaded damping dengan batas kecepatan: peralihan kiri-kanan tidak
-  // memindahkan pinggul puluhan sentimeter dalam satu frame, termasuk pada 2x.
-  let remaining = dt;
-  while (remaining > 0) {
-    const step = Math.min(remaining, 1 / 30);
-    const desiredVelocity = clamp((target - pose.hang) * 8, -3, 3);
+  const target = clamp(leanN * (1 + 0.1 * drive) + pose.exitHang + anticipation, -1, 1);
+  // Pinggul / pantat tetap memiliki massa dan batas laju lateral di atas jok.
+  // Integrasikan target yang bergerak selama frame (bukan target ujung sepanjang
+  // frame) dalam sub-langkah fisika: chicane 30 Hz dan 120 Hz tidak beda fase.
+  const from = Number.isFinite(pose.hangTarget) ? pose.hangTarget : pose.hang;
+  const steps = Math.max(1, Math.ceil(dt * 120 - 1e-9));
+  const step = dt / steps;
+  for (let i = 1; i <= steps; i++) {
+    const currentTarget = from + (target - from) * (i / steps);
+    const desiredVelocity = clamp((currentTarget - pose.hang) * 8, -3, 3);
     pose.hangVelocity = desiredVelocity + ((pose.hangVelocity ?? 0) - desiredVelocity) * Math.exp(-14 * step);
     pose.hang = clamp(pose.hang + pose.hangVelocity * step, -1, 1);
-    remaining -= step;
   }
+  pose.hangTarget = target;
+
+  // Bahu mulai mengarah ke tikungan berikutnya, lalu pinggul membawa paha dan
+  // lutut melewati tengah. Beda antarbagian dibatasi di TARGET (bukan snap pada
+  // bone) supaya tangan IK tetap terjangkau dan panggul tidak tampak terlepas.
+  const upperAim = clamp(leanN + pose.exitHang * 0.9 + anticipation * 1.55, -1, 1);
+  const upperTarget = pose.hang + clamp(upperAim - pose.hang, -0.48, 0.48);
+  if (!Number.isFinite(pose.upperHang)) pose.upperHang = pose.hang;
+  followSpring(pose, 'upperHang', 'upperVelocity', upperTarget, 21, dt);
+  const kneeAim = clamp(leanN + pose.exitHang * 0.35 + anticipation * 1.25, -1, 1);
+  const kneeTarget = pose.hang + clamp(kneeAim - pose.hang, -0.38, 0.38);
+  if (!Number.isFinite(pose.kneeHang)) pose.kneeHang = pose.hang;
+  followSpring(pose, 'kneeHang', 'kneeVelocity', kneeTarget, 17, dt);
   pose.hangLean = leanN;
 }
 
@@ -66,7 +115,7 @@ export function stepLegWavePose(pose, target, side, dt, snap = false) {
   const nextSide = Math.sign(side || 0);
   if (snap || dt <= 0) {
     pose.legWave = wave;
-    if (nextSide) pose.legSide = nextSide;
+    if (snap || nextSide) pose.legSide = nextSide;
     return;
   }
   const changingSide = Boolean(nextSide && pose.legSide && nextSide !== pose.legSide);
@@ -115,6 +164,38 @@ export function stepWheelieRecovery(pose, pitch, dt, snap = false) {
     }
   }
   return pose.stand;
+}
+
+/**
+ * Pindahkan massa sedikit melawan yaw/lean terukur saat roda depan terangkat;
+ * pinggul juga maju beberapa cm ketika pitch naik. Tidak ada noise atau fase
+ * yang tidak berasal dari fisika. Roda, grip dan tangan tetap dikunci ke socket
+ * melalui IK; filter ini hanya menggerakkan akar pinggul/bahu.
+ */
+export function stepWheelieBalance(pose, state, correction, dt, snap = false) {
+  const pitch = state.wheelie ?? 0;
+  const stand = pose.stand ?? standingWheelieAmount(pitch);
+  const lean = clamp(state.lean ?? 0, -0.6, 0.6);
+  const yaw = clamp(state.yawRate ?? 0, -0.8, 0.8);
+  const target = stand > 0 ? stand * clamp(-1.25 * correction + 0.18 * lean + 0.12 * yaw, -0.28, 0.28) : 0;
+  // Replay hanya menyimpan pitch. Derivatif sampel interpolasi aman pada cut:
+  // snap selalu menghapus laju/target lama dan tidak membaca frame sebelumnya.
+  const pitchRate = Number.isFinite(state.wheelieVelocity)
+    ? clamp(state.wheelieVelocity, -1.05, 0.6)
+    : dt > 0 ? clamp((pitch - (pose.lastWheelie ?? pitch)) / dt, -1.05, 0.6) : 0;
+  const braceTarget = stand * clamp(0.026 * Math.max(0, pitchRate)
+    + 0.0015 * Math.max(0, state.accel ?? 0) - 0.005 * Math.max(0, -pitchRate), -0.01, 0.025);
+  if (snap || !Number.isFinite(pose.balance)) {
+    pose.balance = pose.balanceTarget = target;
+    pose.balanceVelocity = 0;
+    pose.brace = pose.braceTarget = braceTarget;
+    pose.braceVelocity = 0;
+  } else if (dt > 0) {
+    followSpring(pose, 'balance', 'balanceVelocity', target, 11, dt, 0.28);
+    followSpring(pose, 'brace', 'braceVelocity', braceTarget, 10, dt, 0.03);
+  }
+  if (dt > 0 || snap) pose.lastWheelie = pitch;
+  return pose.balance;
 }
 
 /**
