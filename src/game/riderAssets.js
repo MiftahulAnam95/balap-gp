@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
+import { fitHelmetPair } from './helmetSizing.js';
 import { createHelmetArms } from './riderHelmetArms.js';
 import { normalizeClass } from './classes.js';
 import { findRider } from './riders.js';
@@ -407,7 +408,9 @@ function loadShared(rider) {
   return Promise.all([
     loadModelOnce(suit), loadModelOnce(boots),
     loadModelOnce(head.helmet), loadModelOnce(head.visor),
-  ]).then(([suitScene, bootsScene, helmet, visor]) => ({ scenes: { suit: suitScene, boots: bootsScene, helmet, visor } }));
+  ]).then(([suitScene, bootsScene, helmet, visor]) => ({
+    helmetBrand, scenes: { suit: suitScene, boots: bootsScene, helmet, visor },
+  }));
 }
 
 /** Atlas dimuat sekali per rider, termasuk bila rider itu dipakai ulang di replay. */
@@ -441,6 +444,9 @@ export async function loadRiderAssets(rider = findRider()) {
   const boots = { scene: cloneSkinned(source.scenes.boots) };
   const helmet = { scene: cloneSkinned(source.scenes.helmet) };
   const visor = { scene: cloneSkinned(source.scenes.visor) };
+  // Hanya clone rider aktif yang diubah; source glTF dan helm merek lain tetap.
+  // Visor, probe kontak, dan titik kamera akan mengikuti ukuran baru ini.
+  const helmetScale = fitHelmetPair(helmet.scene, visor.scene, source.helmetBrand);
 
   const painted = (scene, kind, texture) => prepareScene(scene, kind, texture).map((material) => ({ material, kind }));
   const paintable = [
@@ -546,7 +552,7 @@ export async function loadRiderAssets(rider = findRider()) {
   helmet.scene.traverse((object) => {
     if (helmetCenter || !object.isMesh) return;
     object.geometry.computeBoundingBox();
-    helmetCenter = object.geometry.boundingBox.getCenter(new THREE.Vector3());
+    helmetCenter = object.geometry.boundingBox.getCenter(new THREE.Vector3()).multiplyScalar(helmetScale);
   });
   const restHelmetWorld = helmetAnchor ? suitRest.rest.get(helmetAnchor)?.worldQuaternion.clone() : null;
 
