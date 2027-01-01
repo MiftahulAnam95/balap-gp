@@ -37,7 +37,7 @@ function HoldButton({
   label,
   Icon,
   className = "",
-  activeClassName = "border-paper bg-paper text-ink",
+  activeClassName = "border-paper bg-paper/50 text-ink",
   iconOnly = false,
 }: {
   game: Game;
@@ -76,7 +76,7 @@ function HoldButton({
     <button
       type="button"
       aria-label={label}
-      className={`${BTN} ${className} ${active ? activeClassName : "border-white/25 bg-ink/65 text-paper"}`}
+      className={`${BTN} ${className} ${active ? activeClassName : "border-white/25 bg-ink/50 text-paper"}`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={down}
       onPointerUp={release}
@@ -224,7 +224,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
           <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
           <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine} iconOnly
             className="touch-wheelie h-12 w-12 max-[700px]:h-11 max-[700px]:w-11"
-            activeClassName="border-hot bg-hot text-paper" />
+            activeClassName="border-hot bg-hot/50 text-paper" />
           <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
         </div>
 
@@ -236,7 +236,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
             label="REM BLK"
             Icon={Disc2}
             className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-            activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
+            activeClassName="border-[#ff451e] bg-[#ff451e]/50 text-paper"
           />
           <HoldButton
             game={game}
@@ -244,7 +244,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
             label="REM DPN"
             Icon={Disc}
             className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-            activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
+            activeClassName="border-[#ff451e] bg-[#ff451e]/50 text-paper"
           />
           <HoldButton
             game={game}
@@ -252,7 +252,7 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
             label="GAS"
             Icon={Zap}
             className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16"
-            activeClassName="border-[#35c776] bg-[#35c776]/90 text-ink"
+            activeClassName="border-[#35c776] bg-[#35c776]/50 text-ink"
           />
         </div>
       </div>
