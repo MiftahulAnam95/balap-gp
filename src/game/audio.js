@@ -44,6 +44,9 @@ export class GameAudio {
     this.muted = false;
     this.ctx = null;
     this.classId = normalizeClass(classId);
+    this.wet = false;
+    this.rain = null;
+    this.wantRunning = false;
   }
 
   /** Ganti timbre tanpa membangun ulang AudioContext atau menambah oscillator. */
@@ -58,12 +61,29 @@ export class GameAudio {
     this.engPeak.frequency.setTargetAtTime(ENGINES[next].peakBase, this.ctx.currentTime, 0.05);
   }
 
+  /** Dua lapis hujan dibuat hanya untuk Wet Race, tidak membebani sesi kering. */
+  setCondition(condition) {
+    this.wet = condition === 'wet';
+    if (!this.ctx) return;
+    if (this.wet && !this.rain) {
+      this.rain = {
+        wash: this.noise('lowpass', 1050, 0.6, this.master),
+        patter: this.noise('bandpass', 2800, 0.7, this.master),
+      };
+    } else if (!this.wet && this.rain) {
+      const t = this.ctx.currentTime;
+      this.rain.wash.out.gain.setTargetAtTime(0, t, 0.15);
+      this.rain.patter.out.gain.setTargetAtTime(0, t, 0.15);
+    }
+  }
+
   /** Harus dipanggil dari interaksi pengguna. */
   start() {
     if (this.ctx) return this.resume();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const ctx = (this.ctx = new AC());
+    this.wantRunning = true;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.8;
     const comp = ctx.createDynamicsCompressor();
@@ -122,6 +142,7 @@ export class GameAudio {
     this.rough = this.noise('lowpass', 170, 1, this.master);
     // Rattle kerb berbagi karakter kasar gravel, dengan lapisan renyah tambahan.
     this.kerbRattle = this.noise('bandpass', 560, 0.9, this.master);
+    if (this.wet) this.setCondition('wet'); // kondisi dapat dipilih sebelum AudioContext aktif
   }
 
   noise(type, freq, q, dest) {
@@ -222,6 +243,10 @@ export class GameAudio {
       set(this.brake.out.gain, 0, 0.03);
       set(this.rough.out.gain, 0, 0.03);
       set(this.kerbRattle.out.gain, 0, 0.008);
+      if (this.rain) {
+        set(this.rain.wash.out.gain, 0, 0.1);
+        set(this.rain.patter.out.gain, 0, 0.1);
+      }
       return;
     }
     const doppler = mod?.doppler ?? 1;
@@ -266,6 +291,19 @@ export class GameAudio {
     const rib = 0.65 + 0.35 * Math.max(0, Math.sin(p.loc.s * 3.9));
     set(this.kerbRattle.out.gain, kerbSpeed * 0.6 * rib * gain, 0.01);
     set(this.kerbRattle.f.frequency, 480 + clamp(p.v, 0, 85) * 3, 0.025);
+
+    if (this.rain) {
+      // Guyuran berfrekuensi rendah tetap terdengar saat motor diam; lapisan
+      // tetesan lebih rapat saat melaju. Kamera TV di luar motor menangkap
+      // suasana hujan lebih luas, helmet cam mendengar tetesan lebih dekat.
+      const weather = this.wet ? 1 : 0;
+      const motion = clamp(p.v / 60, 0, 1);
+      const flutter = 0.96 + 0.04 * Math.sin(t * 2.1) * Math.sin(t * 4.7);
+      set(this.rain.wash.out.gain, weather * (0.07 + 0.025 * motion) * (mod?.external ? 1.15 : 0.85) * flutter, weather ? 0.25 : 0.12);
+      set(this.rain.patter.out.gain, weather * (0.055 + 0.035 * motion) * (mod?.external ? 0.85 : 1) * flutter, weather ? 0.25 : 0.12);
+      set(this.rain.wash.f.frequency, 950 + motion * 350, 0.15);
+      set(this.rain.patter.f.frequency, 2500 + motion * 600, 0.15);
+    }
   }
 
   /**
@@ -320,16 +358,33 @@ export class GameAudio {
   }
 
   suspend() {
-    this.ctx?.suspend();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.wantRunning = false;
+    // Pause dan Replay TV dapat berganti dalam frame yang sama. WebAudio memproses
+    // suspend/resume secara async; setelah suspend selesai, pulihkan jika pemain
+    // sudah memilih lanjut sebelum operasi lama itu sempat selesai.
+    void Promise.resolve(ctx.suspend()).then(() => {
+      if (this.ctx === ctx && this.wantRunning) this.resume();
+    }).catch(() => {});
   }
 
   resume() {
-    this.ctx?.resume();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.wantRunning = true;
+    // Panggil saat user activation masih ada, lalu koreksi jika pause yang lebih
+    // baru tiba sebelum resume lama selesai (mis. keluar fullscreen/Mode Foto).
+    void Promise.resolve(ctx.resume()).then(() => {
+      if (this.ctx === ctx && !this.wantRunning) this.suspend();
+    }).catch(() => {});
   }
 
   dispose() {
+    this.wantRunning = false;
     this.ctx?.close();
     this.ctx = null;
     this.rival = null;
+    this.rain = null;
   }
 }
