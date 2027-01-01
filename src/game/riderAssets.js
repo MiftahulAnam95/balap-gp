@@ -660,7 +660,7 @@ export async function loadRiderAssets(rider = findRider()) {
   const ID_Q = new THREE.Quaternion();
   const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
-  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, armStretch = 0, hang = 0, gearKick = null, surface = null }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, gearKick = null, surface = null }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -792,6 +792,16 @@ export async function loadRiderAssets(rider = findRider()) {
       // Protraksi bahu (clavicle) secara halus ke arah stang hanya bila tangan
       // hampir melewati jangkauan lengan; menjaga bahu tetap menempel alami pada dada.
       const clavicle = suit.scene.getObjectByName(`clavicle_${suffix}`);
+      // Saat wheelie buka tulang selangka dari dada ke arah luar-belakang.
+      // Gerakkan sendi (bukan mesh/lengan saja) sebelum IK: pergelangan tetap
+      // tepat di grip dan kedua sisi membuka simetris mengikuti tinggi roda.
+      if (clavicle && shoulderOpen > 0) {
+        const side = i === 0 ? 1 : -1;
+        const open = new THREE.Vector3(side * 0.033, 0.005, -0.04)
+          .multiplyScalar(shoulderOpen).applyQuaternion(frameQuaternion);
+        aimBone(clavicle, upper, shoulder.clone().add(open), temporary);
+        shoulder = upper.getWorldPosition(new THREE.Vector3());
+      }
       const reachNow = shoulder.distanceTo(wrist);
       // Saat mengerem lengan diizinkan meregang lebih jauh (0,96 -> 0,985 dari
       // panjang penuh) dan bahu hampir tidak ditarik maju: jarak bahu-pergelangan
