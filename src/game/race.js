@@ -66,28 +66,9 @@ export class Race {
     this.player = make(opts.player, playerPhysics, true);
     /** Pemain selalu di indeks 0; AI di indeks 1..n (urutan tetap untuk model 3D). */
     this.riders = [this.player];
-    // Tiap AI punya karakter: selisih laju kecil agar rombongan terurai alami, dan agresivitas.
-    const n = rivals.length;
-    // Siapa yang tercepat diacak per balapan, supaya jagoannya tidak selalu rider yang sama.
-    const pace = rivals.map((_, i) => i);
-    let h = Math.imul(this.seed, 0x85ebca6b) >>> 0;
-    for (let i = n - 1; i > 0; i--) {
-      h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
-      const j = h % (i + 1);
-      [pace[i], pace[j]] = [pace[j], pace[i]];
-    }
-    rivals.forEach((info, i) => {
-      const r = make(info, new BikePhysics(track, playerPhysics.classId), false);
-      const spread = n > 1 ? 1 - (2 * pace[i]) / (n - 1) : 0; // +1 (tercepat) .. -1
-      r.driver = new AIDriver(track, r.physics, {
-        percent: this.difficulty,
-        seed: this.seed * 7919 + i * 104729 + 13,
-        paceBias: spread * 0.014,
-        aggression: 0.55 + 0.45 * (((i * 7 + this.seed) % 5) / 4),
-      });
-      r.driver.me = r;
-      this.riders.push(r);
-    });
+    // Identitas rider tidak menentukan kemampuan; profil tiap AI dibuat ulang
+    // oleh reset(), termasuk ketika pemain menekan Ulangi balapan.
+    rivals.forEach((info) => this.riders.push(make(info, new BikePhysics(track, playerPhysics.classId), false)));
     this.order = this.riders.slice();
     this.events = [];
     this.reset();
@@ -97,7 +78,7 @@ export class Race {
   reset() {
     const { track, riders } = this;
     this.runs = (this.runs ?? 0) + 1;
-    let seed = (this.seed * 2654435761 + this.runs * 40503) >>> 0;
+    let seed = (Math.imul(this.seed, 2654435761) + Math.imul(this.runs, 40503)) >>> 0;
     const rand = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
@@ -121,6 +102,26 @@ export class Race {
       p.driver = new AIDriver(track, p.physics, { percent: this.autoPlayer, seed: this.seed + 4242 });
       p.driver.me = p;
     }
+    // Fisher-Yates memakai bit acak tinggi (bukan modulo bit rendah LCG). Setiap
+    // sesi, termasuk rematch, mengacak siapa yang unggul tanpa mengikat skill
+    // permanen pada nomor/nama rider. Kesulitan menu tetap pusat rentangnya.
+    const ai = riders.slice(1);
+    const ranks = ai.map((_, i) => i);
+    for (let i = ranks.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [ranks[i], ranks[j]] = [ranks[j], ranks[i]];
+    }
+    ai.forEach((r, i) => {
+      const spread = ai.length > 1 ? 1 - (2 * ranks[i]) / (ai.length - 1) : 0;
+      const skill = clamp(this.difficulty + spread * 4.5, 0, 100);
+      r.driver = new AIDriver(track, r.physics, {
+        percent: skill,
+        seed: (this.seed * 7919 + this.runs * 104729 + i * 40503 + 13) >>> 0,
+        paceBias: spread * 0.008,
+        aggression: 0.55 + rand() * 0.45,
+      });
+      r.driver.me = r;
+    });
     // "Kualifikasi": AI mengisi slot selain milik pemain; yang lebih cepat cenderung di depan,
     // dengan sedikit keberuntungan sehingga grid tidak selalu sama saat balapan diulang.
     const slots = [];

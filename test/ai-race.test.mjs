@@ -199,6 +199,28 @@ test('model rem AI cocok dengan fisika sungguhan', () => {
   assert.ok(model >= real * 0.98 && model < real * 1.25, `fisika ${real.toFixed(1)} m, model ${model.toFixed(1)} m`);
 });
 
+test('kemampuan dan gaya AI diundi lagi setiap race/rematch, bukan bawaan identitas rider', () => {
+  const track = createTrack('sentul');
+  const race = new Race(track, new BikePhysics(track), {
+    player: RIDERS[0], rivals: RIDERS.slice(1), laps: 1, difficulty: 75, seed: 12,
+  });
+  const fastest = new Set();
+  const profiles = [];
+  for (let run = 0; run < 16; run++) {
+    if (run) race.reset();
+    const drivers = race.riders.slice(1).map((r) => r.driver);
+    const biases = drivers.map((d) => d.paceBias);
+    assert.equal(new Set(biases).size, 4, 'setiap sesi memiliki sebaran kemampuan yang berbeda');
+    assert.equal(drivers.reduce((sum, d) => sum + d.percent, 0) / 4, 75, 'kesulitan menu adalah rerata kemampuan');
+    const winnerIndex = biases.indexOf(Math.max(...biases));
+    fastest.add(race.riders[winnerIndex + 1].info.id);
+    profiles.push(biases);
+    for (const d of drivers) assert.equal(d.me.driver, d);
+  }
+  assert.ok(fastest.size >= 3, 'tak ada rider yang selalu mendapatkan profil tercepat');
+  assert.ok(profiles.some((p) => p.some((bias, i) => bias !== profiles[0][i])), 'rematch mengacak ulang profil');
+});
+
 test('grid start: lima slot berjenjang di belakang garis, di atas aspal', () => {
   for (const id of TRACKS) {
     const track = createTrack(id);
@@ -309,8 +331,8 @@ test('Quick Race 100% mengalahkan pemain AI 85% dengan lap nyata, tanpa rubber-b
     assert.ok(off.every((seconds) => seconds < 0.05) && wall.every((seconds) => seconds === 0),
       `${id}: tidak menempuh jalan pintas lewat grass atau menabrak pagar`);
     assert.ok(contacts <= 5, `${id}: tidak menabrak pemain demi menyalip`);
-    assert.ok(race.riders.slice(1).every((r) => r.driver.percent === 100 && r.physics.assist === false),
-      'AI hanya memberi input pada BikePhysics, bukan menyesuaikan kekuatan dari posisi pemain');
+    assert.ok(race.riders.slice(1).every((r) => r.driver.percent >= 95 && r.driver.percent <= 100 && r.physics.assist === false),
+      'AI tetap memakai BikePhysics yang sama dengan pemain dengan kesulitan teracak di sekitar 100%');
   }
 });
 

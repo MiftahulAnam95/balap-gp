@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createTrack } from '../src/game/track.js';
 import { BikePhysics } from '../src/game/physics.js';
 import { Race } from '../src/game/race.js';
-import { ReplaySystem } from '../src/game/replay.js';
+import { ReplaySystem, REPLAY_STRIDE } from '../src/game/replay.js';
 import { RaceReplaySystem } from '../src/game/raceReplay.js';
 import { stepCornerHang } from '../src/game/riderPose.js';
 import { RIDERS } from '../src/game/riders.js';
@@ -43,12 +43,12 @@ test('penanda finish pada tick fisika ganjil tidak terpotong oleh sampel replay 
   replay.markRaceEvent({ type: 'finish', rider: race.player, position: 1 }, race.clock, race);
   const clip = replay.finishRaceRecording(race);
   assert.equal(clip.duration, race.clock);
-  assert.equal(clip.riders[0].data[(clip.riders[0].count - 1) * 28], Math.fround(race.clock));
+  assert.equal(clip.riders[0].data[(clip.riders[0].count - 1) * REPLAY_STRIDE], Math.fround(race.clock));
   assert.ok(clip.events.some((event) => event.type === 'finish'), 'penanda finish ikut sampai akhir klip');
 });
 
 test('Quick Race merekam lima rider nyata dalam satu garis waktu dan bisa diputar setelah finish', () => {
-  const { replay, clip, race } = recordRace('tanjung');
+  const { track, replay, clip, race } = recordRace('tanjung');
   assert.ok(clip, 'klip terbentuk');
   assert.equal(clip.kind, 'race');
   assert.equal(clip.riders.length, 5);
@@ -58,9 +58,11 @@ test('Quick Race merekam lima rider nyata dalam satu garis waktu dan bisa diputa
   assert.equal(replay.raceRecord, null, 'buffer kerja dilepas setelah klip jadi');
   for (const r of clip.riders) {
     assert.ok(r.count > 100);
-    assert.equal(r.data.length, r.count * 28);
+    assert.equal(r.data.length, r.count * REPLAY_STRIDE);
     assert.equal(r.progress.length, r.count);
     assert.ok(Number.isFinite(r.data[1]) && Number.isFinite(r.data[2]));
+    assert.ok(r.progress.at(-1) > track.length * 0.7, 'progres replay dihitung dari kolom s, bukan akselerasi');
+    assert.ok(r.progress.every((value, index) => index === 0 || value >= r.progress[index - 1]));
   }
   assert.ok(clip.events.some((e) => e.type === 'finish'), 'ada penanda finish');
 

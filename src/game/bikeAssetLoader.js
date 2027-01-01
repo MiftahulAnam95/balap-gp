@@ -48,7 +48,8 @@ function materialFor(name, textures, tyreNames) {
   const palette = {
     mat_cockpit001: { map: textures.cockpit, color: 0xffffff, roughness: 0.36, metalness: 0.18 },
     mat_lights001: { color: 0xfff0c2, emissive: 0xffc766, emissiveIntensity: 1.4, roughness: 0.2 },
-    mat_brake001: { map: textures.brake, color: 0xffffff, roughness: 0.28, metalness: 0.85, emissive: 0xff3a08, emissiveIntensity: 0 },
+    // Piringan tetap bermaterial logam; tidak ada lampu/pijar ketika pengereman.
+    mat_brake001: { map: textures.brake, color: 0xffffff, roughness: 0.28, metalness: 0.85 },
     mat_mechanics001: { map: textures.mechanics, color: 0xffffff, roughness: 0.52, metalness: 0.35 },
     mat_rim001: { map: textures.rim, color: 0xffffff, roughness: 0.28, metalness: 0.9 },
     mat_chain1_001: { map: textures.chain, color: 0xffffff, roughness: 0.32, metalness: 0.9 },
@@ -126,7 +127,7 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
     return { template: gltf.scene, textures };
   }
 
-  return async function loadBikeAsset() {
+  const loadBikeAsset = async () => {
     const { template, textures } = await loadShared();
     const scene = cloneSkinned(template);
     const root = new THREE.Group();
@@ -137,7 +138,6 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
     const materials = new Map();
     const oldMaterials = new Set();
     const tyres = [];
-    let brakeMaterial = null;
     scene.traverse((object) => {
       if (!object.isMesh) return;
       const source = Array.isArray(object.material) ? object.material[0] : object.material;
@@ -158,7 +158,6 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       object.receiveShadow = true;
       object.frustumCulled = false; // bind pose bbox tidak mencakup gerakan skeleton
       if (material.transparent) object.renderOrder = 2;
-      if (materialName === 'mat_brake001') brakeMaterial = material;
       if (tyreNames.has(materialName)) tyres.push(object);
     });
     for (const material of oldMaterials) material.dispose();
@@ -214,7 +213,7 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
     }
 
     return {
-      root, sockets, tyreContacts, brakeMaterial,
+      root, sockets, tyreContacts,
       liveryMaterial: materials.get('mat_livery001'),
       /** Roda dan setang mengikuti fisika; grip kanan ikut putaran gas rider. */
       pose(wheelF, wheelR, steer, throttleAngle = 0) {
@@ -231,4 +230,8 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       },
     };
   };
+  // Prefetch menu cukup mendekode template/atlas, tanpa membuat skeleton dan
+  // material tambahan sampai rider benar-benar dipilih atau masuk grid.
+  loadBikeAsset.preload = loadShared;
+  return loadBikeAsset;
 }

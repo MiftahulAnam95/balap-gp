@@ -31,8 +31,6 @@ export interface ReplaySample {
   wheelie: number;
   wheelF: number;
   wheelR: number;
-  disc: number;
-  discHeat: number;
   rpm: number;
   gear: number;
   surface: number;

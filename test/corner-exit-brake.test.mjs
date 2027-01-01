@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as THREE from 'three';
 import { BikePhysics } from '../src/game/physics.js';
-import { applyBrakeDiscGlow, brakeDiscGlow } from '../src/game/brakeDisc.js';
 import { createReplaySample, REPLAY_STRIDE, ReplaySystem, writeReplaySample } from '../src/game/replay.js';
 import { SURFACE } from '../src/game/track.js';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const STEP = 1 / 120;
 const straight = {
@@ -57,7 +57,7 @@ test('fisika exit: gas menahan pick-up sedikit, roll dan yaw mulus saat berganti
   }
 });
 
-test('pijar rem depan langsung padam saat tuas dilepas meski tekanan fisika belum nol', () => {
+test('rem depan dan belakang tetap berfungsi tanpa menghitung panas/pijar cakram, juga di replay', () => {
   for (const classId of ['motogp', 'moto2', 'moto3']) {
     const p = new BikePhysics(straight, classId);
     p.v = 50;
@@ -65,47 +65,28 @@ test('pijar rem depan langsung padam saat tuas dilepas meski tekanan fisika belu
       p.step(STEP, { steer: 0, throttle: 0, brake: 1, rearBrake: 0 });
       p.v = 50;
     }
-    assert.ok(p.discHeat > 0.4, `${classId}: pengereman panjang menyalakan piringan`);
-    assert.ok(brakeDiscGlow(p.brakeF, p.discHeat) > 0.25);
+    assert.ok(p.brakeF > 0.8, `${classId}: rem depan bekerja`);
+    assert.equal('discHeat' in p, false, `${classId}: panas cakram bukan bagian fisika`);
     const data = new Float32Array(REPLAY_STRIDE * 2);
     writeReplaySample(data, 0, p, 0);
     p.step(STEP, { steer: 0, throttle: 0.8, brake: 0, rearBrake: 1 });
-    assert.ok(p.brakeF > 0.8, `${classId}: tekanan mekanis lepas bertahap`);
-    assert.equal(p.discHeat, 0, `${classId}: nyala langsung mati saat input rem depan dilepas`);
     writeReplaySample(data, REPLAY_STRIDE, p, STEP);
     const replay = { track: straight };
     const hot = ReplaySystem.prototype.evaluateEntry.call(replay, { data, count: 2, duration: STEP }, 0, createReplaySample());
-    assert.ok(brakeDiscGlow(hot.brake, hot.disc) > 0.25);
-    const released = ReplaySystem.prototype.evaluateEntry.call(replay, { data, count: 2, duration: data[REPLAY_STRIDE] }, data[REPLAY_STRIDE], createReplaySample());
-    assert.equal(brakeDiscGlow(released.brake, released.disc), 0, `${classId}: replay juga padam`);
-    assert.ok(released.brakeR > 0, 'rem belakang tidak menyalakan piringan depan');
+    assert.ok(hot.brakeF > 0.8, 'replay tetap merekam tekanan rem, bukan pijar');
+    assert.equal('disc' in hot, false);
+    const released = ReplaySystem.prototype.evaluateEntry.call(replay, { data, count: 2, duration: STEP }, STEP, createReplaySample());
+    assert.ok(released.brakeR > 0, 'rem belakang tetap direkam');
+    assert.equal('discHeat' in released, false);
   }
 });
 
-test('material prosedural dan aset mandiri per motor; rekaman lama tanpa rem tetap gelap', () => {
-  const rider = {
-    procedural: new THREE.MeshStandardMaterial({ emissive: 0xff3a08 }),
-    asset: { brakeMaterial: new THREE.MeshStandardMaterial({ emissive: 0xff3a08 }) },
-  };
-  const rival = {
-    procedural: new THREE.MeshStandardMaterial({ emissive: 0xff3a08 }),
-    asset: { brakeMaterial: new THREE.MeshStandardMaterial({ emissive: 0xff3a08 }) },
-  };
-  applyBrakeDiscGlow(rider.procedural, rider.asset, 1, 0.7);
-  applyBrakeDiscGlow(rival.procedural, rival.asset, 1, 0.6);
-  assert.ok(rider.procedural.emissiveIntensity > 1);
-  assert.equal(rider.procedural.emissiveIntensity, rider.asset.brakeMaterial.emissiveIntensity);
-  applyBrakeDiscGlow(rider.procedural, rider.asset, 0, 0.7); // sampel lama dengan sisa panas
-  assert.equal(rider.procedural.emissiveIntensity, 0);
-  assert.equal(rider.asset.brakeMaterial.emissiveIntensity, 0);
-  assert.ok(rival.asset.brakeMaterial.emissiveIntensity > 0, 'rival tidak berbagi material');
-  applyBrakeDiscGlow(rival.procedural, rival.asset, 0, 0.6);
-  assert.equal(rival.procedural.emissiveIntensity, 0);
-  assert.equal(rival.asset.brakeMaterial.emissiveIntensity, 0);
-  applyBrakeDiscGlow(rival.procedural, null, 1, 0.5); // fallback tanpa aset juga aman
-  assert.ok(rival.procedural.emissiveIntensity > 0);
-  for (const { procedural, asset } of [rider, rival]) {
-    procedural.dispose();
-    asset.brakeMaterial.dispose();
+test('material cakram motor asli/prosedural tidak mempunyai efek emissive di seluruh mode', () => {
+  const file = (name) => readFileSync(fileURLToPath(new URL(`../src/game/${name}`, import.meta.url)), 'utf8');
+  assert.equal(existsSync(fileURLToPath(new URL('../src/game/brakeDisc.js', import.meta.url))), false);
+  for (const name of ['bikeModel.js', 'bikeAssetLoader.js', 'game.js', 'physics.js', 'replay.js']) {
+    assert.doesNotMatch(file(name), /updateBrakeDisc|brakeDiscGlow|discHeat/, `${name} bebas fitur pijar rem`);
   }
+  assert.match(file('bikeModel.js'), /disc: mat\(\{ color: 0x3a3c40, roughness: 0.5, metalness: 0.7 \}\)/);
+  assert.match(file('bikeAssetLoader.js'), /mat_brake001: \{ map: textures.brake, color: 0xffffff, roughness: 0.28, metalness: 0.85 \}/);
 });

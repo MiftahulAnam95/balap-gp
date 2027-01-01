@@ -181,7 +181,6 @@ export class BikePhysics {
     this.wheelieVelocity = 0;
     this.wheelieCharge = 0;
     this.wheelspin = 0;
-    this.discHeat = 0;
     this.wheelF = this.wheelF || 0;
     this.wheelR = this.wheelR || 0;
     this.surface = SURFACE.TRACK;
@@ -444,14 +443,6 @@ export class BikePhysics {
     this.updateSuspension(dt, surf, lat, input);
     this.wheelF += (nv / 0.3) * dt * (this.wheelie > 0.05 ? 0.98 : 1);
     this.wheelR += (nv / profile.rearRadius) * dt * (1 + this.wheelspin * 0.25) * (1 - 0.3 * this.brakeR);
-    // Ini sinyal *nyala* piringan, bukan suhu fisik logam. Begitu tuas depan
-    // dilepas, padamkan meskipun tekanan rem fisika masih meluruh beberapa tick.
-    // Replay merekam sinyal ini sehingga tidak mewarisi pijar dari zona rem lama.
-    if (input.brake <= 0) this.discHeat = 0;
-    else {
-      const heat = this.brakeF * clamp(v / 55, 0, 1);
-      this.discHeat += (heat - this.discHeat) * (1 - Math.exp(-dt * (heat > this.discHeat ? 1.1 : 7)));
-    }
   }
 
   /**

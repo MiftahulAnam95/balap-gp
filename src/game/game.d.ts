@@ -113,7 +113,9 @@ export class Game {
   };
   primeAudio(): void;
   start(condition?: RaceCondition): void;
-  startRace(options?: Partial<RaceOptions>, condition?: RaceCondition): void;
+  prepareRace(onProgress?: (loaded: number, total: number) => void): Promise<void>;
+  startRace(options?: Partial<RaceOptions>, condition?: RaceCondition): Promise<boolean>;
+  cancelRacePreparation(): void;
   setCondition(condition: RaceCondition): void;
   pause(): void;
   resume(): void;
