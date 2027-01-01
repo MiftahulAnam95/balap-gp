@@ -33,7 +33,7 @@ const FIELDS = ['x', 'z', 'course', 'slip', 'v', 'lean', 'suspF', 'suspR', 'whee
 const LIVE_STATE_KEYS = [
   'x', 'z', 'course', 'slip', 'v', 'lean', 'leanRate', 'steer',
   'throttle', 'brakeF', 'brakeR', 'gear', 'rpm', 'shiftTimer', 'shiftHold',
-  'accel', 'latAccel', 'yawRate', 'suspF', 'suspFv', 'suspR', 'suspRv',
+  'accel', 'latAccel', 'yawRate', 'engineDrag', 'frontLoad', 'suspF', 'suspFv', 'suspR', 'suspRv',
   'wheelie', 'wheelieVelocity', 'wheelieCharge', 'wheelspin', 'wheelF', 'wheelR', 'surface',
   'wallTouch', 'prevD', 'time',
 ];

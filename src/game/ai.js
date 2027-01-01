@@ -1,5 +1,5 @@
 import { HALF_WIDTH, SURFACE } from './track.js';
-import { LAT_MAX, brakeDecel, leanLimit, steerForLean } from './physics.js';
+import { LAT_MAX, brakeDecel, engineBrakeDecel, leanLimit, steerForLean } from './physics.js';
 
 /**
  * Pembalap AI. Tanpa ketergantungan ke Three.js, jadi bisa diuji tanpa browser.
@@ -26,12 +26,17 @@ const lerp = (a, b, t) => a + (b - a) * t;
 /** Batas lateral yang dipakai AI: sedikit di dalam tepi aspal. */
 const EDGE = HALF_WIDTH - 0.9;
 const SEP_PASS = 1.9; // m, jarak samping yang dituju saat menyalip
-const SEP_SIDE = 1.5; // m, jarak samping minimum saat berdampingan
+const SEP_SIDE = 1.5; // m, jarak samping dasar; laju tinggi perlu ruang untuk inersia yaw/roll
 const SIDE_ZONE = 3.6; // m, |selisih jarak| yang dianggap berdampingan
 const PLAN_STEP = 2; // sampel lintasan per titik rencana (±4 m)
 const PLAN_MAX = 150; // ±600 m: cukup untuk mengerem dari top speed
 const THINK_DT = 1 / 40;
-const PASSIVE = 1.2; // m/s^2: engine brake + rolling saat gas ditutup (perkiraan aman)
+// Backward pass jauh di depan tetap konservatif: gigi di apex belum diketahui.
+// Tepat sebelum rem, gunakan torsi balik dari gigi/kecepatan NYATA agar AI tak
+// berkedip-kedip menekan rem yang tidak lagi diperlukan setelah downshift.
+const PASSIVE_PLAN = 1.2;
+const passiveDecel = (v, gripUse, gear, classId) => 0.18 + 0.9
+  * engineBrakeDecel(v, gear, classId) * (1 - 0.3 * gripUse * gripUse);
 const BRAKE_BAND = 1.6; // m/s di bawah kurva pengereman tempat rem mulai ditekan
 // Gaya lateral yang tersedia turun saat rem ditekan (rebah maksimum berkurang).
 const LAT_FREE = Math.tan(leanLimit(0, 0)) * G;
@@ -234,16 +239,18 @@ export class AIDriver {
       if (Math.abs(q.loc.d) > HALF_WIDTH + 2.5) continue; // di luar lintasan: bukan halangan
       const oDev = q.loc.d - this.baseLine(q.loc.s);
       if (g < SIDE_ZONE) {
-        // Berdampingan: jaga jarak samping, masing-masing tetap di sisinya.
+        // Berdampingan: kecepatan tinggi menuntut sedikit ruang ekstra karena
+        // lean/yaw bermomentum; bukan menarik posisi motor keluar dari fisika.
+        const room = SEP_SIDE + Math.min(0.32, v * 0.005);
         const side = this.dev !== oDev ? Math.sign(this.dev - oDev) : this.passSide || 1;
-        if (side > 0) lo = Math.max(lo, oDev + SEP_SIDE);
-        else hi = Math.min(hi, oDev - SEP_SIDE);
+        if (side > 0) lo = Math.max(lo, oDev + room);
+        else hi = Math.min(hi, oDev - room);
         // Batas yang sama dalam posisi lintasan sebenarnya, dipakai langsung oleh kemudi:
         // racing line yang menyeberang tidak boleh menarik AI ke badan motor di sebelahnya.
         // Gerak samping motor itu 0,3 dtk ke depan ikut diperhitungkan.
         const drift = -q.v * Math.sin(q.headingError()) * 0.3;
-        if (side > 0) this.sideLo = Math.max(this.sideLo, q.loc.d + SEP_SIDE + Math.max(0, drift));
-        else this.sideHi = Math.min(this.sideHi, q.loc.d - SEP_SIDE + Math.min(0, drift));
+        if (side > 0) this.sideLo = Math.max(this.sideLo, q.loc.d + room + Math.max(0, drift));
+        else this.sideHi = Math.min(this.sideHi, q.loc.d - room + Math.min(0, drift));
         // Masih segaris dengan motor yang sedikit di depan (belum benar-benar berdampingan):
         // jangan menabrak buritannya selagi bergeser ke samping.
         if (g > 1.6 && Math.abs(this.dev - oDev) < 0.8) vCap = Math.min(vCap, q.v + (g - 2.7) * 2);
@@ -372,7 +379,7 @@ export class AIDriver {
       const lat = vn * vn * kk[j + 1];
       // Rem yang boleh ditekan saat ban juga dipakai menikung (trail braking).
       const b = Math.min(brakeSkill, clamp((LAT_FREE * 0.95 - lat) / (LAT_FREE - LAT_BRAKED), 0.04, 1));
-      const dec = brakeDecel(vn, b, Math.min(1, lat / LAT_MAX)) + PASSIVE;
+      const dec = brakeDecel(vn, b, Math.min(1, lat / LAT_MAX)) + PASSIVE_PLAN;
       const lim = Math.sqrt(vn * vn + 2 * dec * dx);
       vp[j] = vc[j] < lim ? vc[j] : lim;
     }
@@ -387,8 +394,9 @@ export class AIDriver {
     const planDec = vp[jt] > vp[jt + 1] ? (vp[jt] * vp[jt] - vp[jt + 1] * vp[jt + 1]) / (2 * dx) : 0;
     let ff = 0; // tekanan rem yang diminta rencana di titik ini
     if (planDec > 0) {
-      const coast = brakeDecel(v, 0, gripUse) + PASSIVE;
-      ff = clamp((planDec - coast) / (brakeDecel(v, 1, gripUse) + PASSIVE - coast), 0, 1);
+      const aero = brakeDecel(v, 0, gripUse);
+      const coast = aero + passiveDecel(v, gripUse, p.gear, p.classId);
+      ff = clamp((planDec - coast) / (brakeDecel(v, 1, gripUse) - aero), 0, 1);
     }
     let throttle = 0;
     let brake = 0;
