@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Maximize2, RotateCw, Smartphone } from "lucide-react";
+import { Maximize2, Minimize2, RotateCw, Smartphone } from "lucide-react";
 import { Game, type GameMode, type LapEvent, type Phase, type RaceEvent } from "./game/game.js";
 import { createPhotoFullscreenRecovery } from "./photoFullscreenRecovery.js";
 import { installedDisplayMode, needsMobileFullscreen } from "./mobileFullscreen.js";
@@ -559,14 +559,17 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
 
       {game && <TouchControls game={game} active={phase === "running" && !blocked && finish === null} />}
 
-      {game && phase === "running" && !fullscreenActive && fullscreenAvailable && !fullscreenGateVisible && !toast && finish === null && (
+      {/* Tombol layar penuh tetap tersedia selama balapan, juga setelah berhasil masuk fullscreen. */}
+      {game && phase === "running" && fullscreenAvailable && !fullscreenGateVisible && finish === null && (
         <button
           type="button"
           onClick={fullscreen}
           className="fullscreen-retry pointer-events-auto absolute z-30 hidden size-11 items-center justify-center rounded-xl border border-paper/25 bg-ink/70 text-paper/80 shadow-[0_8px_24px_rgb(0_0_0/0.35)] backdrop-blur-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper [@media(pointer:coarse)]:flex"
-          aria-label="Aktifkan layar penuh"
+          aria-label={fullscreenActive ? "Keluar layar penuh" : "Aktifkan layar penuh"}
+          aria-pressed={fullscreenActive}
+          title={fullscreenActive ? "Keluar layar penuh" : "Aktifkan layar penuh"}
         >
-          <Maximize2 className="size-5" strokeWidth={2.5} aria-hidden="true" />
+          {fullscreenActive ? <Minimize2 className="size-5" strokeWidth={2.5} aria-hidden="true" /> : <Maximize2 className="size-5" strokeWidth={2.5} aria-hidden="true" />}
         </button>
       )}
 
