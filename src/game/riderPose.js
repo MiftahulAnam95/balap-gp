@@ -85,6 +85,40 @@ export function standingWheelieAmount(pitch = 0) {
   return smooth(pitch, 0.08, 0.36);
 }
 
+/**
+ * Dada terbuka dan clavicle melebar seiring roda depan naik. Pangkal pinggul
+ * sedikit ditahan agar bahu yang terangkat tetap terjangkau oleh kedua tangan;
+ * lengan merentang secukupnya tanpa memindahkan target grip/footpeg.
+ * Semua komponen mengikuti envelope yang sama supaya landing dan seek replay
+ * langsung memulihkan bentuk bahu/tulang belakang, tanpa state animasi tertinggal.
+ */
+export function wheelieStandingPose(pitch = 0, gripReach = 0) {
+  const stand = standingWheelieAmount(pitch);
+  return {
+    stand,
+    spineExtension: 1.3 * stand,
+    shoulderOpen: stand,
+    armExtension: 0.025 * stand,
+    hipLiftCompensation: (0.035 + clamp(gripReach, 0, 0.065)) * stand,
+  };
+}
+
+/**
+ * Clip-on MotoGP tidak sama pada kelima motor. Bila grip lebih rendah/jauh dari
+ * jok daripada motor acuan, tahan kenaikan pinggul secukupnya selama wheelie
+ * agar lengan masih mencapai stang. Grip yang dekat/tinggi tidak dikoreksi.
+ * Acuan seat-grip Ducati ~0,075 m turun, ~0,72 m maju. Semua titik dalam ruang
+ * chassis; wheelieStandingPose mengalikan nilainya dengan stand sehingga tidak
+ * mengubah posisi normal dan tidak menghitung sudut motor dua kali.
+ */
+export function wheelieGripReach(seat, leftGrip, rightGrip) {
+  if (!seat || !leftGrip || !rightGrip) return 0;
+  const drop = seat.y - (leftGrip.y + rightGrip.y) * 0.5;
+  if (drop <= 0.075) return 0;
+  const forward = (leftGrip.z + rightGrip.z) * 0.5 - seat.z;
+  return clamp(drop - 0.075 + (forward - 0.72) * 0.6, 0, 0.065);
+}
+
 // Kaki kiri tetap naik lebih dulu. Kaki kanan mulai naik pada waktu yang sama
 // seperti semula, lalu bertahan di udara 0,3 detik sebelum duduk di footpeg.
 export const START_RIGHT_FOOT_DELAY = 0.32;

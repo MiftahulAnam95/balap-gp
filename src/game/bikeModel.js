@@ -7,7 +7,7 @@ import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, standingWheelieAmount, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist } from './riderPose.js';
+import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
 
@@ -1223,7 +1223,13 @@ export class BikeModel {
     stepCornerHang(pose, s.lean, s.throttle, s.brake, dt, snapPose);
     // Sudut dari fisika/rekaman sudah teredam: berdiri mengikuti roda depan,
     // bukan tombol mentah. Kedua boot tetap bertumpu pada footpeg lewat IK.
-    const stand = pose.stand = standingWheelieAmount(s.wheelie);
+    // Kelima motor MotoGP punya tinggi/maju clip-on berbeda; yang lebih jauh
+    // memerlukan pinggul sedikit lebih rendah agar IK tetap mencapai kedua grip.
+    const gripReach = this.classId === 'motogp'
+      ? wheelieGripReach(sockets?.rider, sockets?.leftGrip, sockets?.rightGrip)
+      : 0;
+    const wheeliePose = wheelieStandingPose(s.wheelie, gripReach);
+    const stand = pose.stand = wheeliePose.stand;
     // Di exit/chicane motor bisa tegak sebelum badan kembali ke tengah. Tuck dan
     // helm tidak boleh langsung menunduk selagi pinggul masih menggantung.
     const straight = 1 - Math.max(Math.abs(leanN), Math.abs(pose.hang) * 0.82);
@@ -1275,7 +1281,8 @@ export class BikeModel {
     const exitPosture = clamp(Math.abs(pose.exitHang) / 0.42, 0, 1);
     const hipTarget = V(
       seatBase.x - hang * (0.14 + 0.018 * exitPosture),
-      seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift + stand * wheelieHipLift,
+      seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift
+        + stand * wheelieHipLift - wheeliePose.hipLiftCompensation,
       seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward + stand * wheelieHipForward,
     );
     // Kontak bokong-jok diselesaikan dua lapis supaya tidak mengambang:
@@ -1349,6 +1356,10 @@ export class BikeModel {
     const rightLift = startRightFootLift(this.footClock);
     const assetArms = [];
     const assetLegs = [];
+    // Punggung yang terbuka menjauhkan bahu dari stang. Sedikit rentangkan
+    // ruas lengan (masih dalam proporsi rider) supaya telapak tidak lepas grip.
+    const upperArmLength = this.U + wheeliePose.armExtension;
+    const lowerArmLength = this.F + wheeliePose.armExtension;
     // Sumbu dari grip kiri ke kanan ikut belok bersama setang aset. Fallback
     // prosedural memakai sumbu yang sama di ruang chassis saat aset belum siap.
     const gasAxis = sockets?.leftGrip && sockets?.rightGrip
@@ -1363,7 +1374,11 @@ export class BikeModel {
       const hand = handSocket
         ? handSocket.clone()
         : V(g.x * cb + g.z * sb, g.y + 0.012, 0.47 - g.x * sb + g.z * cb);
-      const sh = V(0, 0, 0).copy(this.shoulder[i]).applyMatrix4(torso.matrix);
+      // Fallback tanpa rig aset: saat wheelie bahu sedikit terbuka ke samping
+      // dan ke belakang dada, sementara solver siku tetap mengejar grip yang sama.
+      const sh = V(0, 0, 0).copy(this.shoulder[i])
+        .add(V(side * 0.015 * stand, 0, -0.012 * stand))
+        .applyMatrix4(torso.matrix);
       // Saat mengerem pergelangan menekan stang lebih ke depan dan bahu tidak
       // ditarik mendekat: lengan menahan beban hampir lurus penuh.
       const wrist = V(hand.x + side * 0.004, hand.y + 0.022, hand.z - 0.05 + brake * 0.025);
@@ -1376,7 +1391,7 @@ export class BikeModel {
       const reach = TMP.subVectors(wrist, sh).length();
       // Saat mengerem lengan boleh mencapai stang hampir penuh: jangkauan lebih jauh
       // berarti siku lebih lurus, sesuai posisi menahan beban pengereman.
-      const max = (this.U + this.F) * (0.985 + 0.015 * brake * (1 - tuck));
+      const max = (upperArmLength + lowerArmLength) * (0.985 + 0.015 * brake * (1 - tuck));
       if (reach > max) sh.lerp(wrist, 1 - max / reach);
       // Siku luar tetap dekat bahu/tangki (tidak mengembang ke samping), siku dalam
       // turun rendah ke arah aspal. Saat lurus & tuck, kedua siku sengaja dirapatkan.
@@ -1388,8 +1403,10 @@ export class BikeModel {
         -0.34 - tuck * 0.1 - outer * 0.12 - inner * 0.9 + brake * 0.22,
         -0.22 + tuck * 0.17 + outer * 0.28 + brake * 0.14,
       );
-      const el = this.solve(sh, wrist, this.U, this.F, armPole, V(0, 0, 0));
+      const el = this.solve(sh, wrist, upperArmLength, lowerArmLength, armPole, V(0, 0, 0));
       assetArms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armPole.clone() };
+      this.upper[i].scale.y = upperArmLength / this.U;
+      this.fore[i].scale.y = lowerArmLength / this.F;
       this.aim(this.upper[i], sh, el);
       this.aim(this.fore[i], el, wrist);
       this.hands[i].position.copy(hand);
@@ -1527,13 +1544,16 @@ export class BikeModel {
         hipPosition: hipTarget.clone(),
         arms: assetArms,
         legs: assetLegs,
-        lengths: { upper: this.U, lower: this.F, thigh: this.T, calf: this.S },
+        lengths: { upper: upperArmLength, lower: lowerArmLength, thigh: this.T, calf: this.S },
         headPosition: this.head.position.clone(),
         headQuaternion: this.head.quaternion.clone(),
-        spineFlex: 1 + tuck * TUCK_POSE.spineFlex - brake * BRAKE_POSE.spineFlex - stand * 0.42,
-        // Kurangi tarikan clavicle saat berdiri agar garis bahu-lengan lebih
-        // lurus; tetap sisakan sedikit tekukan siku dan jangkauan ke grip.
-        armStretch: Math.max(brake, stand * (this.classId === 'motogp' ? 0.18 : this.classId === 'moto2' ? 0.1 : 0)),
+        // Tegakkan punggung atas saat roda depan naik: buka dada dari pangkal
+        // tulang belakang, bukan sekadar menarik bahu dari grip. Faktor stand
+        // mengikuti sudut wheelie yang sudah smooth dan nol saat mendarat/replay.
+        spineFlex: 1 + tuck * TUCK_POSE.spineFlex - brake * BRAKE_POSE.spineFlex - wheeliePose.spineExtension,
+        shoulderOpen: wheeliePose.shoulderOpen,
+        // Biarkan clavicle tetap terbuka sambil IK meluruskan lengan ke stang.
+        armStretch: Math.max(brake, stand * 0.55),
         hang,
         gearKick,
         surface: this.topSurface ? this.surfaceProbe : null,

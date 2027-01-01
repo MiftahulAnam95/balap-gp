@@ -1,6 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chestContactMargin, classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist } from '../src/game/riderPose.js';
+import { chestContactMargin, classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist, wheelieGripReach, wheelieStandingPose } from '../src/game/riderPose.js';
+
+test('bahu dan dada wheelie terbuka bertahap lalu pulih saat landing/seek replay', () => {
+  const flat = wheelieStandingPose(0);
+  assert.deepEqual(flat, {
+    stand: 0, spineExtension: 0, shoulderOpen: 0, armExtension: 0, hipLiftCompensation: 0,
+  }, 'tanpa wheelie, pose tuck/braking/normal tidak berubah');
+  assert.deepEqual(wheelieStandingPose(-0.2), flat, 'stoppie tidak membuka bahu');
+  assert.deepEqual(wheelieStandingPose(0.08), flat, 'tombol/gas belum mengubah bahu sebelum roda terangkat');
+
+  let previous = flat;
+  for (let pitch = 0.005; pitch <= 0.6; pitch += 0.005) {
+    const next = wheelieStandingPose(pitch);
+    for (const key of ['stand', 'spineExtension', 'shoulderOpen', 'armExtension', 'hipLiftCompensation']) {
+      assert.ok(next[key] >= previous[key] && next[key] - previous[key] < (key === 'spineExtension' ? 0.04 : 0.03),
+        `${key} naik halus pada sudut ${pitch.toFixed(3)} rad`);
+    }
+    assert.equal(next.shoulderOpen, next.stand, 'clavicle mengikuti roda, bukan input tombol');
+    previous = next;
+  }
+  const full = wheelieStandingPose(0.5);
+  assert.equal(full.stand, 1);
+  assert.ok(full.spineExtension > 1 && full.armExtension > 0 && full.armExtension < 0.03,
+    'punggung diluruskan, lengan tetap dalam proporsi rider untuk mencapai grip');
+  assert.ok(full.hipLiftCompensation > 0 && full.hipLiftCompensation < 0.04,
+    'pinggul hanya sedikit ditahan agar grip tetap terjangkau tanpa lepas dari footpeg');
+  const half = wheelieStandingPose(0.22);
+  assert.ok(half.stand > 0.45 && half.stand < 0.55);
+  for (const key of ['spineExtension', 'shoulderOpen', 'armExtension', 'hipLiftCompensation'])
+    assert.ok(half[key] > 0 && half[key] < full[key]);
+  assert.deepEqual(wheelieStandingPose(0), flat, 'seek replay ke sampel tanpa wheelie mereset pose sepenuhnya');
+  assert.deepEqual(wheelieStandingPose(0.5), full, 'seek kembali ke wheelie tidak mewarisi pose sebelumnya');
+});
+
+test('reach clip-on kelima motor menjaga tangan di stang tanpa menurunkan motor bergenggam dekat', () => {
+  // Socket asli Ducati/Yamaha/Honda/Aprilia/KTM dari ruang chassis pada pose wheelie.
+  const sockets = [
+    { bike: 'ducati', seat: [0.963, -0.2549], grip: [0.8882, 0.4661], minimum: 0, maximum: 0.001 },
+    { bike: 'yamaha', seat: [0.9707, -0.2573], grip: [0.8425, 0.4763], minimum: 0.05, maximum: 0.065 },
+    { bike: 'honda', seat: [0.9537, -0.2698], grip: [0.8854, 0.5162], minimum: 0, maximum: 0.001 },
+    { bike: 'aprilia', seat: [0.9582, -0.2595], grip: [0.8382, 0.4219], minimum: 0.01, maximum: 0.03 },
+    { bike: 'ktm', seat: [0.9687, -0.269], grip: [0.8623, 0.4322], minimum: 0.01, maximum: 0.03 },
+  ];
+  for (const { bike, seat, grip, minimum, maximum } of sockets) {
+    const reach = wheelieGripReach({ y: seat[0], z: seat[1] },
+      { y: grip[0], z: grip[1] }, { y: grip[0], z: grip[1] });
+    assert.ok(reach >= minimum && reach <= maximum, `${bike}: hip counter-offset ${reach}`);
+    assert.equal(wheelieStandingPose(0, reach).hipLiftCompensation, 0,
+      `${bike}: pose normal tidak terkena koreksi grip`);
+    const half = wheelieStandingPose(0.22, reach);
+    const full = wheelieStandingPose(0.55, reach);
+    assert.ok(half.hipLiftCompensation > 0 && half.hipLiftCompensation < full.hipLiftCompensation,
+      `${bike}: kompensasi mengikuti tinggi roda, bukan meloncat`);
+    assert.equal(full.shoulderOpen, 1, `${bike}: dada dan kedua clavicle tetap terbuka`);
+  }
+  assert.equal(wheelieGripReach(null, null, null), 0, 'fallback motor prosedural tidak memerlukan offset socket');
+  assert.equal(wheelieGripReach({ y: 2, z: -1 }, { y: 0, z: 4 }, { y: 0, z: 4 }), 0.065,
+    'koreksi tetap dibatasi bila socket motor rusak atau jauh');
+});
 
 test('putaran grip gas mengikuti bukaan throttle, termasuk rev di grid tanpa kecepatan', () => {
   assert.equal(throttleTwist(0), 0);
