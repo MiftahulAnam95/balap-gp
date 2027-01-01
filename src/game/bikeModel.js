@@ -7,7 +7,7 @@ import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
+import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
@@ -475,8 +475,13 @@ export class BikeModel {
       ...this.body.children.filter((o) => o !== this.chassis),
       ...this.chassis.children.filter((o) => o !== this.rider),
     ];
-    this.pose = { hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0, tuck: 0, brake: 0, look: 0,
-      visualSteer: 0, visualLean: undefined, legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0,
+    this.pose = { hang: 0, hangVelocity: 0, hangTarget: 0, hangLean: 0, exitHang: 0,
+      upperHang: 0, upperVelocity: 0, upperHangTarget: 0,
+      kneeHang: 0, kneeVelocity: 0, kneeHangTarget: 0,
+      balance: 0, balanceVelocity: 0, balanceTarget: 0,
+      brace: 0, braceVelocity: 0, braceTarget: 0, lastWheelie: 0,
+      tuck: 0, brake: 0, look: 0, visualSteer: 0, visualLean: undefined,
+      legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0,
       headPitch: undefined, headPitchVelocity: 0 };
     this.presenting = false;
     this.presentClock = 0;
@@ -1181,7 +1186,11 @@ export class BikeModel {
   /** Sesi baru tidak boleh mewarisi pose exit, momentum chicane, atau kaki dari balapan/replay lama. */
   resetAnimation() {
     Object.assign(this.pose, {
-      hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0,
+      hang: 0, hangVelocity: 0, hangTarget: 0, hangLean: 0, exitHang: 0,
+      upperHang: 0, upperVelocity: 0, upperHangTarget: 0,
+      kneeHang: 0, kneeVelocity: 0, kneeHangTarget: 0,
+      balance: 0, balanceVelocity: 0, balanceTarget: 0,
+      brace: 0, braceVelocity: 0, braceTarget: 0, lastWheelie: 0,
       tuck: 0, brake: 0, look: 0, visualSteer: 0, visualLean: undefined, legWave: 0, legSide: 0, offFoot: 0,
       stand: 0, standVelocity: 0, headPitch: undefined, headPitchVelocity: 0,
     });
@@ -1199,8 +1208,15 @@ export class BikeModel {
   /** Pose roll & beban ringan dari fisika yang sama; tanpa IK atau unggah aset.
    * Dipakai juga pada frame ketika pose rider AI jauh sengaja di-skip untuk
    * performa: body, rider, dan suspensi tetap bergerak di setiap refresh. */
-  syncRoll(s) {
-    syncRollPose(this, s, WHEELBASE, TYRE_CROWN);
+  syncRoll(s, dt = 0) {
+    if (this.smoothPlayerPose && dt > 0) {
+      // Pemain yang bukan fokus Quick Race replay juga bisa terkena LOD.
+      // Redam lean setiap refresh seperti saat IK penuh, bukan gonta-ganti
+      // antara sudut fisika mentah dan sudut presentasi di frame yang dilewati.
+      this.pose.visualLean = stepVisualLean(this.pose.visualLean, s.lean, dt);
+      this.presentationState = { ...s, lean: this.pose.visualLean };
+      syncRollPose(this, this.presentationState, WHEELBASE, TYRE_CROWN);
+    } else syncRollPose(this, s, WHEELBASE, TYRE_CROWN);
   }
 
   /** @param s keadaan motor hasil interpolasi fisika atau sampel replay */
@@ -1225,10 +1241,13 @@ export class BikeModel {
       // kaki dari detik/lap lain; saat seek ke tengah lomba kedua kaki sudah naik.
       this.gearKickT = 0;
       if (Number.isFinite(s.t)) this.footClock = s.speed > 0.15 ? Math.min(10, s.t) : 0;
-      if (s.surface !== SURFACE.GRASS && s.surface !== SURFACE.GRAVEL) {
-        this.offFoot = { time: 0, grace: 0, side: -1, down: false };
-        pose.offFoot = 0;
-      }
+      // Trim jok/dada dan fase kaki tidak disimpan di sampel replay. Pada cut,
+      // jangan biarkan hasil frame lain menggeser pinggul, tulang belakang, atau
+      // boot; solver kontak akan menghitung pose baru dari socket aset saat ini.
+      this.seatOffset = this.torsoRelief = 0;
+      this.offFoot = { time: 0, grace: 0, side: -1, down: false };
+      pose.offFoot = 0;
+      this.assetRider?.resetContact();
     }
     // Envelope tekanan tuas: cepat menekan (0,09 dtk) lalu melepas (0,21 dtk).
     const KICK_TOTAL = 0.3;
@@ -1273,8 +1292,8 @@ export class BikeModel {
     pose.visualSteer = stepVisualSteer(pose.visualSteer, s.steer, dt, snapPose);
     // Wheelie: koreksi keseimbangan kecil hanya pada tampilan. Sudut yang sama
     // menggerakkan setang, garpu/roda depan, dan grip aset sebelum IK tangan.
-    const st = -pose.visualSteer * (0.05 + 0.2 * slow) - s.lean * 0.045
-      + wheelieSteerCorrection(s.wheelie, s.wheelR, s.lean);
+    const correction = wheelieSteerCorrection(s.wheelie, s.lean, s.steer, s.yawRate);
+    const st = -pose.visualSteer * (0.05 + 0.2 * slow) - s.lean * 0.045 + correction;
     this.steer.rotation.y = st;
     this.bars.rotation.y = st;
     // Fisika menyediakan bukaan gas juga saat kopling ditahan di grid (rev tanpa
@@ -1307,7 +1326,7 @@ export class BikeModel {
     // Badan bergeser jauh ke sisi dalam, kepala turun ke dekat stang bagian dalam,
     // siku dalam turun ke arah aspal dan lutut dalam keluar melewati fairing.
     const leanN = clamp(s.lean / 1.05, -1, 1);
-    stepCornerHang(pose, s.lean, s.throttle, s.brake, dt, snapPose);
+    stepCornerHang(pose, s.lean, s.throttle, s.brake, dt, snapPose, s);
     // Sudut dari fisika/rekaman sudah teredam: berdiri mengikuti roda depan,
     // bukan tombol mentah. Kedua boot tetap bertumpu pada footpeg lewat IK.
     // Kelima motor MotoGP punya tinggi/maju clip-on berbeda; yang lebih jauh
@@ -1316,10 +1335,12 @@ export class BikeModel {
       ? wheelieGripReach(sockets?.rider, sockets?.leftGrip, sockets?.rightGrip)
       : 0;
     const stand = stepWheelieRecovery(pose, s.wheelie, dt, snapPose);
+    stepWheelieBalance(pose, s, correction, dt, snapPose);
     const wheeliePose = wheelieStandingPose(s.wheelie, gripReach, stand, st);
     // Di exit/chicane motor bisa tegak sebelum badan kembali ke tengah. Tuck dan
-    // helm tidak boleh langsung menunduk selagi pinggul masih menggantung.
-    const straight = 1 - Math.max(Math.abs(leanN), Math.abs(pose.hang) * 0.82);
+    // helm tidak boleh langsung menunduk selagi bahu/pinggul masih menggantung.
+    const straight = 1 - Math.max(Math.abs(leanN), Math.abs(pose.hang) * 0.82,
+      Math.abs(pose.upperHang) * 0.75);
     // Tuck dimulai begitu motor melaju (sejak ~11 km/jam, penuh di ~47 km/jam) agar tangan
     // cepat menutup sejak gas dibuka; bangun saat gas dilepas tetap lebih santai.
     // Rumput/gravel: setelah jeda, satu kaki turun; rider tidak tuck selama kaki di bawah.
@@ -1331,22 +1352,25 @@ export class BikeModel {
     }
     const tuckT = s.throttle * clamp((s.speed - 3) / 10, 0, 1) * straight ** 1.5 * (this.offFoot.down ? 0 : 1) * (1 - stand);
     const brakeT = s.brake * clamp(s.speed / 20, 0, 1);
+    // Kepala menatap arah kemudi berikutnya SEBELUM motor penuh rebah, namun
+    // tetap tersambung ke bahu yang sudah mulai bergeser (bukan tombol mentah).
+    const lookTarget = pose.upperHang * 0.65 + pose.visualSteer * 0.18
+      + clamp(s.yawRate ?? 0, -0.5, 0.5) * 0.1;
     if (snapPose) {
       pose.tuck = tuckT;
       pose.brake = brakeT;
-      pose.look = leanN * 0.85 + pose.visualSteer * 0.25;
+      pose.look = lookTarget;
     } else if (dt > 0) {
       // Begitu tuas rem ditarik, tuck dilepas lebih cepat dan badan langsung
       // bangun tegap (transisi tuck-in -> braking seperti pembalap asli).
       pose.tuck = damp(pose.tuck, tuckT, tuckT > pose.tuck ? 9 : brakeT > 0.08 ? 8.5 : 5, dt);
       pose.brake = damp(pose.brake, brakeT, 7.5, dt);
-      pose.look = damp(pose.look, leanN * 0.85 + pose.visualSteer * 0.25, 6, dt);
+      pose.look = damp(pose.look, lookTarget, 8, dt);
     }
     // Kaki lama pulang ke footpeg sebelum kaki sisi lawan lepas pada chicane.
     stepLegWavePose(pose, s.legWave, s.legSide, dt, snapPose);
-    const { hang, tuck, brake, look } = pose;
+    const { hang, upperHang, kneeHang, tuck, brake, look, balance, brace } = pose;
     const ah = Math.abs(hang);
-    const sgn = Math.sign(hang) || 1;
 
     const torso = this.torso;
     // Posisi pinggul: geser jauh keluar jok ke sisi dalam tikungan (hang-off MotoGP),
@@ -1364,10 +1388,11 @@ export class BikeModel {
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const exitPosture = clamp(Math.abs(pose.exitHang) / 0.42, 0, 1);
     const hipTarget = V(
-      seatBase.x - hang * (0.14 + 0.018 * exitPosture),
+      seatBase.x - hang * (0.14 + 0.018 * exitPosture) + balance * 0.04,
       seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift
         + stand * wheelieHipLift - wheeliePose.hipLiftCompensation,
-      seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward + stand * wheelieHipForward,
+      seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward
+        + stand * wheelieHipForward + brace,
     );
     // Kontak bokong-jok diselesaikan dua lapis supaya tidak mengambang:
     // 1) Feed-forward analitik: tinggi permukaan jok pada peta motor aktif tepat di
@@ -1403,12 +1428,14 @@ export class BikeModel {
     hipTarget.y += this.seatOffset;
     torso.position.copy(hipTarget);
     torso.rotation.order = 'YXZ';
-    // Saat exit, pinggul/bahu tetap menggantung di sisi dalam sementara motor
-    // tegak; tangan dan kaki tetap menapak di grip/footpeg melalui IK yang sama.
+    // Satu rangkaian gerak: pelvis bergeser, bahu sedikit mendahului di chicane
+    // dan tertinggal di exit; koreksi wheelie melawan yaw tanpa mengangkat jok.
+    // Pergelangan dan boots tetap dijepit ke socket motor melalui IK yang sama.
     torso.rotation.set(
-      torsoPitch,
-      hang * 0.02,
-      hang * (0.18 + 0.04 * exitPosture),
+      torsoPitch + brace * 0.4,
+      upperHang * 0.016 + balance * 0.05,
+      hang * (0.1 + 0.018 * exitPosture) + upperHang * (0.08 + 0.018 * exitPosture)
+        - balance * 0.22,
     );
     torso.updateMatrix();
 
@@ -1420,12 +1447,13 @@ export class BikeModel {
     // Saat landing, kepala tidak langsung mengangguk lalu balik lagi ketika
     // tuck mengejar pinggul. Damping pitch membuat helm/visor pulang mulus,
     // sementara posisi tetap terkunci pada leher dan kontak tangki tetap aman.
-    const headTarget = 0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch + ah * 0.04
+    const headTarget = 0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch
+      + Math.max(ah, Math.abs(upperHang) * 0.8) * 0.04
       - brake * BRAKE_POSE.headPitch + straight * 0.11 + stand * 0.45;
     this.head.rotation.set(
       stepWheelieHead(pose, headTarget, dt, snapPose),
-      clamp(-hang * 0.48 - pose.visualSteer * 0.1 - look * 0.08, -0.66, 0.66),
-      -hang * 0.46,
+      clamp(-upperHang * 0.4 - hang * 0.08 - pose.visualSteer * 0.1 - look * 0.08, -0.66, 0.66),
+      -upperHang * 0.46 + balance * 0.18,
     );
 
     const cb = Math.cos(st);
@@ -1454,7 +1482,10 @@ export class BikeModel {
       : V(-Math.cos(st), 0, Math.sin(st));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? 1 : -1; // +x kiri, -x kanan
-      const inner = -side * sgn > 0 ? ah : 0; // sisi dalam tikungan
+      const innerArm = Math.max(0, -side * upperHang);
+      const outerArm = Math.max(0, side * upperHang);
+      const innerLeg = Math.max(0, -side * kneeHang);
+      const outerLeg = Math.max(0, side * kneeHang);
       // tangan
       const g = this.grip[i];
       const handSocket = i === 0 ? sockets?.leftGrip : sockets?.rightGrip;
@@ -1484,11 +1515,10 @@ export class BikeModel {
       // turun rendah ke arah aspal. Saat lurus & tuck, kedua siku sengaja dirapatkan.
       // Saat mengerem pole siku ditarik masuk mendekati garis bahu-stang: tekukan
       // siku menyusut dan lengan tampak lurus menopang badan yang tegap.
-      const outer = -side * sgn <= 0 ? ah : 0;
       const armPole = V(
-        side * (0.72 - tuck * 0.6 + inner * 1.15 - outer * 0.08) * (1 - 0.45 * brake),
-        -0.34 - tuck * 0.1 - outer * 0.12 - inner * 0.9 + brake * 0.22,
-        -0.22 + tuck * 0.17 + outer * 0.28 + brake * 0.14,
+        side * (0.72 - tuck * 0.6 + innerArm * 1.15 - outerArm * 0.08) * (1 - 0.45 * brake),
+        -0.34 - tuck * 0.1 - outerArm * 0.12 - innerArm * 0.9 + brake * 0.22,
+        -0.22 + tuck * 0.17 + outerArm * 0.28 + brake * 0.14,
       );
       const el = this.solve(sh, wrist, upperArmLength, lowerArmLength, armPole, V(0, 0, 0));
       assetArms[i] = { shoulder: sh.clone(), wrist: wrist.clone(), hand: hand.clone(), pole: armPole.clone() };
@@ -1518,11 +1548,12 @@ export class BikeModel {
       // Tumit sedikit lebih rendah duduk di footpeg asli, bukan mengambang di atasnya.
       ankleRide.y -= 0.035;
       const ankle = ankleRide.clone().lerp(V(side * 0.255, 0.08, -0.405), idle);
-      // Lutut lurus tidak mengembang; lutut dalam tetap terbuka ke apex tikungan.
+      // Paha/lutut mempersiapkan tikungan baru secara kontinu; di tengah chicane
+      // kedua kaki kembali ke peg dahulu, lalu lutut sisi dalam baru membuka.
       let pole = V(
-        side * (0.28 + inner * 1.2 + outer * 0.45),
-        0.14 + idle * 0.24 - inner * 0.26 + outer * 0.18,
-        0.95 - inner * 0.3 + stand * 0.14,
+        side * (0.28 + innerLeg * 1.2 + outerLeg * 0.45),
+        0.14 + idle * 0.24 - innerLeg * 0.26 + outerLeg * 0.18,
+        0.95 - innerLeg * 0.3 + stand * 0.14,
       );
       const off = side === this.offFoot.side ? pose.offFoot : 0;
       if (off > 0.001) {
@@ -1641,7 +1672,7 @@ export class BikeModel {
         shoulderOpen: wheeliePose.shoulderOpen,
         // Biarkan clavicle tetap terbuka sambil IK meluruskan lengan ke stang.
         armStretch: Math.max(brake, stand * 0.55),
-        hang,
+        hang: upperHang - balance * 0.12,
         gearKick,
         surface: this.topSurface ? this.surfaceProbe : null,
         dt: snapPose ? 0 : dt,

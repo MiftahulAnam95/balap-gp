@@ -144,36 +144,44 @@ test('kehilangan pegangan di tikungan / permukaan lepas menghentikan pengisian w
   }
 });
 
-test('koreksi stang hanya saat wheelie nyata, kecil, dan naik/turun tanpa sentakan', () => {
+test('stang wheelie mengoreksi yaw/lean/steer nyata, bukan berayun menurut putaran ban', () => {
   for (const pitch of [-0.04, 0, 0.05, 0.1]) {
-    assert.equal(wheelieSteerCorrection(pitch, 240, 0.12), 0, 'tanpa wheelie tidak ada koreksi');
+    assert.equal(wheelieSteerCorrection(pitch, 0.15, 0.5, 0.2), 0,
+      'di tanah koreksi steering wheelie tidak dipakai');
   }
-  const phase = 300;
-  const low = wheelieSteerCorrection(0.17, phase);
-  const high = wheelieSteerCorrection(0.38, phase);
-  assert.ok(Math.abs(low) < Math.abs(high), 'sudut bertambah mulus saat depan terangkat');
-  assert.equal(wheelieSteerCorrection(0.65, phase), high, 'amplitudo tidak terus membesar');
-  assert.ok(high < -0.12 && wheelieSteerCorrection(0.56, 40) > 0.09,
-    'stang dan ban depan cukup belok ke dua arah agar penyeimbang terlihat');
-  assert.ok(wheelieSteerCorrection(0.5, phase, 0.12) < high - 0.018,
-    'setang aktif melawan kemiringan kecil ketika menyeimbangkan motor');
-
-  // Ban belakang pada 60 m/dtk berputar ~1,67 rad per tick fisika 120 Hz.
-  const rearWheelPerTick = (60 / 0.3) / 120;
-  const sweep = Array.from({ length: 1000 }, (_, i) => wheelieSteerCorrection(0.65, i * rearWheelPerTick));
-  assert.ok(Math.max(...sweep) > 0.11 && Math.min(...sweep) < -0.13,
-    'koreksi pelan berganti antara kiri dan kanan selama wheelie panjang');
-  assert.ok(sweep.every((angle, i) => Math.abs(angle) < 0.17 &&
-    Math.abs(wheelieSteerCorrection(0.65, i * rearWheelPerTick, 0.5)) < 0.17),
-    'sudut kemudi tetap di bawah ~10° meski ada kemiringan');
-  assert.ok(sweep.slice(1).every((angle, i) => Math.abs(angle - sweep[i]) < 0.008),
-    'bahkan pada laju 60 m/detik, beda sudut antar frame tetap halus');
-  let last = wheelieSteerCorrection(0.08, phase);
+  assert.ok(Math.abs(wheelieSteerCorrection(0.8, 0, 0, 0)) < 1e-12,
+    'wheelie lurus seimbang tidak berayun tanpa penyimpangan fisik');
+  const toRight = wheelieSteerCorrection(0.5, 0.15, 0.5, 0.2);
+  const toLeft = wheelieSteerCorrection(0.5, -0.15, -0.5, -0.2);
+  assert.ok(toRight < -0.1 && toLeft > 0.1 && Math.abs(toRight + toLeft) < 1e-12,
+    'ban depan/clip-on memberi koreksi kecil yang simetris sesuai gerak motor');
+  assert.ok(Math.abs(wheelieSteerCorrection(0.17, 0.15, 0.5, 0.2)) < Math.abs(toRight) * 0.2,
+    'koreksi dibangun bertahap bersama tinggi roda');
+  assert.equal(wheelieSteerCorrection(0.38, 0.15, 0.5, 0.2), toRight,
+    'amplitudo tidak terus membesar di atas sudut roda tertentu');
+  assert.ok(wheelieSteerCorrection(0.5, 0.15, 0, 0) < -0.025,
+    'kemiringan saja menimbulkan counter-steer, bukan hanya tombol');
+  assert.ok(Math.abs(wheelieSteerCorrection(1, 0.6, 1, 0.8)) <= 0.14,
+    'grip dan tangan IK tetap dalam jangkauan pada gerak ekstrem');
+  let previous = wheelieSteerCorrection(0.08, 0.15, 0.5, 0.2);
   for (let pitch = 0.081; pitch < 0.45; pitch += 0.001) {
-    const next = wheelieSteerCorrection(pitch, phase);
-    assert.ok(Math.abs(next - last) < 0.001, 'tidak patah di ambang wheelie atau landing');
-    last = next;
+    const next = wheelieSteerCorrection(pitch, 0.15, 0.5, 0.2);
+    assert.ok(Math.abs(next - previous) < 0.001, 'tidak patah di ambang wheelie atau landing');
+    previous = next;
   }
+  // Input fisika (120 Hz) juga tidak boleh mematahkan clip-on saat dibalik.
+  const p = bike();
+  run(p, 180);
+  let last = wheelieSteerCorrection(p.wheelie, p.lean, p.steer, p.yawRate);
+  let peak = 0;
+  for (let i = 0; i < 120; i++) {
+    p.step(DT, { ...GO, steer: i < 35 ? 0.28 : i < 70 ? -0.28 : 0 });
+    const angle = wheelieSteerCorrection(p.wheelie, p.lean, p.steer, p.yawRate);
+    peak = Math.max(peak, Math.abs(angle));
+    assert.ok(Math.abs(angle - last) < 0.012, 'motor dan stang tidak tersentak meski tombol diubah');
+    last = angle;
+  }
+  assert.ok(peak > 0.005, 'koreksi terlihat ketika motor benar-benar mulai mengubah arah');
 });
 
 test('bone stang seluruh kelas menaungi roda depan dan dua grip tangan', () => {
@@ -202,29 +210,29 @@ test('sudut wheelie disimpan di replay; seek menampilkan pose berdiri dan koreks
   replay.startLap(1);
   let liveSteer;
   for (let i = 0; i < 275; i++) {
-    p.step(DT, GO);
+    p.step(DT, i >= 205 && i < 229 ? { ...GO, steer: 0.34 } : GO);
     replay.recordStep(p, i * DT);
-    if (i === 216) liveSteer = wheelieSteerCorrection(p.wheelie, p.wheelR, p.lean);
+    if (i === 216) liveSteer = wheelieSteerCorrection(p.wheelie, p.lean, p.steer, p.yawRate);
   }
   replay.finishLap(p, { time: 275 * DT, best: true });
   assert.ok(replay.startPlayback());
   const early = replay.evaluateAt(0.25);
   assert.equal(standingWheelieAmount(early.wheelie), 0);
-  assert.equal(wheelieSteerCorrection(early.wheelie, early.wheelR, early.lean), 0);
+  assert.equal(wheelieSteerCorrection(early.wheelie, early.lean, early.steer, early.yawRate), 0);
   const lifted = replay.evaluateAt(1.8);
   const angle = lifted.wheelie;
   assert.ok(angle > 0.4 && standingWheelieAmount(angle) > 0.95);
-  const recordedSteer = wheelieSteerCorrection(lifted.wheelie, lifted.wheelR, lifted.lean);
-  assert.ok(Math.abs(recordedSteer - liveSteer) < 0.00001,
-    'sudut stang pada sampel replay cocok dengan balapan live');
+  const recordedSteer = wheelieSteerCorrection(lifted.wheelie, lifted.lean, lifted.steer, lifted.yawRate);
+  assert.ok(Math.abs(recordedSteer) > 0.01 && Math.abs(recordedSteer - liveSteer) < 0.00001,
+    'replay menyimpan yaw/lean/steer nyata yang sama dengan koreksi live');
   replay.evaluateAt(0.25);
   assert.ok(Math.abs(replay.evaluateAt(1.8).wheelie - angle) < 1e-8, 'seek tidak kehilangan ketinggian roda');
-  assert.equal(wheelieSteerCorrection(lifted.wheelie, lifted.wheelR, lifted.lean), recordedSteer,
+  assert.equal(wheelieSteerCorrection(lifted.wheelie, lifted.lean, lifted.steer, lifted.yawRate), recordedSteer,
     'seek ke momen yang sama mengembalikan sudut kemudi persis sama');
   let previous = null;
   for (let t = 0.75; t <= 2.2; t += 1 / 60) {
     const sample = replay.evaluateAt(t);
-    const steer = wheelieSteerCorrection(sample.wheelie, sample.wheelR, sample.lean);
+    const steer = wheelieSteerCorrection(sample.wheelie, sample.lean, sample.steer, sample.yawRate);
     if (previous !== null) assert.ok(Math.abs(steer - previous) < 0.008, 'replay 60 Hz tidak tersentak');
     previous = steer;
   }

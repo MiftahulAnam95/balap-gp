@@ -1,22 +1,19 @@
 /**
- * Koreksi kemudi visual saat roda depan terangkat. Putaran roda belakang yang
- * sudah direkam dipakai sebagai fase, bukan jam render: seek, cut kamera, LOD AI,
- * dan perpindahan live/replay selalu menghasilkan pose yang sama tanpa state baru.
- * Satu ayunan memerlukan kira-kira 55 m perjalanan. Di puncak wheelie,
- * stang/garpu/ban depan dapat berbelok hingga ~9° (termasuk koreksi rebah),
- * tetapi heading dan input fisika tidak ikut berayun.
+ * Koreksi clip-on saat ban depan terangkat. Input sudah dihaluskan oleh fisika;
+ * sudut mengikuti lean, kemudi dan yaw yang TERUKUR, bukan gelombang dari
+ * putaran ban. Maka lurus yang seimbang tidak berayun sendiri, sementara
+ * penyimpangan nyata langsung menggerakkan stang, garpu, roda dan grip yang
+ * sama pada live maupun replay (semua sinyal tersimpan dalam sampel).
  */
-export function wheelieSteerCorrection(pitch = 0, wheelR = 0, lean = 0) {
-  // Akselerasi biasa hanya mengangkat depan sampai 0,1 rad; jangan mengusik
-  // kemudi di tanah. Smoothstep juga menghilangkan hentakan saat naik/mendarat.
+const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
+
+export function wheelieSteerCorrection(pitch = 0, lean = 0, steer = 0, yawRate = 0) {
   const t = Math.max(0, Math.min(1, (pitch - 0.1) / 0.28));
   if (t === 0) return 0;
   const lift = t * t * (3 - 2 * t);
-  const phase = wheelR * 0.036;
-  // Dua gelombang lambat memperjelas ayunan kiri-kanan, bukan kedutan ban
-  // berfrekuensi tinggi. Ketika motor mulai condong, setang melawan rebah;
-  // batas total < 0,17 rad (~9,6°) tetap aman untuk jangkauan kedua tangan.
-  const weave = 0.115 * Math.sin(phase + 0.35) + 0.027 * Math.sin(phase * 0.51 - 1.1);
-  const counterLean = Math.max(-0.025, Math.min(0.025, -lean * 0.16));
-  return lift * (weave + counterLean);
+  // Counter-steer kecil saat motor condong / yaw tidak sejajar. Batas 0,14 rad
+  // menjaga stang sekaligus tangan IK dalam jangkauan dan hilang halus di landing.
+  const correction = -0.2 * clamp(lean, 0.6) - 0.28 * clamp(yawRate, 0.8)
+    - 0.075 * clamp(steer, 1);
+  return lift * clamp(correction, 0.14);
 }

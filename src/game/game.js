@@ -29,7 +29,8 @@ import { Race, RIVAL_COUNT } from './race.js';
 import { SurfaceFX, surfaceHeight } from './surfaceFx.js';
 
 const STEP = 1 / 120;
-const FIELDS = ['x', 'z', 'course', 'slip', 'v', 'lean', 'suspF', 'suspR', 'wheelie', 'wheelF', 'wheelR', 'accel', 'yawRate', 'legWave'];
+const FIELDS = ['x', 'z', 'course', 'slip', 'v', 'lean', 'leanRate', 'suspF', 'suspR', 'wheelie',
+  'wheelieVelocity', 'wheelF', 'wheelR', 'accel', 'yawRate', 'legWave'];
 const LIVE_STATE_KEYS = [
   'x', 'z', 'course', 'slip', 'v', 'lean', 'leanRate', 'steer',
   'throttle', 'brakeF', 'brakeR', 'gear', 'rpm', 'shiftTimer', 'shiftHold',
@@ -1011,7 +1012,12 @@ export class Game {
       model.groundY = THREE.MathUtils.damp(model.groundY, surfaceHeight(smp.surface), 25, fresh ? 1 : dt);
       const every = focus ? 1 : replayPoseInterval(this.camera, smp, dist, ahead);
       if (rival) rival.replayDt = fresh ? 0 : (rival.replayDt ?? 0) + dt;
-      if (!fresh && (this.frameNo + i) % every !== 0) continue;
+      if (!fresh && (this.frameNo + i) % every !== 0) {
+        // Sama dengan balapan live: frame yang melewatkan IK detail masih
+        // membawa lean/suspensi fisika tiap refresh di kamera replay.
+        model.syncRoll(smp, dt);
+        continue;
+      }
       if (rival) rival.fresh = false;
       // Model yang muncul kembali atau dipilih lewat seek/cut HARUS langsung
       // cocok dengan sampel baru; dt=1 sebelumnya meninggalkan transisi/IK
