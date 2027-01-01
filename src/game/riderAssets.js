@@ -5,6 +5,7 @@ import { createHelmetArms } from './riderHelmetArms.js';
 import { normalizeClass } from './classes.js';
 import { findRider } from './riders.js';
 import { chestContactMargin } from './riderPose.js';
+import { capTexture, textureLimit } from './textureBudget.js';
 // Model suit Alpinestars/Dainese mengikuti rider, sementara atlas teksturnya
 // tetap milik masing-masing rider. Moto2/Moto3 memakai suit Alpinestars dan helm Arai.
 import alpinestarsSuitModelUrl from '../../bahan 3d/shared/suit/alpinestars/suit001_male.gltf?url';
@@ -120,9 +121,13 @@ const HELMET_MODELS = {
 
 function loadTexture(loader, url) {
   return loader.loadAsync(url).then((texture) => {
+    // Saat Quick Race, 20 atlas suit/helm/sepatu rider bisa mengisi ratusan MB
+    // GPU. Kecilkan di ponsel sebelum upload; UV dan desain aslinya tetap sama.
+    const max = textureLimit(window.innerWidth, window.innerHeight, matchMedia('(pointer: coarse)').matches);
+    capTexture(texture, max);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.flipY = false;
-    texture.anisotropy = 8;
+    texture.anisotropy = max <= 1024 ? 4 : 8;
     texture.needsUpdate = true;
     return texture;
   });

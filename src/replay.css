@@ -208,7 +208,7 @@
   .replay-hud .hud-map,
   .replay-hud .hud-instruments { bottom: calc(var(--bottom) + 85px); }
   .replay-hud .hud-map { left: var(--left); scale: 1; }
-  .replay-hud .hud-map svg { width: min(14em, 26vh); }
+  .replay-hud .hud-map .minimap { width: min(14em, 26vh); }
   .replay-hud .hud-instruments { right: var(--right); scale: 0.68; transform-origin: bottom right; }
   .replay-header { font-size: clamp(10px, 2.8vh, 15px); }
   .replay-toolbar :is(button, select) { min-height: 37px; }
@@ -216,6 +216,11 @@
 
 /* Tombol putar/jeda dan ganti kamera di replay ikut ringkas pada mobile landscape;
    portrait dan kontrol desktop tidak berubah. */
+@media (pointer: coarse) {
+  .replay-actions :is(button, select), .replay-strip { backdrop-filter: none; }
+  .replay-strip { background: var(--surface); }
+}
+
 @media (orientation: landscape) and (pointer: coarse) {
   .replay-toolbar { font-size: 10px; }
   .replay-toolbar :is(button, select) { min-height: 32px; }
@@ -229,12 +234,12 @@
   .replay-header { font-size: 10px; }
   .replay-hud .hud-map,
   .replay-hud .hud-instruments { bottom: calc(var(--bottom) + 128px); }
-  .replay-hud .hud-map svg { width: min(11em, 29vw); }
+  .replay-hud .hud-map .minimap { width: min(11em, 29vw); }
 }
 
 @media (max-height: 345px), (max-width: 375px) {
   .replay-hud .hud-times .slab, .replay-track { display: none; }
-  .replay-hud .hud-map svg { width: min(10em, 21vh); }
+  .replay-hud .hud-map .minimap { width: min(10em, 21vh); }
 }
 
 @media (max-height: 300px) {
