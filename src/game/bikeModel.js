@@ -14,8 +14,8 @@ import { selectHelmetContactHeight, softenTopSurface } from './topSurface.js';
 
 /**
  * Motor pabrikan MotoGP / Kalex Moto2 / Honda Moto3 + rider dari glTF di "bahan 3d",
- * dengan fallback prosedural hanya di menu/Time Attack bila aset belum siap;
- * Quick Race menunggu whenReady() untuk semua peserta sebelum membuka grid.
+ * dengan fallback prosedural hanya di menu saat aset belum siap;
+ * Time Attack dan Quick Race menunggu whenReady() sebelum membuka trek/grid.
  * Ruang lokal: +z depan, +y atas, sisi kanan motor = -x. Satuan meter.
  */
 
@@ -534,7 +534,7 @@ export class BikeModel {
     } catch (error) {
       if (version === this.assetVersion && !this.disposed)
         console.error(`Gagal memuat model ${classId}; menggunakan motor procedural di menu.`, error);
-      throw error; // Quick Race tidak boleh dibuka dengan model pengganti
+      throw error; // kedua mode tidak boleh dibuka dengan model pengganti
     }
   }
 

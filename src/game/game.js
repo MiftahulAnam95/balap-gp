@@ -18,6 +18,7 @@ import { Input } from './input.js';
 import { renderQuality, nextFrameQuality, graphicsQuality } from './renderQuality.js';
 import { FramePacer } from './framePacer.js';
 import { prewarmModelTextures } from './prewarmTextures.js';
+import { requireBikeAssets } from './bikeReadiness.js';
 import { RaceReplaySystem } from './raceReplay.js';
 import { replayPoseInterval } from './replayPose.js';
 import { Sightline } from './sightline.js';
@@ -61,6 +62,10 @@ export class Game {
     this.disposed = false;
     this.classId = normalizeClass(classId);
     this.riderId = findRider(riderId, this.classId).id;
+    // Segmentasi geometri dibangun sekali; perangkat pointer coarse tetap sama
+    // saat layar diputar. Desktop tidak menambah draw call.
+    this.mobileDevice = matchMedia('(pointer: coarse)').matches ||
+      ((navigator.maxTouchPoints > 0 || 'ontouchstart' in window) && Math.min(window.innerWidth, window.innerHeight) < 600);
     const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
@@ -155,12 +160,13 @@ export class Game {
     this.preloadMenuRiders();
   }
 
-  /** Saat menu idle, unduh/parse model dan atlas lainnya tanpa mengganti rider
-   * terpilih atau membuat skeleton/material. Batasi dua rider per idle turn agar
-   * menu yang sedang dibuka tetap responsif; Quick Race memakai cache yang sama. */
+  /** Prefetch roster di desktop saja. Ponsel tidak perlu menyimpan empat model
+   * dan atlas AI sewaktu pemain hanya ingin Time Attack; itu bisa berebut RAM,
+   * bandwidth, dan waktu parse dengan motor terpilih. Quick Race tetap memuat
+   * dan mengunggah semua peserta di layar persiapannya sebelum masuk grid. */
   preloadMenuRiders() {
     const token = ++this.menuPreloadId;
-    if (this.classId !== 'motogp') return;
+    if (this.mobileDevice || this.classId !== 'motogp') return;
     const selected = this.riderId;
     void this.bike.whenReady().then(async () => {
       const others = ridersForClass('motogp').filter((r) => r.id !== selected);
@@ -228,6 +234,7 @@ export class Game {
       this.sun.castShadow = q.castShadow;
       if (q.castShadow) shadow.needsUpdate = true;
     }
+    this.env.setFineTreeShadows(this.sun.shadow.camera, this.mobileLandscape && this.qualityTier > 0 && !this.photo);
     const reflection = this.env.reflection;
     reflection.updateInterval = q.reflectionInterval;
     if (reflection.visible !== q.reflectionVisible) {
@@ -241,7 +248,7 @@ export class Game {
     this.track = createTrack(id);
     if (this.kerbContact) this.kerbContact.track = this.track;
     this.renderer.resetState(); // cubemap/langit baru jangan mewarisi attachment target sebelumnya
-    this.env = buildEnvironment(this.track, this.renderer, this.scene);
+    this.env = buildEnvironment(this.track, this.renderer, this.scene, this.mobileDevice);
     if (this.condition !== 'day') this.env.setCondition(this.condition);
     if (this.post) {
       this.post.reflection = this.env.reflection;
@@ -357,6 +364,7 @@ export class Game {
     // Menu selalu tajam; sesi mobile dimulai sedikit lebih ringan agar detik
     // pertama tidak tersendat. Perangkat cepat akan pulih ke resolusi penuh.
     if (p === 'menu') {
+      this.env.occlusion?.update(this.camera, false);
       this.qualityTier = 0;
       if (this.post.scale < 1) this.post.setScale(1);
     } else if (from === 'menu' && p === 'running') {
@@ -395,6 +403,33 @@ export class Game {
     this.setPhase('running');
   }
 
+  /** Time Attack juga harus menunggu motor/rider terpilih: di ponsel lambat,
+   * masuk trek sebelum atlas terpasang dapat menampilkan motor prosedural. */
+  async prepareTimeAttack(onProgress) {
+    if (this.phase !== 'menu' || this.disposed) throw new Error('Menu balapan sudah ditutup');
+    ++this.menuPreloadId; // hentikan prefetch rider lain selama loading prioritas ini
+    const player = findRider(this.riderId, this.classId);
+    this.bike.setRider(player); // retry bila permintaan sebelumnya gagal
+    onProgress?.(0, 1);
+    await requireBikeAssets(this.bike, player.name);
+    if (this.disposed || this.phase !== 'menu' || this.riderId !== player.id || this.classId !== player.classId) return;
+    prewarmModelTextures(this.renderer, this.bike);
+    await new Promise((resolve) => setTimeout(resolve, 0)); // beri browser kesempatan menampilkan progres
+    onProgress?.(1, 1);
+  }
+
+  /** Siap dan masuk Time Attack hanya bila pilihan yang dimuat masih berlaku. */
+  async startTimeAttack(condition = 'day') {
+    if (this.phase !== 'menu' || this.disposed) return false;
+    const launchId = ++this.raceLaunchId;
+    const { classId, riderId, trackId } = this;
+    await this.prepareTimeAttack();
+    if (this.disposed || this.phase !== 'menu' || launchId !== this.raceLaunchId ||
+        this.classId !== classId || this.riderId !== riderId || this.trackId !== trackId) return false;
+    this.start(condition);
+    return true;
+  }
+
   /** Persiapkan SELURUH motor dan perlengkapan sebelum hitung mundur Quick Race.
    * Model hanya dibuat di belakang menu; tidak ada frame grid dengan fallback. */
   async prepareRace(onProgress) {
@@ -409,15 +444,7 @@ export class Game {
     let loaded = 0;
     onProgress?.(loaded, models.length);
     await Promise.all(models.map(async ({ model, name }) => {
-      try {
-        await model.whenReady();
-        // Bukan cukup glTF/atlas di cache: node motor dan rider harus sudah
-        // terpasang pada BikeModel dengan peta permukaan motor yang benar.
-        if (!model.motorAsset || !model.assetRider || !model.topSurface)
-          throw new Error('Aset belum terpasang lengkap');
-      } catch (error) {
-        throw new Error(`Model 3D ${name} gagal dimuat. Periksa koneksi dan coba lagi.`, { cause: error });
-      }
+      await requireBikeAssets(model, name);
       onProgress?.(++loaded, models.length);
     }));
     // Aset sudah siap di CPU, tetapi TextureLoader belum mengunggah atlas ke
@@ -766,6 +793,7 @@ export class Game {
     this.audio.suspend();
     this.input.clear();
     this.post.setScale(1);
+    this.env.occlusion?.update(this.camera, false); // ekspor foto bisa dipanggil sebelum RAF berikutnya
     this.post.valid = false;
     this.cb.onReplayChange?.();
   }
@@ -999,6 +1027,14 @@ export class Game {
     this.bike.update(dt, s, snap);
   }
 
+  /** Jangan jalankan query GPU: hanya saat kualitas turun di mobile, dan
+   * jangan cull siluet dari kamera utama untuk refleksi basah atau foto. */
+  updateEnvironmentOcclusion(camera) {
+    this.env.occlusion?.update(camera,
+      this.mobileLandscape && this.qualityTier > 0 && !this.photo && this.phase !== 'menu' &&
+      this.condition !== 'wet');
+  }
+
   frame(now) {
     const raw = this.last ? (now - this.last) / 1000 : STEP;
     this.last = now;
@@ -1008,6 +1044,7 @@ export class Game {
       // Hanya kamera/efek foto berubah; pose, waktu, dan audio tetap beku.
       if (this.photo.update(dt, this.camera.aspect)) {
         const { camera } = this.photo;
+        this.updateEnvironmentOcclusion(camera);
         this.post.render(this.scene, camera, dt, 0,
           this.photo.panning ? 0 : camera.focus,
           this.photo.panning ? this.photo.panningStrength : 0);
@@ -1080,6 +1117,7 @@ export class Game {
       this.wasPhase = 'replay';
       const blur = playbackDt && !cut && !this.mobileLandscape && rp.mode !== 'dolly'
         ? clamp((s.v * rp.speed - 12) / 45, 0, 1) : 0;
+      this.updateEnvironmentOcclusion(this.camera);
       this.post.render(this.scene, this.camera, dt, blur);
       this.cb.onHud(this);
       return;
@@ -1156,6 +1194,7 @@ export class Game {
     const blur = running && !this.mobileLandscape ? clamp((v.v - 12) / 45, 0, 1) : 0;
     if (this.wasPhase !== this.phase) this.post.valid = false;
     this.wasPhase = this.phase;
+    this.updateEnvironmentOcclusion(this.camera);
     this.post.render(this.scene, this.camera, dt, blur);
     this.cb.onHud(this);
   }
