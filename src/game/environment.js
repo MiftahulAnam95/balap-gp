@@ -770,8 +770,9 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
         const pwTop = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 1.05, uvAlong: 3, skip: noWall }), concrete);
         pwTop.name = 'Pitwall top';
         pwTop.castShadow = true;
-        // Logo GPART.ID dan @grandprixart.id memenuhi kedua sisi pitwall.
-        // Satu panel ~5,4 m mengikuti aspek gambar; UV sisi pit dibalik agar tulisan tidak tercermin.
+        // Logo GPART.ID hanya menghadap trek. Sisi dalam jalan pit memakai
+        // beton polos yang sama dengan atap/ujung tembok pada semua sirkuit.
+        // Satu panel sponsor ~5,4 m mengikuti aspek gambar.
         const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], {
           ya: pit.side < 0 ? 1.05 : 0, yb: pit.side < 0 ? 0 : 1.05,
           uvAlong: 5.4, skip: noWall, vertical: true, reverseUv: pit.side > 0,
@@ -780,8 +781,8 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
         pwTrackSide.castShadow = true;
         const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], {
           ya: pit.side < 0 ? 0 : 1.05, yb: pit.side < 0 ? 1.05 : 0,
-          uvAlong: 5.4, skip: noWall, vertical: true, reverseUv: pit.side < 0,
-        }), pitwallSponsor);
+          uvAlong: 3, skip: noWall, vertical: true,
+        }), concrete);
         pwPitSide.name = 'Pitwall pit face';
         pwPitSide.castShadow = true;
         // Tiang & pagar pengaman tipis di atas pitwall, serta bantalan ujung masuk dan keluar pitwall.

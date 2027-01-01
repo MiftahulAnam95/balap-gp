@@ -103,23 +103,31 @@ test('subset Helm Cam mempertahankan skinning dan atlas suit, tanpa segitiga tor
   }
 });
 
-test('lensa ketiga kelas membingkai kedua tangan di atas grip', () => {
+test('Helmet Cam langsung membingkai kedua tangan dan lengan di tiga kelas saat ganti kamera/seek', () => {
   const sample = { x: 0, z: 0, course: 0, speed: 0, lean: 0, accel: 0, brake: 0, yawRate: 0 };
-  for (const [classId, hand] of [
-    ['motogp', new THREE.Vector3(0.24, 0.915, 0.55)],
-    ['moto2', new THREE.Vector3(0.23, 0.83, 0.44)],
-    ['moto3', new THREE.Vector3(0.21, 0.76, 0.34)],
+  for (const [classId, hand, sleeve] of [
+    ['motogp', new THREE.Vector3(0.24, 0.915, 0.55), new THREE.Vector3(0.4, 1, 0.25)],
+    ['moto2', new THREE.Vector3(0.23, 0.83, 0.44), new THREE.Vector3(0.36, 0.97, 0.2)],
+    ['moto3', new THREE.Vector3(0.21, 0.76, 0.34), new THREE.Vector3(0.32, 0.89, 0.15)],
   ]) {
-    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.12, 4200);
-    const rig = new CameraRig(camera);
-    rig.mode = 'first';
-    const bike = { classId, chassis: new THREE.Group() };
-    for (let i = 0; i < 120; i++) rig.update(1 / 60, sample, bike);
-    camera.updateMatrixWorld(true);
-    for (const side of [-1, 1]) {
-      const p = hand.clone().setX(side * hand.x).project(camera);
-      assert.ok(Math.abs(p.x) < 0.8 && p.y > -0.92 && p.y < 0.15 && p.z < 1,
-        `${classId}: tangan sisi ${side} harus di dalam bingkai, bukan di bawah viewport`);
+    for (const speed of [0, 35, 80]) {
+      const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.12, 4200);
+      const rig = new CameraRig(camera);
+      rig.mode = 'first';
+      const bike = { classId, chassis: new THREE.Group() };
+      // Replay seek/cut bisa memanggil update dengan dt=0; bingkai tidak boleh
+      // tetap sempit selama FOV mengejar nilai target beberapa detik kemudian.
+      rig.update(0, { ...sample, speed }, bike);
+      assert.ok(camera.fov >= 98 && camera.fov <= 106, `${classId}: FOV helm langsung lebar`);
+      camera.updateMatrixWorld(true);
+      for (const side of [-1, 1]) {
+        const p = hand.clone().setX(side * hand.x).project(camera);
+        assert.ok(Math.abs(p.x) < 0.8 && p.y > -0.92 && p.y < 0.15 && p.z < 1,
+          `${classId} ${speed} m/s: tangan sisi ${side} di dalam bingkai`);
+        const edge = sleeve.clone().setX(side * sleeve.x).project(camera);
+        assert.ok(Math.abs(edge.x) < 0.98,
+          `${classId} ${speed} m/s: lengan sisi ${side} tidak terpotong tepi horizontal`);
+      }
     }
   }
 });

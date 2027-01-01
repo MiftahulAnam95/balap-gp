@@ -63,8 +63,11 @@ export class CameraRig {
     const cam = this.camera;
     this.t += dt;
     const speedN = clamp(s.speed / 92, 0, 1);
-    // Portrait: FOV vertikal diperlebar & kamera mundur sedikit agar lintasan tetap terbaca.
+    // Portrait: FOV vertikal diperlebar agar lintasan tetap terbaca.
     const portrait = cam.aspect < 1 ? clamp(1 - cam.aspect, 0, 0.65) : 0;
+    // Sudut pandang helm perlu cukup lebar untuk memuat kedua tangan/lengan
+    // asli yang dekat lensa, termasuk saat rider membungkuk di kecepatan tinggi.
+    const helmetFov = lerp(98, 106, speedN) + portrait * 14;
     if (this.snap) {
       this.yaw = s.course;
       this.side = this.roll = this.lookYaw = 0;
@@ -72,7 +75,9 @@ export class CameraRig {
       this.sightFraction = 1;
       this.sightYaw = 0;
       this.snap = false;
-      this.fov = 60;
+      // Jangan mulai dari 60° saat mengganti kamera atau seek replay: lengan
+      // akan terpotong selama beberapa frame sebelum FOV melebar.
+      this.fov = this.mode === 'first' ? helmetFov : 60;
     }
     let e = s.course - this.yaw;
     e = Math.atan2(Math.sin(e), Math.cos(e));
@@ -98,7 +103,7 @@ export class CameraRig {
         cam.position.y - 2.8 - s.accel * 0.012,
         cam.position.z + Math.cos(yaw) * 10,
       );
-      this.fov = damp(this.fov, lerp(70, 88, speedN) + portrait * 14, 3, dt);
+      this.fov = damp(this.fov, helmetFov, 3, dt);
       this.keepInsideWalls(dt, s, true);
       this.aim(this.roll * 0.62);
       return;
