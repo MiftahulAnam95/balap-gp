@@ -388,8 +388,15 @@ export class BikePhysics {
     // pelan dan tidak memantul saat motor "diangkat" menuju batas lean kecil.
     wn *= 1 - 0.28 * this.offLean;
     const zeta = 0.92 + 0.1 * pickup + 0.12 * this.offLean;
-    this.leanRate += (wn * wn * (target - this.lean) - 2 * zeta * wn * this.leanRate) * dt;
-    this.leanRate = clamp(this.leanRate, -3.1, 3.1);
+    const rollAccel = wn * wn * (target - this.lean) - 2 * zeta * wn * this.leanRate;
+    // Batas momentum roll, BUKAN clamp mendadak pada sudut/laju: torsi yang
+    // mempercepat roll berkurang mulus saat mendekati laju maksimum. Ketika
+    // rider melepas/membalik kemudi, torsi pengereman roll tetap tersedia penuh
+    // sehingga motor melewati tegak tanpa tertahan atau menyentak di plateau.
+    const maxRollRate = 3.1;
+    const torque = rollAccel * this.leanRate > 0
+      ? 1 - smooth(Math.abs(this.leanRate), 2.4, maxRollRate) : 1;
+    this.leanRate = clamp(this.leanRate + rollAccel * torque * dt, -maxRollRate, maxRollRate);
     this.lean += this.leanRate * dt;
     this.lean = clamp(this.lean, -1.12, 1.12);
     // Tidak ada koreksi paksa di sini: transisi ke batas grass/gravel sepenuhnya

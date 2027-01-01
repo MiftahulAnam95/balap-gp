@@ -24,6 +24,10 @@ import { LAT_MAX, brakeDecel, engineBrakeDecel, leanLimit, steerForLean } from '
 const G = 9.81;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (v, a, b) => {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 /** Batas lateral yang dipakai AI: sedikit di dalam tepi aspal. */
 const EDGE = HALF_WIDTH - 0.9;
@@ -157,7 +161,58 @@ export class AIDriver {
     this.braking = false;
     this.sideLo = -Infinity; // batas lateral nyata karena motor berdampingan
     this.sideHi = Infinity;
+    this.launch = null; // hanya diaktifkan oleh Race sesudah ditempatkan di kotak grid
+    this.launchBlend = 1;
     this.input.throttle = this.input.brake = this.input.steer = 0;
+  }
+
+  /** Kunci jalur awal pada kotak grid; bukan timer start seragam. */
+  armLaunch() {
+    const { p, track } = this;
+    let corner = Infinity;
+    for (const c of track.corners) {
+      const ahead = (c.start * track.ds - p.loc.s + track.length) % track.length;
+      corner = Math.min(corner, ahead);
+    }
+    this.launch = { s: p.loc.s, d: p.loc.d, corner };
+    this.launchBlend = 0;
+    this.intent = 'launch';
+  }
+
+  /** Pelepasan grid berdasarkan ruang, kecepatan, dan jarak ke T1, bukan jeda kaku. */
+  updateLaunch(own0) {
+    if (!this.launch) return;
+    const { p, track, launch } = this;
+    const distance = (p.loc.s - launch.s + track.length) % track.length;
+    const traveled = distance < track.length / 2 ? distance : 0; // kontak mundur bukan satu lap penuh
+    const shift = Math.abs(launch.d - this.baseLine(p.loc.s) - own0);
+    // Perpindahan empat meter pada motor cepat butuh jarak lebih panjang: saat
+    // masih pelan, akselerasi lurus lebih dahulu dari kotak yang ditempati.
+    const merge = 10 + 0.95 * p.v + 1.8 * shift;
+    const natural = smooth(traveled, 3, merge) * smooth(p.v, 3, 11);
+    // Grid dekat tikungan tak boleh memaksakan jalur lurus sampai apex. Radius
+    // perubahan lajur dan jarak antisipasi ikut bertambah bersama kecepatan.
+    const lead = 12 + 1.4 * p.v + 2 * shift;
+    const corner = smooth(lead + 25 - (launch.corner - traveled), 0, 35);
+    const desired = Math.max(natural, corner);
+    // Ketika celah baru terbuka setelah lama tertahan, jangan lompat dari
+    // jalur grid ke racing line dalam satu tick. Blend mengikuti jarak fisik
+    // yang sanggup ditempuh motor pada kecepatan ini, termasuk urgensi T1.
+    const mergeLength = Math.max(16, 8 + 0.95 * p.v + 1.8 * shift);
+    const advance = p.v * THINK_DT * (1 + 0.6 * corner) / mergeLength;
+    const next = Math.min(Math.max(this.launchBlend, desired), this.launchBlend + advance);
+    if (next > this.launchBlend) {
+      // Cek LANGKAH lateral berikutnya, bukan menolak seluruh jalur sampai
+      // racing line hanya karena rider masih jauh di lajur tujuan. Selama
+      // rider bersebelahan, langkah yang benar-benar berisiko tetap ditahan.
+      const goal = lerp(launch.d, this.baseLine(p.loc.s) + own0 + this.T, next) - this.baseLine(p.loc.s);
+      if (this.corridor(goal).clear) this.launchBlend = next;
+    }
+    if (this.launchBlend >= 0.999) {
+      this.launchBlend = 1;
+      this.launch = null;
+      this.tacticClock = 0; // lakukan pemilihan strategi pada siklus kontrol ini
+    }
   }
 
   /** Dipanggil Race saat rider ini baru saja disalip `other`. */
@@ -498,10 +553,15 @@ export class AIDriver {
     const own0 = this.own(s0);
     this.previewCorner();
     this.sense(riders);
+    this.updateLaunch(own0);
     this.tacticClock -= dt;
     if (this.tacticClock <= 0) {
       this.tacticClock += TACTIC_DT;
-      this.decide(own0);
+      if (!this.launch) this.decide(own0);
+    }
+    if (this.launch) {
+      this.intent = 'launch';
+      this.holdGoal = own0; // T tetap bebas untuk keamanan traffic, bukan menarik ke garis tengah
     }
     const { want, vCap } = riders ? this.traffic(own0) : { want: own0, vCap: Infinity };
 
@@ -523,7 +583,9 @@ export class AIDriver {
     const dx = ds * PLAN_STEP;
     const n = clamp(Math.ceil((80 + (v * v) / 12) / dx), 26, PLAN_MAX);
     const lam = Math.max(14, v * 0.9); // m, jarak untuk kembali ke jalur yang diinginkan
-    const e0 = this.dev - own0 - this.T;
+    const raceHere = this.baseLine(s0) + own0 + this.T;
+    const plannedHere = this.launch ? lerp(this.launch.d, raceHere, this.launchBlend) : raceHere;
+    const e0 = p.loc.d - plannedHere;
     const kMove = (0.6 * Math.abs(e0)) / (lam * lam); // kelengkungan tambahan karena pindah lajur
     const { kk, vc, vp } = this;
     for (let j = 0; j <= n; j++) {
@@ -531,7 +593,9 @@ export class AIDriver {
       const x = j * dx;
       const e = Math.exp(-x / lam);
       const s = s0 + x;
-      const d = clamp(line[i] + this.own(s) + this.T + e0 * e, -EDGE, EDGE);
+      const raceD = line[i] + this.own(s) + this.T;
+      const laneD = this.launch ? lerp(this.launch.d, raceD, this.launchBlend) : raceD;
+      const d = clamp(laneD + e0 * e, -EDGE, EDGE);
       // Di garis balap berlaku kelengkungan garis balap; makin jauh menyimpang, jalur makin
       // mirip "mengikuti lajur" sejajar lintasan, yang lebih tajam di sisi dalam.
       // Penyimpangan kecil (< 0,45 m) masih dianggap di garis balap: laju tidak naik-turun
@@ -613,9 +677,13 @@ export class AIDriver {
     const s0 = p.loc.s;
     const look = clamp(v * this.tLook, 7, 48);
     const lam = Math.max(14, v * 0.9);
-    const e0 = p.loc.d - this.baseLine(s0) - this.own(s0) - this.T;
+    const lineHere = this.baseLine(s0) + this.own(s0) + this.T;
+    const from = this.launch ? lerp(this.launch.d, lineHere, this.launchBlend) : lineHere;
+    const e0 = p.loc.d - from;
     const sAim = s0 + look;
-    const free = this.baseLine(sAim) + this.own(sAim) + this.T + e0 * Math.exp(-look / lam);
+    const raceAim = this.baseLine(sAim) + this.own(sAim) + this.T;
+    const laneAim = this.launch ? lerp(this.launch.d, raceAim, this.launchBlend) : raceAim;
+    const free = laneAim + e0 * Math.exp(-look / lam);
     const dAim = clamp(this.beside(free), -EDGE, EDGE);
     const a = this.track.pose(sAim, dAim, this.aim);
     const dx = a.x - p.x;

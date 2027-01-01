@@ -11,6 +11,7 @@ import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHip
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
+import { syncRollPose } from './bikeRollPose.js';
 import { MENU_STAGE } from './menuStage.js';
 import { selectHelmetContactHeight, softenTopSurface } from './topSurface.js';
 
@@ -27,6 +28,7 @@ const { lerp, clamp, damp } = THREE.MathUtils;
 const REAR = { z: -0.7, y: 0.335, r: 0.335, w: 0.1 };
 const FRONT = { z: 0.74, y: 0.3, r: 0.3, w: 0.062 };
 const WHEELBASE = FRONT.z - REAR.z;
+const TYRE_CROWN = 0.1;
 
 const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
 
@@ -1194,6 +1196,13 @@ export class BikeModel {
     this.gearKickDir = dir >= 0 ? 1 : -1;
   }
 
+  /** Pose roll & beban ringan dari fisika yang sama; tanpa IK atau unggah aset.
+   * Dipakai juga pada frame ketika pose rider AI jauh sengaja di-skip untuk
+   * performa: body, rider, dan suspensi tetap bergerak di setiap refresh. */
+  syncRoll(s) {
+    syncRollPose(this, s, WHEELBASE, TYRE_CROWN);
+  }
+
   /** @param s keadaan motor hasil interpolasi fisika atau sampel replay */
   update(dt, s, snapPose = false) {
     this.lastState = s;
@@ -1201,7 +1210,7 @@ export class BikeModel {
       this.present(dt, this.presentClock + Math.max(0, dt));
       return;
     }
-    const { chassis, pose } = this;
+    const { pose } = this;
     // Pada ketukan cepat, sudut setang saja tidak cukup: seluruh motor/rider
     // masih berayun mengikuti lean mentah dan kamera mengejar sudut berbeda.
     // Untuk pemain saja, gunakan lean presentasi yang sama di semua socket dan
@@ -1238,20 +1247,18 @@ export class BikeModel {
     // ---- roda & suspensi
     this.wheelF.rotation.x = s.wheelF % (Math.PI * 2);
     this.wheelR.rotation.x = s.wheelR % (Math.PI * 2);
-    chassis.position.y = -(s.suspF * 0.5 + s.suspR * 0.5);
-    chassis.rotation.x = Math.atan((s.suspF - s.suspR) / WHEELBASE);
+    this.syncRoll(s);
     // pivot lengan ayun ikut turun, as roda tetap di tanah
     const drop = s.suspR * 0.8 + s.suspF * 0.2;
     this.swing.position.y = 0.46 - drop;
     this.swing.rotation.x = -Math.asin(clamp(drop / 0.58, -0.3, 0.3));
 
     // ---- rebah di atas profil bulat ban
-    // Titik kontak bergeser ke bahu ban saat motor rebah. Poros rebah diberi posisi awal,
-    // lalu alignGroundContact() menurunkannya sampai profil ban benar-benar menapak.
-    const crown = 0.1;
-    this.lean.rotation.z = s.lean;
-    this.lean.position.set(-Math.sin(s.lean) * crown * 0.65, crown, 0);
-    this.body.position.y = -crown;
+    // Pada update penuh, alignGroundContact() menurunkan poros rebah sampai
+    // profil ban yang tampak menapak; di antara update, syncRoll menjaga y ini.
+    this.lean.position.y = TYRE_CROWN;
+    this.lean.position.z = 0;
+    this.body.position.y = -TYRE_CROWN;
     const w = s.wheelie;
     this.body.rotation.x = -w;
     const pz = w >= 0 ? REAR.z : FRONT.z;
@@ -1275,7 +1282,6 @@ export class BikeModel {
     const gasTwist = throttleTwist(s.throttle);
     this.motorAsset?.pose(s.wheelF, s.wheelR, st, gasTwist);
     this.alignGroundContact(w);
-    this.contact.position.x = -Math.sin(s.lean) * 0.06;
     this.contact.material.opacity = clamp(1 - 1.7 * Math.abs(w), 0.15, 1);
 
     // Titik duduk, footpeg, dan grip motor aktif (diubah ke ruang chassis).
