@@ -1,28 +1,136 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderQuality } from '../src/game/renderQuality.js';
+import { renderQuality, nextFrameQuality, graphicsQuality } from '../src/game/renderQuality.js';
+import { FramePacer } from '../src/game/framePacer.js';
+import { PostFX } from '../src/game/postfx.js';
+import { textureLimit, capTexture } from '../src/game/textureBudget.js';
 
-test('layar ponsel DPR tinggi tetap tajam meski FPS adaptif menurunkan skala', () => {
+test('ponsel DPR tinggi mulai tajam, tetapi boleh turun sampai 1x CSS saat benar-benar lambat', () => {
   const { pixelRatio, minScale } = renderQuality(844, 390, 3, true, false);
-  assert.equal(pixelRatio, 2, 'framebuffer ponsel 2x CSS, bukan 1,5x');
-  assert.equal(minScale, 0.75, 'target 3D tidak boleh lebih kecil dari 1,5x CSS');
-  assert.ok(Math.round(844 * pixelRatio * minScale) >= 1266);
-  assert.ok(Math.round(390 * pixelRatio * minScale) >= 585);
+  assert.equal(pixelRatio, 2, 'pada perangkat cepat target penuh 2x CSS');
+  assert.equal(minScale, 0.5, 'render 3D bisa turun sampai 1x CSS tanpa membuat HUD kabur');
+  assert.equal(Math.round(844 * pixelRatio * minScale), 844);
+  assert.equal(Math.round(390 * pixelRatio * minScale), 390);
 });
 
-test('resolusi 3D adaptif tetap terbatas pada layar besar dan DPR rendah', () => {
+test('target penuh mobile dibatasi luas piksel layar termasuk tablet landscape', () => {
   const tablet = renderQuality(1366, 1024, 3, true, false);
-  assert.equal(tablet.pixelRatio, 1.5, 'tablet besar tidak dialokasikan framebuffer 2x');
-  assert.ok(tablet.pixelRatio * tablet.minScale >= 1.1, 'tidak kembali menjadi sub-pixel CSS');
+  assert.ok(tablet.pixelRatio > 1 && tablet.pixelRatio < 1.2);
+  assert.ok(1366 * 1024 * tablet.pixelRatio ** 2 <= 1_600_001);
+  assert.ok(tablet.pixelRatio * tablet.minScale >= 1, 'batas minimum satu piksel per CSS pixel');
   const lowDpr = renderQuality(844, 390, 1.25, true, false);
   assert.equal(lowDpr.pixelRatio, 1.25);
-  assert.equal(lowDpr.minScale, 1, 'tidak memaksa skala lebih dari 1 pada layar DPR rendah');
+  assert.equal(lowDpr.minScale, 0.8);
+  assert.deepEqual(renderQuality(844, 390, 1, true, false), { pixelRatio: 1, minScale: 1 });
 });
 
-test('desktop dan replay close-up mempertahankan kebijakan resolusi sebelumnya', () => {
+test('desktop tetap tajam, replay mobile tetap boleh turun dan foto tetap terpisah', () => {
   assert.deepEqual(renderQuality(844, 390, 3, false, false), { pixelRatio: 1.5, minScale: 0.55 });
   const replay = renderQuality(844, 390, 3, true, true);
   assert.ok(replay.pixelRatio > 1.9 && replay.pixelRatio < 2);
-  assert.equal(replay.minScale, 0.82);
+  assert.ok(Math.abs(replay.pixelRatio * replay.minScale - 1) < 1e-9);
   assert.deepEqual(renderQuality(1920, 1080, 1, false, false), { pixelRatio: 1, minScale: 0.55 });
+});
+
+test('penurunan kualitas mendahulukan piksel, baru MSAA/bayangan; naik dalam urutan terbalik', () => {
+  let scale = 0.82, tier = 0;
+  for (let i = 0; i < 5; i++) ({ scale, tier } = nextFrameQuality('down', scale, 0.5, tier, true));
+  assert.deepEqual({ scale, tier }, { scale: 0.5, tier: 2 });
+  ({ scale, tier } = nextFrameQuality('down', scale, 0.5, tier, true));
+  assert.deepEqual({ scale, tier }, { scale: 0.5, tier: 2 });
+  ({ scale, tier } = nextFrameQuality('up', scale, 0.5, tier, true));
+  assert.deepEqual({ scale, tier }, { scale: 0.5, tier: 1 });
+  ({ scale, tier } = nextFrameQuality('up', scale, 0.5, tier, true));
+  ({ scale, tier } = nextFrameQuality('up', scale, 0.5, tier, true));
+  assert.equal(tier, 0);
+  assert.equal(scale, 0.59);
+  assert.deepEqual(nextFrameQuality('down', 0.55, 0.55, 0, false), { scale: 0.55, tier: 0 });
+});
+
+test('hanya mobile yang kewalahan mengurangi efek; foto selalu memulihkan detail dan genangan', () => {
+  const mobile = graphicsQuality(true, 0, null, 'wet');
+  assert.deepEqual(mobile, { samples: 2, shadowSize: 1024, castShadow: true,
+    reflectionInterval: 4, reflectionVisible: true });
+  assert.deepEqual(graphicsQuality(true, 1, null, 'wet'), { samples: 0, shadowSize: 512,
+    castShadow: true, reflectionInterval: 6, reflectionVisible: true });
+  assert.deepEqual(graphicsQuality(true, 2, null, 'wet'), { samples: 0, shadowSize: 512,
+    castShadow: false, reflectionInterval: 6, reflectionVisible: false });
+  assert.deepEqual(graphicsQuality(true, 2, {}, 'wet'), graphicsQuality(false, 0, null, 'wet'));
+  assert.deepEqual(graphicsQuality(false, 2, null, 'day'), { samples: 4, shadowSize: 2048,
+    castShadow: true, reflectionInterval: 3, reflectionVisible: false });
+});
+
+test('ganti MSAA membuat target dan depth texture baru, bukan framebuffer rusak', () => {
+  let resets = 0;
+  const post = new PostFX({ resetState() { resets++; } });
+  try {
+    post.setSize(844, 390, 0.82);
+    const original = post.rt;
+    post.setSamples(2);
+    assert.notEqual(post.rt, original);
+    assert.notEqual(post.rt.depthTexture, original.depthTexture);
+    assert.equal(post.rt.samples, 2);
+    assert.equal(post.rt.width, Math.round(844 * 0.82));
+    assert.equal(post.material.uniforms.tColor.value, post.rt.texture);
+    assert.equal(post.material.uniforms.tDepth.value, post.rt.depthTexture);
+    const mobile = post.rt;
+    post.setSamples(2);
+    assert.equal(post.rt, mobile, 'tidak alokasi ulang bila tingkat sama');
+    post.setSamples(0);
+    assert.notEqual(post.rt, mobile);
+    post.setSamples(4);
+    assert.equal(post.rt.samples, 4);
+    assert.equal(post.material.uniforms.tDepth.value, post.rt.depthTexture);
+    assert.equal(resets, 3, 'state GPU direset sekali per perubahan, bukan tiap frame');
+  } finally { post.dispose(); }
+});
+
+function feed(pacer, fps, seconds) {
+  const directions = [];
+  for (let i = 0; i < fps * seconds; i++) {
+    const direction = pacer.sample(1 / fps);
+    if (direction) directions.push(direction);
+  }
+  return directions;
+}
+
+test('atlas mobile dikecilkan sebelum upload sementara desktop tetap 2K', () => {
+  assert.equal(textureLimit(844, 390, true), 1024);
+  assert.equal(textureLimit(390, 844, true), 1024);
+  assert.equal(textureLimit(1366, 1024, true), 2048);
+  assert.equal(textureLimit(844, 390, false), 2048);
+  const calls = [];
+  const previousDocument = globalThis.document;
+  globalThis.document = { createElement: (tag) => {
+    assert.equal(tag, 'canvas');
+    return { width: 0, height: 0, getContext: () => ({ drawImage: (...args) => calls.push(args) }) };
+  } };
+  try {
+    const original = { width: 4096, height: 2048 };
+    const texture = { image: original, needsUpdate: false };
+    assert.equal(capTexture(texture, 1024), true);
+    assert.deepEqual([texture.image.width, texture.image.height], [1024, 512]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], original);
+    assert.equal(texture.needsUpdate, true);
+    assert.equal(capTexture(texture, 1024), false, 'tekstur yang sudah 1K tidak dialokasikan ulang');
+    assert.equal(calls.length, 1);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test('frame pacing mengabaikan satu lonjakan, cepat turun pada lag persisten, pelan pulih', () => {
+  const pacer = new FramePacer();
+  assert.deepEqual(feed(pacer, 60, 1), []);
+  assert.equal(pacer.sample(1.5), null, 'satu tab switch/compile tidak langsung menurunkan kualitas');
+  assert.ok(!feed(pacer, 60, 2).includes('down'));
+  pacer.reset();
+  assert.ok(feed(pacer, 45, 4).includes('down'), 'di bawah 50 FPS beberapa detik harus menurunkan beban');
+  assert.deepEqual(feed(pacer, 60, 3), [], 'jangan segera alokasikan ulang resource setelah penurunan');
+  assert.ok(feed(pacer, 60, 7).includes('up'), 'pulihkan kualitas jika perangkat stabil');
+  pacer.reset();
+  assert.ok(feed(pacer, 30, 2).includes('down'), 'lag berat perlu respons lebih cepat');
+  assert.deepEqual(feed(pacer, 54, 4), [], 'di zona netral tidak bolak-balik');
 });

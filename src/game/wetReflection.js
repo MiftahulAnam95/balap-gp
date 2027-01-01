@@ -89,11 +89,12 @@ export function createWetReflection(geometry) {
   // render kamera cermin sungguhan, bukan viewport penuh dua kali tiap frame.
   // Ganti kamera (foto/replay) atau unduh PNG selalu meminta frame segar.
   const renderMirror = reflector.onBeforeRender;
+  reflector.updateInterval = 3;
   let frame = 0;
   let lastCamera = null;
   reflector.onBeforeRender = (renderer, scene, camera) => {
     frame++;
-    if (!reflector.forceUpdate && camera === lastCamera && frame % 3 !== 1) return;
+    if (!reflector.forceUpdate && camera === lastCamera && frame % reflector.updateInterval !== 1) return;
     lastCamera = camera;
     renderMirror.call(reflector, renderer, scene, camera);
   };

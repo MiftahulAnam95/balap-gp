@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 
+function makeTarget(width, height, samples) {
+  const depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
+  return new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples, depthTexture });
+}
+
 /**
  * Satu pass akhir: motion blur ringan berbasis reproyeksi kedalaman, tone mapping, vignette.
  * Piksel motor ditandai alpha 0 sehingga tidak ikut kabur dan tidak bocor ke aspal.
@@ -8,8 +13,7 @@ export class PostFX {
   constructor(renderer) {
     this.renderer = renderer;
     this.scale = 1;
-    const depth = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: depth });
+    this.rt = makeTarget(4, 4, 4);
     this.prev = new THREE.Matrix4();
     this.cur = new THREE.Matrix4();
     this.inv = new THREE.Matrix4();
@@ -19,7 +23,7 @@ export class PostFX {
       depthWrite: false,
       uniforms: {
         tColor: { value: this.rt.texture },
-        tDepth: { value: depth },
+        tDepth: { value: this.rt.depthTexture },
         reproject: { value: new THREE.Matrix4() },
         amount: { value: 0 },
         lens: { value: new THREE.Vector4(0, 0, 0, 0) },
@@ -122,6 +126,22 @@ export class PostFX {
 
   setScale(s) {
     this.setSize(this.w, this.h, s);
+  }
+
+  setSamples(samples) {
+    if (this.rt.samples === samples) return;
+    // RenderTarget multisample menyimpan attachment dan depth texture bersama.
+    // Mutasi samples + dispose pada target yang sama dapat meninggalkan FBO
+    // incomplete setelah berpindah mode foto/menu: buat pasangan texture baru.
+    const old = this.rt;
+    this.rt = makeTarget(old.width, old.height, samples);
+    this.material.uniforms.tColor.value = this.rt.texture;
+    this.material.uniforms.tDepth.value = this.rt.depthTexture;
+    old.dispose(); // Three juga melepas depth texture milik target.
+    // CubeCamera/PMREM dan target MSAA berganti-ganti di menu/foto; pastikan
+    // cache binding framebuffer dan color mask Three.js mulai dari keadaan bersih.
+    this.renderer.resetState();
+    this.valid = false;
   }
 
   /** Render ulang scene 3D pada resolusi foto, termasuk efek panning yang dipilih. */

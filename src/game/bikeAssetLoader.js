@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
+import { capTexture, textureLimit } from './textureBudget.js';
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -84,29 +85,16 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
     manager.setURLModifier((url) => url.includes(binaryName) ? binaryUrl : url);
     const loader = new GLTFLoader(manager);
     const textureLoader = new THREE.TextureLoader();
+    const maxAtlasEdge = textureLimit(window.innerWidth, window.innerHeight, matchMedia('(pointer: coarse)').matches);
     const entries = Object.entries(textureUrls);
     const [gltf, ...images] = await Promise.all([
       loader.loadAsync(modelUrl),
       ...entries.map(async ([kind, url]) => {
         const texture = await textureLoader.loadAsync(url);
         texture.userData.sourceUrl = url; // atlas tetap terlacak sesudah image di-resize
-        const image = texture.image;
-        const max = maxTextureSize[kind];
-        if (max && Math.max(image.width, image.height) > max) {
-          // Lima livery & atlas mekanis 4K sekaligus memerlukan >850 MB VRAM.
-          // Canvas 2K tetap memakai karya/UV rider yang sama, tetapi hanya 1/4
-          // memori GPU per atlas. Resize begitu foto siap untuk menekan peak RAM.
-          const scale = max / Math.max(image.width, image.height);
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(image.width * scale);
-          canvas.height = Math.round(image.height * scale);
-          const context = canvas.getContext('2d');
-          if (context) {
-            context.drawImage(image, 0, 0, canvas.width, canvas.height);
-            texture.image = canvas;
-            texture.needsUpdate = true;
-          }
-        }
+        // 4K livery/mekanis tetap 2K di desktop; semua atlas motor pada
+        // ponsel dibatasi 1K sebelum upload, termasuk cockpit lawan.
+        capTexture(texture, Math.min(maxAtlasEdge, maxTextureSize[kind] ?? Infinity));
         return texture;
       }),
     ]);
@@ -114,7 +102,7 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
     for (const [kind, texture] of Object.entries(textures)) {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false; // UV glTF, bukan konvensi TextureLoader default
-      texture.anisotropy = 8;
+      texture.anisotropy = maxAtlasEdge <= 1024 ? 4 : 8;
       // Sebagian MotoGP, Kalex, dan Honda Moto3 memakai UV U 1..2 untuk
       // livery, V 1..2 untuk cockpit. Tanpa Repeat fairing terkunci di tepi atlas.
       if (repeat[kind]?.includes('s')) texture.wrapS = THREE.RepeatWrapping;

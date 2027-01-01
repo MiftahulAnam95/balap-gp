@@ -1,7 +1,7 @@
 /**
- * Pilih resolusi 3D dalam batas piksel yang wajar untuk GPU mobile.
- * UI tetap dirender browser dengan DPR asli; kanvas WebGL dan target post-FX
- * tidak boleh turun hingga kurang dari satu piksel per CSS pixel di ponsel.
+ * Batas resolusi 3D (berbeda dari HUD browser yang tetap memakai DPR layar).
+ * GPU mobile tidak boleh dialokasikan target besar hanya karena DPR tinggi;
+ * saat frame lambat, render 3D boleh turun sampai satu piksel per CSS pixel.
  */
 export function renderQuality(width, height, devicePixelRatio, mobileLandscape, closeUp) {
   const area = Math.max(1, width * height);
@@ -9,17 +9,40 @@ export function renderQuality(width, height, devicePixelRatio, mobileLandscape, 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
   if (closeUp) {
-    // Replay close-up sudah memakai resolusi lebih tinggi; pertahankan batasnya.
-    const pixelRatio = Math.min(dpr, clamp(Math.sqrt(1_250_000 / area), 1.5, 2));
-    return { pixelRatio, minScale: clamp(1 / pixelRatio, 0.82, 1) };
+    // Replay mulai tajam, namun perangkat yang kewalahan boleh menurunkan
+    // resolusi bertahap. Mode foto tetap merender ulang dengan resolusi ekspor.
+    const pixelRatio = Math.min(dpr, clamp(Math.sqrt(1_250_000 / area), 1, 2));
+    return { pixelRatio, minScale: Math.min(1, 1 / pixelRatio) };
   }
   if (!mobileLandscape) return { pixelRatio: Math.min(dpr, 1.5), minScale: 0.55 };
 
-  // Pada ponsel kecil naik hingga 2x CSS. Pada tablet besar tetap 1,5x
-  // agar ukuran framebuffer dan MSAA tidak membengkak tanpa batas.
-  const pixelRatio = Math.min(dpr, clamp(Math.sqrt(1_600_000 / area), 1.5, 2));
-  // Adaptasi FPS boleh menurunkan detail, tetapi 3D tetap setidaknya 1,5x
-  // piksel CSS di ponsel biasa (844×390), 1,1x di layar besar.
-  const densityFloor = clamp(Math.sqrt(900_000 / area), 1.1, 1.5);
-  return { pixelRatio, minScale: Math.min(1, densityFloor / pixelRatio) };
+  // Maksimal ~1,6 juta piksel saat kualitas penuh, termasuk tablet landscape.
+  // Ponsel kecil dapat mencapai 2x CSS jika GPU sanggup; HUD tidak terpengaruh.
+  const pixelRatio = Math.min(dpr, clamp(Math.sqrt(1_600_000 / area), 1, 2));
+  return { pixelRatio, minScale: Math.min(1, 1 / pixelRatio) };
+}
+
+/** Tidak mengubah jumlah AI, timestep, atau kontrol saat kualitas menurun. */
+export function nextFrameQuality(change, scale, minScale, tier, mobile) {
+  if (change === 'down') {
+    if (scale > minScale + 0.002) return { scale: Math.max(minScale, scale - 0.12), tier };
+    if (mobile && tier < 2) return { scale, tier: tier + 1 };
+  } else if (change === 'up') {
+    if (mobile && tier > 0) return { scale, tier: tier - 1 };
+    if (scale < 1) return { scale: Math.min(1, scale + 0.09), tier };
+  }
+  return { scale, tier };
+}
+
+/** Efek tingkat mobile: baru dikurangi setelah skala 3D mencapai batasnya. */
+export function graphicsQuality(mobileLandscape, tier, photo, condition) {
+  const mobile = mobileLandscape && !photo;
+  const level = mobile ? tier : 0;
+  return {
+    samples: mobile ? (level >= 1 ? 0 : 2) : 4,
+    shadowSize: mobile ? (level >= 1 ? 512 : 1024) : 2048,
+    castShadow: level < 2,
+    reflectionInterval: mobile ? (level >= 1 ? 6 : 4) : 3,
+    reflectionVisible: condition === 'wet' && level < 2,
+  };
 }

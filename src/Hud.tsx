@@ -48,22 +48,27 @@ function Minimap({ track, dot, rivals, rivalCount }: { track: Game["track"]; dot
     return { d: d + "Z", pitD, box: `${x0 - pad} ${z0 - pad} ${x1 - x0 + pad * 2} ${z1 - z0 + pad * 2}` };
   }, [track]);
   return (
-    <svg viewBox={map.box} className="w-[14em]" aria-hidden="true">
-      {map.pitD && <path d={map.pitD} fill="none" stroke="#0c0e13" strokeOpacity={0.7} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />}
-      <path d={map.d} fill="none" stroke="#0c0e13" strokeOpacity={0.8} strokeWidth={42} strokeLinejoin="round" />
-      {map.pitD && <path d={map.pitD} fill="none" stroke="#a9adb6" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />}
-      <path d={map.d} fill="none" stroke="#f4f2ec" strokeWidth={17} strokeLinejoin="round" />
-      <path d={`M${track.px[0]} ${track.pz[0] - 34}v68`} stroke="#ff3d14" strokeWidth={14} />
-      {/* Lawan AI (Quick Race): warna titik = warna livery, digambar di bawah titik pemain. */}
-      <g ref={rivals}>
-        {Array.from({ length: rivalCount }, (_, i) => (
-          <circle key={i} r={20} stroke="#0c0e13" strokeWidth={8} style={{ display: "none" }} />
-        ))}
-      </g>
-      <g ref={dot}>
-        <circle r={27} fill="#ff3d14" stroke="#0c0e13" strokeWidth={9} />
-      </g>
-    </svg>
+    <div className="minimap">
+      {/* Trek tidak ikut dicat ulang ketika titik bergerak; overlay memakai viewBox identik. */}
+      <svg viewBox={map.box} className="minimap-track" aria-hidden="true">
+        {map.pitD && <path d={map.pitD} fill="none" stroke="#0c0e13" strokeOpacity={0.7} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />}
+        <path d={map.d} fill="none" stroke="#0c0e13" strokeOpacity={0.8} strokeWidth={42} strokeLinejoin="round" />
+        {map.pitD && <path d={map.pitD} fill="none" stroke="#a9adb6" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />}
+        <path d={map.d} fill="none" stroke="#f4f2ec" strokeWidth={17} strokeLinejoin="round" />
+        <path d={`M${track.px[0]} ${track.pz[0] - 34}v68`} stroke="#ff3d14" strokeWidth={14} />
+      </svg>
+      <svg viewBox={map.box} className="minimap-dots" aria-hidden="true">
+        {/* Termasuk motor pemain ketika kamera Replay TV mengikuti AI. */}
+        <g ref={rivals}>
+          {Array.from({ length: rivalCount }, (_, i) => (
+            <circle key={i} r={20} stroke="#0c0e13" strokeWidth={8} style={{ display: "none" }} />
+          ))}
+        </g>
+        <g ref={dot}>
+          <circle r={27} fill="#ff3d14" stroke="#0c0e13" strokeWidth={9} />
+        </g>
+      </svg>
+    </div>
   );
 }
 
@@ -123,7 +128,7 @@ export function Hud({
   const tower = useRef<RaceHudHandle>(null);
   const signals = useRef<RaceHudHandle>(null);
   const racing = mode === "race";
-  const cache = useRef(new Map<Element, string>());
+  const cache = useRef(new WeakMap<Element, string>());
 
   // Ditulis langsung ke DOM tiap frame; React tidak me-render ulang saat balapan.
   useImperativeHandle(ref, () => ({
@@ -132,6 +137,14 @@ export function Hud({
         if (el && cache.current.get(el) !== v) {
           cache.current.set(el, v);
           el.textContent = v;
+        }
+      };
+      const move = (el: SVGElement | null, x: number, z: number) => {
+        if (!el) return;
+        const transform = `translate(${x.toFixed(1)} ${z.toFixed(1)})`;
+        if (cache.current.get(el) !== transform) {
+          cache.current.set(el, transform);
+          el.setAttribute("transform", transform);
         }
       };
       const isRep = g.phase === "replay";
@@ -179,7 +192,9 @@ export function Hud({
         const color = rr ? rr.raceClip?.riders[rr.focusIndex]?.info.main ?? "#ff3d14" : "#ff3d14";
         if (dotCircle.getAttribute("fill") !== color) dotCircle.setAttribute("fill", color);
       }
-      dot.current?.setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.z.toFixed(1)})`);
+      // Sinkron dengan posisi interpolasi model 3D, bukan tick fisika terakhir.
+      const mapped = !isRep && g.phase === "running" ? g.view : p;
+      move(dot.current, mapped.x, mapped.z);
       if (wrong.current) wrong.current.style.display = !isRep && t.wrongWay ? "block" : "none";
       if (race && me) {
         text(pos.current, String(me.position));
@@ -189,20 +204,20 @@ export function Hud({
       const dots = rivalDots.current?.children;
       for (let i = 0; dots && i < dots.length; i++) {
         const el = dots[i] as SVGCircleElement;
-        const r = race?.riders[i + 1];
-        const rs = rr?.samples[i + 1];
-        const info = rr?.raceClip?.riders[i + 1]?.info ?? r?.info;
-        // Saat replay, titik besar adalah rider yang sedang diikuti; titik kecil untuk peserta lain.
-        const show = rs ? (i + 1 === rr?.focusIndex ? "none" : "block") : r ? "block" : "none";
+        const r = race?.riders[i];
+        const rs = rr?.samples[i];
+        const info = rr?.raceClip?.riders[i]?.info ?? r?.info;
+        // Saat replay, titik besar adalah rider yang sedang diikuti; pemain
+        // juga tetap tampak bila fokus pindah ke AI. Saat live, pemain = titik besar.
+        const show = rs ? (i === rr?.focusIndex ? "none" : "block") : r && i > 0 ? "block" : "none";
         if (el.style.display !== show) el.style.display = show;
-        if (!info) continue;
+        if (!info || show === "none") continue;
         if (el.dataset.rider !== info.id) {
           el.dataset.rider = info.id;
           el.setAttribute("fill", info.main);
         }
-        const x = rs ? rs.x : r!.physics.x;
-        const z = rs ? rs.z : r!.physics.z;
-        el.setAttribute("transform", `translate(${x.toFixed(1)} ${z.toFixed(1)})`);
+        const point = rs ?? (g.phase === "running" ? g.rivals[i - 1]?.view : r?.physics);
+        if (point) move(el, point.x, point.z);
       }
     },
   }));
@@ -292,7 +307,7 @@ export function Hud({
 
       {/* Di landscape ponsel, peta berada di atas tombol belok kiri; replay memakai tata letak sendiri. */}
       <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
-        <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ? game.race.riders.length - 1 : 0} />
+        <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ?? 0} />
       </div>
 
       {/* Kanan bawah: kecepatan, gigi, RPM — di HP digeser ke atas tombol gas/rem & diperkecil */}

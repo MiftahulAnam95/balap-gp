@@ -15,7 +15,9 @@ import { GameAudio } from './audio.js';
 import { KerbContact } from './kerbContact.js';
 import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
-import { renderQuality } from './renderQuality.js';
+import { renderQuality, nextFrameQuality, graphicsQuality } from './renderQuality.js';
+import { FramePacer } from './framePacer.js';
+import { prewarmModelTextures } from './prewarmTextures.js';
 import { RaceReplaySystem } from './raceReplay.js';
 import { replayPoseInterval } from './replayPose.js';
 import { Sightline } from './sightline.js';
@@ -113,8 +115,8 @@ export class Game {
     this.returnPhase = 'paused';
     this.acc = 0;
     this.last = 0;
-    this.frames = 0;
-    this.slowTime = 0;
+    this.framePacer = new FramePacer();
+    this.qualityTier = 0;
     this.placeOnGrid();
 
     this.onResize = () => this.resize();
@@ -186,11 +188,17 @@ export class Game {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     const touchPhone = (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) && Math.min(w, h) < 600;
+    const wasMobile = this.mobileLandscape;
     this.mobileLandscape = w > h && (matchMedia('(pointer: coarse)').matches || touchPhone || (h <= 540 && w <= 1024));
+    if (wasMobile !== undefined && wasMobile !== this.mobileLandscape) {
+      this.qualityTier = 0;
+      this.framePacer.reset();
+    }
     const closeUp = this.phase === 'replay' && this.mobileLandscape;
     const { pixelRatio, minScale } = renderQuality(w, h, window.devicePixelRatio, this.mobileLandscape, closeUp);
     this.renderer.setDrawingBufferSize(w, h, pixelRatio);
     this.minScale = minScale;
+    this.applyGraphicsQuality();
     this.post.setSize(this.canvas.width, this.canvas.height, Math.max(scale, minScale));
     this.post.valid = false;
     this.camera.aspect = w / h;
@@ -199,13 +207,46 @@ export class Game {
     if (this.phase === 'replay') this.replay.justCut = true;
   }
 
+  /** Level 0: kualitas mobile ringan; 1/2 hanya jika resolusi sudah minimum
+   * tetapi FPS tetap rendah. Desktop dan foto selalu memakai kualitas penuh. */
+  applyGraphicsQuality() {
+    const q = graphicsQuality(this.mobileLandscape, this.qualityTier, this.photo, this.condition);
+    this.post.setSamples(q.samples);
+    const shadow = this.sun.shadow;
+    if (shadow.mapSize.x !== q.shadowSize) {
+      shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      // Shadow target memiliki depth attachment sendiri: jangan biarkan
+      // Three mengubah ukuran FBO itu in-place saat berpindah foto/kualitas.
+      // Buat ulang pada render berikutnya agar tidak tersisa attachment lama.
+      if (shadow.map) {
+        shadow.map.dispose(); // termasuk depth texture yang dimiliki target
+        shadow.map = null;
+      }
+      shadow.needsUpdate = true;
+    }
+    if (this.sun.castShadow !== q.castShadow) {
+      this.sun.castShadow = q.castShadow;
+      if (q.castShadow) shadow.needsUpdate = true;
+    }
+    const reflection = this.env.reflection;
+    reflection.updateInterval = q.reflectionInterval;
+    if (reflection.visible !== q.reflectionVisible) {
+      reflection.visible = q.reflectionVisible;
+      if (reflection.visible) reflection.forceUpdate = true;
+    }
+  }
+
   buildTrack(id) {
     this.trackId = id;
     this.track = createTrack(id);
     if (this.kerbContact) this.kerbContact.track = this.track;
+    this.renderer.resetState(); // cubemap/langit baru jangan mewarisi attachment target sebelumnya
     this.env = buildEnvironment(this.track, this.renderer, this.scene);
     if (this.condition !== 'day') this.env.setCondition(this.condition);
-    if (this.post) this.post.reflection = this.env.reflection;
+    if (this.post) {
+      this.post.reflection = this.env.reflection;
+      this.applyGraphicsQuality();
+    }
     this.physics = new BikePhysics(this.track, this.classId);
     // Fisika baru selalu mulai dengan transmisi otomatis: pasang lagi pilihan pemain.
     this.physics.auto = this.autoShift ?? true;
@@ -233,7 +274,12 @@ export class Game {
     this.hemisphere.color.setHex(preset.skyLight);
     this.hemisphere.groundColor.setHex(preset.groundLight);
     this.hemisphere.intensity = preset.fill;
+    // Langit dipanggang ke cubemap di sini. Sesudah ganti target MSAA/foto,
+    // cache framebuffer GPU bisa tertinggal; reset sebelum dan sesudah bake.
+    this.renderer.resetState();
     this.env.setCondition(condition);
+    this.renderer.resetState();
+    this.applyGraphicsQuality();
     this.worldBackground = this.env.background;
     this.worldFog = this.env.fog;
     if (this.phase === 'menu') this.applyMenuStage(true);
@@ -303,20 +349,33 @@ export class Game {
 
   setPhase(p) {
     if (this.phase === p) return;
+    const from = this.phase;
     if (p !== 'running') this.kerbHaptics.stop();
     if (p !== 'menu' && this.bike?.presenting) this.bike.endPresent();
     else if (p === 'menu' && this.bike) this.bike.presenting = true;
     this.applyMenuStage(p === 'menu');
-    // Jangan bawa resolusi rendah hasil adaptasi FPS balapan ke pratinjau menu.
-    if (p === 'menu' && this.post.scale < 1) this.post.setScale(1);
-    const replayChanged = this.phase === 'replay' || p === 'replay';
-    this.phase = p;
-    if (replayChanged) {
-      // Resolusi adaptif replay tidak boleh menurunkan kualitas sesi balap (atau sebaliknya).
-      this.frames = this.slowTime = 0;
-      if (p === 'replay') this.raceScale = this.post.scale;
-      this.resize(p === 'replay' && this.mobileLandscape ? 1 : this.raceScale);
+    // Menu selalu tajam; sesi mobile dimulai sedikit lebih ringan agar detik
+    // pertama tidak tersendat. Perangkat cepat akan pulih ke resolusi penuh.
+    if (p === 'menu') {
+      this.qualityTier = 0;
+      if (this.post.scale < 1) this.post.setScale(1);
+    } else if (from === 'menu' && p === 'running') {
+      this.qualityTier = 0;
+      if (this.mobileLandscape) this.post.setScale(Math.max(this.minScale, 0.82));
     }
+    const replayChanged = from === 'replay' || p === 'replay';
+    if (p === 'replay') {
+      this.raceScale = this.post.scale;
+      this.raceTier = this.qualityTier;
+      this.qualityTier = 0;
+    } else if (from === 'replay' && p !== 'menu') this.qualityTier = this.raceTier ?? 0;
+    this.phase = p;
+    // Kualitas replay tidak boleh terbawa ke balapan; foto dipisahkan lagi.
+    if (replayChanged) this.resize(p === 'replay' && this.mobileLandscape ? 1 : p === 'menu' ? 1 : this.raceScale);
+    else this.applyGraphicsQuality();
+    this.renderer.resetState(); // target & shading sesudah transisi harus bisa digambar sejak frame pertama
+    this.framePacer.reset();
+    if (p === 'running') this.last = 0; // tab/jeda lama bukan langkah simulasi besar
     this.cb.onPhase(p);
   }
 
@@ -361,6 +420,15 @@ export class Game {
       }
       onProgress?.(++loaded, models.length);
     }));
+    // Aset sudah siap di CPU, tetapi TextureLoader belum mengunggah atlas ke
+    // GPU sampai mesh pertama kali digambar. Cicil saat loading, satu motor
+    // per task, agar grid tidak tersendat puluhan upload pada frame pertama.
+    const warmed = new Set();
+    for (const { model } of models) {
+      if (this.disposed || this.phase !== 'menu') return;
+      prewarmModelTextures(this.renderer, model, warmed);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   }
 
   /**
@@ -664,6 +732,7 @@ export class Game {
         else this.updateReplayBike(0, true);
       }
       this.photo = new PhotoMode(this.camera, rp);
+      this.applyGraphicsQuality();
       rp.playing = false;
       if (this.condition === 'wet') {
         // Mode foto dapat mengorbit menjauhi lensa TV: bekukan satu volume hujan
@@ -689,6 +758,7 @@ export class Game {
         course: p.course, lean: p.lean, brake: p.brakeF,
       };
       this.photo = new PhotoMode(this.camera, { sample, playing: false, mode: this.rig.mode, justCut: false });
+      this.applyGraphicsQuality();
       this.photoWasFirst = this.bike.firstPerson;
       this.bike.setFirstPerson(false); // motor/rider tetap tampak dari kamera helm
       this.updateSun(sample, 2);
@@ -704,6 +774,7 @@ export class Game {
     if (!this.photo) return;
     const resume = this.photo.resume && !document.hidden;
     this.photo = null;
+    this.applyGraphicsQuality();
     if (this.phase === 'paused') {
       this.bike.setFirstPerson(Boolean(this.photoWasFirst));
       this.wasFirst = Boolean(this.photoWasFirst);
@@ -1202,21 +1273,17 @@ export class Game {
     this.sun.position.copy(t).addScaledVector(this.sunDirection, 120);
   }
 
-  /** Turunkan resolusi render bertahap bila perangkat tidak sanggup menjaga frame rate. */
+  /** Adaptasi berdasarkan frame pacing; kontrol, fisika, dan HUD tetap tiap frame. */
   adaptQuality(raw) {
-    if (raw > 0.25) return;
-    this.frames++;
-    this.slowTime += raw;
-    if (this.slowTime < 1.2) return;
-    const avg = this.slowTime / this.frames;
-    this.frames = 0;
-    this.slowTime = 0;
-    const closeUp = this.phase === 'replay' && this.mobileLandscape;
-    if (avg > 1 / (closeUp ? 34 : 50) && this.post.scale > this.minScale) {
-      this.post.setScale(Math.max(this.minScale, this.post.scale - 0.12));
-    } else if (avg < 1 / 58 && this.post.scale < 1) {
-      // Pulihkan resolusi perlahan bila frame rate sudah lega (balapan & replay).
-      this.post.setScale(Math.min(1, this.post.scale + 0.05));
+    const change = this.framePacer.sample(raw);
+    if (!change) return;
+    const next = nextFrameQuality(change, this.post.scale, this.minScale, this.qualityTier, this.mobileLandscape);
+    if (next.scale !== this.post.scale) this.post.setScale(next.scale);
+    if (next.tier !== this.qualityTier) {
+      // Resolusi sudah 1x CSS: hemat MSAA/bayangan; di level terakhir,
+      // pantulan juga dilewati. Hujan, AI, dan input tetap aktif.
+      this.qualityTier = next.tier;
+      this.applyGraphicsQuality();
     }
   }
 

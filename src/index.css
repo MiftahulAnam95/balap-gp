@@ -70,6 +70,12 @@ canvas {
   user-select: none;
 }
 
+/* Trek tetap pada layer statis; titik rider dicat di SVG terpisah yang murah.
+   Keduanya berbagi viewBox/ukuran sehingga tidak ada offset saat layar diputar. */
+.minimap { position: relative; width: 14em; contain: paint; }
+.minimap-track { display: block; width: 100%; height: auto; transform: translateZ(0); }
+.minimap-dots { position: absolute; inset: 0; width: 100%; height: 100%; transform: translateZ(0); }
+
 .hud-shadow {
   text-shadow: 0 0.04em 0.25em rgb(0 0 0 / 0.55);
 }
@@ -158,6 +164,9 @@ canvas {
 }
 
 @media (pointer: coarse) {
+  /* Blur di atas WebGL memaksa compositing ulang di setiap frame pada HP.
+     Panel tetap terbaca tanpa memburamkan 3D maupun melambatkan minimap. */
+  .hud .slab { backdrop-filter: none; background-color: rgb(12 15 21 / 0.94); }
   .hud-map {
     bottom: 170px;
     left: 10px;

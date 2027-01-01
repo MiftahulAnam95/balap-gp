@@ -54,6 +54,9 @@ export class Game {
     laps: number[];
     wrongWay: boolean;
   };
+  /** Pose yang diinterpolasi setiap frame; minimap mengikuti model 3D, bukan tick fisika. */
+  view: { x: number; z: number };
+  rivals: { view: { x: number; z: number } }[];
   physics: {
     v: number;
     topSpeedKmh: number;
