@@ -44,6 +44,7 @@
 
 /* Top bar */
 .gp-topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-shrink: 0; }
+.gp-topbar-brand { margin: 0; line-height: 0; }
 .gp-topbar-track { display: inline-flex; align-items: center; gap: 0.55rem; padding: 0.5rem 0.85rem; border: 1px solid rgb(244 242 236 / 0.12); border-radius: 999px; background: rgb(14 18 25 / 0.56); color: rgb(244 242 236 / 0.56); font-size: 10px; font-weight: 760; letter-spacing: 0.13em; backdrop-filter: blur(12px); }
 .gp-topbar-track strong { color: var(--gp-paper); font-size: 11px; font-weight: 740; letter-spacing: 0.01em; }
 .gp-topbar-sep { color: rgb(244 242 236 / 0.3); }
@@ -67,11 +68,9 @@
 .gp-pill-button { height: 40px; gap: 8px; padding: 0 14px; border-radius: 11px; font-size: 12px; font-weight: 740; }
 .gp-home-shell button:focus-visible, .gp-setup-panel button:focus-visible, .gp-setup-panel a:focus-visible { outline: 2px solid var(--gp-accent); outline-offset: 3px; }
 
-/* Main hero */
+/* Menu modes beside the rider and bike */
 .gp-home-stage { position: relative; display: flex; flex: 1; min-height: 0; align-items: center; }
 .gp-hero { position: relative; width: min(100%, max(34.25rem, 44vw)); padding: 0.5rem 0; }
-.gp-hero-title { width: min(100%, 34rem); margin: 0.7rem 0 0; }
-.gp-hero-title img { display: block; width: 100%; height: auto; }
 .gp-hero-copy { max-width: 25rem; margin: 0.9rem 0 0; color: rgb(244 242 236 / 0.7); font-size: 13.5px; line-height: 1.55; }
 
 /* Mode cards */
@@ -237,7 +236,6 @@
 @media (max-height: 760px) {
   .gp-home-shell { padding-block: max(16px, env(safe-area-inset-top)) max(13px, env(safe-area-inset-bottom)); }
   .gp-hero { width: min(100%, max(29rem, 46vw)); }
-  .gp-hero-title { margin-top: 9px; font-size: clamp(2.85rem, 4.4vw, 3.9rem); }
   .gp-hero-copy { margin-top: 8px; font-size: 12.5px; }
   .gp-mode-card { min-height: 92px; padding: 12px 15px; }
   .gp-mode-body strong { font-size: 1.32rem; }
@@ -269,7 +267,6 @@
   .gp-icon-button { width: 36px; }
   .gp-pill-button { padding: 0 10px; font-size: 11px; }
   .gp-hero { width: min(100%, 25.5rem); padding: 0; }
-  .gp-hero-title { width: min(100%, 18rem); margin-top: 5px; }
   .gp-hero-copy { display: none; }
   .gp-mode-list { gap: 6px; }
   .gp-mode-card { min-height: 57px; padding: 7px 10px; border-radius: 10px; }
@@ -355,7 +352,6 @@
 
 @media (min-width: 900px) and (min-height: 541px) and (max-height: 650px) {
   .gp-hero { width: min(46vw, 40rem); }
-  .gp-hero-title { width: min(100%, 22rem); }
   .gp-hero-copy { display: block; margin-top: 6px; font-size: 11px; }
   .gp-mode-card { min-height: 67px; }
   .gp-mode-body strong { font-size: 17px; }
@@ -380,14 +376,12 @@
   .gp-home-shell { overflow-y: auto; }
   .gp-home-stage { flex: none; align-items: flex-start; padding: 35px 0 20px; }
   .gp-hero { width: 100%; }
-  .gp-hero-title { width: min(100%, 26rem); }
   .gp-hero-copy { display: block; }
   .gp-session-strip { margin-top: auto; }
 }
 
 @media (max-height: 320px) {
   .gp-eyebrow, .gp-session-track, .gp-session-record { display: none; }
-  .gp-hero-title { width: min(100%, 10.5rem); margin-top: 2px; }
   .gp-mode-list { gap: 4px; }
   .gp-mode-card { min-height: 46px; padding: 5px 9px; }
   .gp-mode-body strong { font-size: 13px; }
@@ -506,11 +500,9 @@
   .gp-mode-list--menu .gp-mode-desc { display: none; }
 }
 
-/* Ponsel landscape: logo header saja; sisakan ruang bagi rider dan motor. */
+/* Ponsel landscape: pilihan mode ringkas, sisakan ruang bagi rider dan motor. */
 @media (orientation: landscape) and (max-width: 1100px) and (max-height: 650px) {
   .gp-hero { width: min(100%, 19.5rem); }
-  /* Judul tetap tersedia untuk pembaca layar tanpa menggambar logo kedua. */
-  .gp-hero-title { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .gp-hero-copy { display: none; }
   .gp-mode-list--menu { gap: 4px; }
   .gp-mode-list--menu .gp-mode-card { min-height: 44px; padding: 4px 9px; border-radius: 9px; }

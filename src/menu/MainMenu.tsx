@@ -9,7 +9,7 @@ import { Controls } from "../ui";
 import type { RaceOptions } from "../game/race.js";
 import { RaceOptionsForm } from "./QuickRaceSetup";
 import { TimeAttackSetup, type SetupProps } from "./TimeAttackSetup";
-import { BrandWordmark, PanelHeader, TrackSilhouette, gpartRacingLogo } from "./ui";
+import { BrandWordmark, PanelHeader, TrackSilhouette } from "./ui";
 import "./menu.css";
 
 type Screen = "home" | "timeattack" | "quickrace" | "multiplayer" | "settings";
@@ -109,7 +109,7 @@ export function MainMenu({
         <div aria-hidden="true" className="gp-home-scrim pointer-events-none absolute inset-0" />
         <section ref={panel} key="home" tabIndex={-1} aria-label="Menu utama" onKeyDown={moveFocus} className="gp-home-shell">
           <header className="gp-topbar">
-            <BrandWordmark />
+            <h1 className="gp-topbar-brand"><BrandWordmark /></h1>
             <div className="gp-topbar-actions">
               <button type="button" onClick={onToggleMute} aria-label={muted ? "Nyalakan suara" : "Matikan suara"} aria-pressed={!muted} title={muted ? "Nyalakan suara" : "Matikan suara"} className="gp-icon-button">
                 {muted ? <VolumeX size={17} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={17} strokeWidth={2} aria-hidden="true" />}
@@ -131,7 +131,6 @@ export function MainMenu({
 
           <div className="gp-home-stage">
             <div className="gp-hero">
-              <h1 className="gp-hero-title"><img src={gpartRacingLogo} alt="GPART Racing" width={1200} height={299} /></h1>
               <p className="gp-hero-copy">Pilih mode, atur motor dan sirkuit, lalu mulai balapan.</p>
 
               <nav className="gp-mode-list gp-mode-list--menu" aria-label="Mode permainan">

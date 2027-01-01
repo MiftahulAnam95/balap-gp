@@ -15,7 +15,10 @@ test('logo GPART Racing dipakai pada menu, layar lain, judul tab, dan favicon', 
   assert.match(html, /name="application-name" content="GPART Racing"/);
   assert.match(html, /rel="icon"[^>]*href="\/favicon\.png"/);
   assert.match(source('src/menu/ui.tsx'), /alt="GPART Racing"/);
-  assert.match(source('src/menu/MainMenu.tsx'), /<h1[^>]*><img[^>]*alt="GPART Racing"/);
+  const menu = source('src/menu/MainMenu.tsx');
+  assert.match(menu, /<h1[^>]*><BrandWordmark \/><\/h1>/, 'logo header adalah judul menu utama');
+  assert.equal((menu.match(/<BrandWordmark \/>/g) ?? []).length, 1, 'logo hanya sekali di menu utama');
+  assert.doesNotMatch(menu, /gp-hero-title|gpartRacingLogo/, 'tidak ada logo besar kedua di hero');
   assert.match(source('src/App.tsx'), /GPART Racing dimainkan/);
   assert.deepEqual(dimensions('src/assets/gpart-racing.png'), [1200, 299]);
   assert.deepEqual(dimensions('public/favicon.png'), [512, 512]);
