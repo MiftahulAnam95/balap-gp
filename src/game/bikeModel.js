@@ -7,6 +7,7 @@ import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
+import { applyBrakeDiscGlow } from './brakeDisc.js';
 import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
@@ -976,6 +977,7 @@ export class BikeModel {
    */
   present(dt, clock = this.presentClock) {
     this.presentClock = clock;
+    this.updateBrakeDisc(0, 0); // motor yang diparkir tidak mewarisi pijar dari sesi sebelumnya
     const breathe = Math.sin(clock * 1.45);
     const shift = Math.sin(clock * 0.38);
     const look = Math.sin(clock * 0.27 + 0.6);
@@ -1109,8 +1111,14 @@ export class BikeModel {
     this.setFirstPerson(this.firstPerson); // mengembalikan visibilitas rider setelah panggung menu
   }
 
+  /** Murah untuk dipanggil tiap frame, termasuk ketika pose/IK rival di-skip oleh LOD. */
+  updateBrakeDisc(brake, heat) {
+    applyBrakeDiscGlow(this.M.disc, this.motorAsset, brake, heat);
+  }
+
   /** Sesi baru tidak boleh mewarisi pose exit, momentum chicane, atau kaki dari balapan/replay lama. */
   resetAnimation() {
+    this.updateBrakeDisc(0, 0);
     Object.assign(this.pose, {
       hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0,
       tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0, stand: 0,
@@ -1212,9 +1220,7 @@ export class BikeModel {
       };
     }
 
-    const discGlow = s.disc * s.disc * 2.6;
-    this.M.disc.emissiveIntensity = discGlow;
-    if (this.motorAsset?.brakeMaterial) this.motorAsset.brakeMaterial.emissiveIntensity = discGlow;
+    this.updateBrakeDisc(s.brake, s.disc);
 
     // ---- pose pembalap: hang-off ala MotoGP
     // Badan bergeser jauh ke sisi dalam, kepala turun ke dekat stang bagian dalam,

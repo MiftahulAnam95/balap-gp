@@ -31,16 +31,20 @@ export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false) {
   // Hanya saat motor sedang *keluar* tikungan sambil akselerasi, bukan saat
   // pengereman/masuk tikungan. Simpan sedikit hang-off selama trek melurus.
   let exitTarget = 0;
-  if (previous * leanN > 0 && Math.abs(previous) > 0.25
-    && Math.abs(leanN) < Math.abs(previous) && drive > 0) {
-    const unwindRate = (Math.abs(previous) - Math.abs(leanN)) / Math.max(dt, 1 / 120);
-    exitTarget = Math.sign(leanN) * 0.42 * smooth(unwindRate, 0.15, 1.2) * drive;
+  if (previous * leanN > 0 && Math.abs(leanN) < Math.abs(previous) && drive > 0) {
+    const unwindRate = (Math.abs(previous) - Math.abs(leanN)) / dt;
+    // Bonus muncul bertahap setelah rider cukup masuk tikungan, tidak mulai
+    // mendadak ketika lean melintasi ambang tetap (terutama pada 30/120 Hz).
+    exitTarget = Math.sign(leanN) * 0.42 * smooth(Math.abs(previous), 0.1, 0.35)
+      * smooth(unwindRate, 0.15, 1.2) * drive;
   }
-  // Masuk exit juga perlu ramp (agar pinggul/torso tidak meloncat 1–2 cm);
-  // lepas lebih pelan, kecuali saat chicane mulai berbalik arah.
+  // Bonus hang-off lepas perlahan ketika lintasan melurus, tetapi memudar lebih
+  // cepat secara kontinu saat chicane mulai menuju sisi sebaliknya. Tidak ada
+  // sakelar laju yang mematahkan kecepatan pinggul tepat di titik pindah sisi.
   const oldExit = pose.exitHang ?? 0;
-  const opposite = oldExit * leanN < -0.02;
-  const exitRate = opposite ? 14 : Math.abs(exitTarget) > Math.abs(oldExit) ? 12 : 2.8;
+  const rising = smooth(Math.abs(exitTarget) - Math.abs(oldExit), 0, 0.08);
+  const opposite = smooth(-oldExit * leanN, 0, 0.075);
+  const exitRate = 2.8 + 9.2 * rising + 11.2 * opposite;
   pose.exitHang = exitTarget + (oldExit - exitTarget) * Math.exp(-exitRate * dt);
   const target = clamp(leanN * (1 + 0.1 * drive) + pose.exitHang, -1, 1);
   // Cascaded damping dengan batas kecepatan: peralihan kiri-kanan tidak

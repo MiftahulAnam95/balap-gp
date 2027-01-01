@@ -203,6 +203,35 @@ test('chicane: transfer badan antar sisi lewat tengah tanpa patahan, bukan terpa
     'hanya satu perpindahan melalui pusat tanpa bolak-balik');
 });
 
+test('exit dimulai bertahap di lean dangkal; bonus lama menghilang tanpa sentakan saat chicane membalik', () => {
+  const shallow = { hang: 0.24, hangVelocity: 0, hangLean: 0.24, exitHang: 0 };
+  stepCornerHang(shallow, 0.22 * 1.05, 0.9, 0, 1 / 60);
+  assert.ok(shallow.exitHang > 0.02 && shallow.exitHang < 0.07,
+    'bonus tumbuh sebelum ambang 0,25 lama, bukan menyala mendadak saat lean melintasinya');
+
+  for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
+    const pose = { hang: 0.7, hangVelocity: 0, hangLean: 0.7, exitHang: 0.35 };
+    const trace = [];
+    for (let i = 0; i <= Math.round(0.9 / dt); i++) {
+      const t = i * dt;
+      stepCornerHang(pose, 0.7 - 1.4 * t, 0.85, 0, dt);
+      trace.push({ hang: pose.hang, exit: pose.exitHang, t });
+    }
+    let maxExitJerk = 0;
+    let crossings = 0;
+    for (let i = 2; i < trace.length; i++) {
+      const before = trace[i - 2], last = trace[i - 1], now = trace[i];
+      if (now.t >= 0.45 && now.t <= 0.63)
+        maxExitJerk = Math.max(maxExitJerk, Math.abs(now.exit - 2 * last.exit + before.exit));
+      if (last.hang * now.hang < 0) crossings++;
+      assert.ok(Math.abs(now.hang - last.hang) < 3 * dt + 0.001);
+    }
+    assert.ok(maxExitJerk < 0.008, `dt=${dt}: tidak ada patahan laju bonus exit pada pergantian sisi`);
+    assert.equal(crossings, 1);
+    assert.ok(pose.hang < -0.35 && pose.exitHang < 0.04, 'badan telah pindah sisi tanpa terpaku pada tikungan lama');
+  }
+});
+
 test('chicane leg wave: kaki pertama menapak lagi sebelum lutut/boot di sisi baru membuka', () => {
   const pose = { legWave: 0, legSide: 0 };
   for (let i = 0; i < 70; i++) stepLegWavePose(pose, 1, 1, 1 / 60);
