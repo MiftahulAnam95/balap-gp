@@ -522,12 +522,15 @@
 /* Landscape sentuh: menu dan pilihan setup mengikuti panel kontrol yang matte,
    dengan nomor mode dan garis pilihan, bukan tumpukan kartu berkilau/badge. */
 @media (orientation: landscape) and (pointer: coarse) {
+  /* Semua bidang tombol gelap yang mengambang dibatasi 70%; aksen halus
+     yang sejak awal lebih transparan tetap halus. */
+  :root { --gp-surface: var(--touch-overlay-dark); }
   .gp-icon-button, .gp-pill-button {
     min-width: 44px;
     width: auto;
     height: 44px;
     border-radius: 9px;
-    background: rgb(10 14 20 / 0.82);
+    background: var(--touch-overlay-dark);
     backdrop-filter: none;
   }
   .gp-icon-button { width: 44px; }
@@ -540,8 +543,9 @@
     background: rgb(244 242 236 / 0.06);
     backdrop-filter: none;
   }
+  .gp-icon-button:hover, .gp-pill-button:hover { background: var(--touch-overlay-dark); }
   .gp-icon-button:active, .gp-pill-button:active, .gp-back-button:active {
-    background: var(--gp-paper);
+    background: var(--touch-overlay-light);
     color: var(--gp-ink);
   }
 
@@ -569,7 +573,13 @@
     opacity: 0.55;
   }
   .gp-mode-list--menu .gp-mode-card.is-primary:hover { box-shadow: none; }
-  .gp-mode-list--menu .gp-mode-card.is-secondary { background: rgb(10 14 20 / 0.82); backdrop-filter: none; }
+  .gp-mode-list--menu .gp-mode-card.is-primary,
+  .gp-mode-list--menu .gp-mode-card.is-primary:hover { background: var(--touch-overlay-light); }
+  .gp-mode-list--menu .gp-mode-card.is-secondary,
+  .gp-mode-list--menu .gp-mode-card.is-secondary:hover {
+    background: var(--touch-overlay-dark);
+    backdrop-filter: none;
+  }
   .gp-mode-list--menu .gp-mode-arrow,
   .gp-mode-list--menu .gp-mode-card.is-secondary .gp-mode-arrow {
     width: 24px;
@@ -588,6 +598,7 @@
     box-shadow: none;
   }
   .gp-setup-class { min-height: 44px; }
+  .gp-setup-class.is-active { background: var(--touch-overlay-light); }
   .gp-rider-tile { min-height: 44px; }
   .gp-track-tile { min-height: 72px; }
   .gp-condition-option { min-height: 44px; }
@@ -611,11 +622,11 @@
     min-height: 44px;
     border-color: var(--gp-paper);
     border-radius: 9px;
-    background: var(--gp-paper);
+    background: var(--touch-overlay-light);
     color: var(--gp-ink);
   }
   .gp-setup-cta-icon { width: 24px; height: 24px; background: transparent; }
-  .gp-setup-cta:hover { background: #fff; color: var(--gp-ink); }
+  .gp-setup-cta:hover { background: var(--touch-overlay-light); color: var(--gp-ink); }
   .gp-setup-cta:disabled { border-color: var(--gp-line); background: var(--gp-surface); color: var(--gp-muted); }
 }
 
