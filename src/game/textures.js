@@ -349,7 +349,7 @@ export function boardAtlas() {
   return toTexture(c, { repeat: false, aniso: 16 });
 }
 
-/** Gambar sponsor dari unggahan, diulang sepanjang kedua muka pitwall. */
+/** Gambar sponsor dari unggahan, diulang hanya di muka pitwall yang menghadap trek. */
 export function pitwallSponsorTexture() {
   const texture = new THREE.TextureLoader().load(new URL('../assets/gpart-pitwall.png', import.meta.url).href);
   texture.colorSpace = THREE.SRGBColorSpace;
