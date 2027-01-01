@@ -4,11 +4,11 @@ import { createTrack, SURFACE } from '../src/game/track.js';
 import { BikePhysics, brakeDecel } from '../src/game/physics.js';
 import { AIDriver, difficultyProfile } from '../src/game/ai.js';
 import { Race, gridSlot } from '../src/game/race.js';
+import { RIDERS } from '../src/game/riders.js';
 import { throttleTwist } from '../src/game/riderPose.js';
 
 const STEP = 1 / 120;
 const TRACKS = ['tanjung', 'samudra', 'sentul'];
-const RIDERS = ['P', 'A', 'B', 'C', 'D', 'E'].map((id, i) => ({ id, name: `Rider ${id}`, number: i + 1, main: '#000000', accent: '#ffffff' }));
 
 /** Satu AI sendirian: `laps` lap terbang setelah melintas garis start. */
 function soloLaps(track, percent, laps = 1, { classId = 'motogp', seed = 7, paceBias = 0 } = {}) {
@@ -199,18 +199,18 @@ test('model rem AI cocok dengan fisika sungguhan', () => {
   assert.ok(model >= real * 0.98 && model < real * 1.25, `fisika ${real.toFixed(1)} m, model ${model.toFixed(1)} m`);
 });
 
-test('grid start: enam slot berjenjang di belakang garis, di atas aspal', () => {
+test('grid start: lima slot berjenjang di belakang garis, di atas aspal', () => {
   for (const id of TRACKS) {
     const track = createTrack(id);
     const seen = new Set();
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < RIDERS.length; k++) {
       const { s, d } = gridSlot(track, k);
       assert.ok(s < track.length && s > track.length - 40, `${id} slot ${k}: di belakang garis`);
       assert.ok(Math.abs(d) < 5, `${id} slot ${k}: di atas aspal`);
       assert.ok(Math.abs(track.k[Math.floor(s / track.ds) % track.N]) < 0.0035, `${id} slot ${k}: di trek lurus`);
       seen.add(`${s.toFixed(1)}|${d.toFixed(1)}`);
     }
-    assert.equal(seen.size, 6);
+    assert.equal(seen.size, RIDERS.length);
   }
 });
 
@@ -273,7 +273,7 @@ test('lampu start menahan semua motor, lalu balapan selesai dengan klasemen leng
     t += STEP;
   }
   assert.ok(race.done, 'balapan selesai');
-  assert.deepEqual(race.order.map((r) => r.position), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(race.order.map((r) => r.position), [1, 2, 3, 4, 5]);
   for (let i = 0; i < race.order.length; i++) {
     const r = race.order[i];
     assert.ok(r.finished && r.lapsDone === 2, `${r.info.id} menuntaskan 2 lap`);
@@ -285,8 +285,8 @@ test('lampu start menahan semua motor, lalu balapan selesai dengan klasemen leng
 
 test('rider yang lebih cepat menyalip dari posisi buncit; yang disalip membalas', () => {
   for (const id of TRACKS) {
-    const { race, passes, fought, off, wall } = runRace(id, { laps: 3, difficulty: 55, gridPos: 6, autoPlayer: 85 });
-    assert.ok(race.player.position <= 3, `${id}: pemain 85% finis P${race.player.position} dari P6 melawan AI 55%`);
+    const { race, passes, fought, off, wall } = runRace(id, { laps: 3, difficulty: 55, gridPos: 5, autoPlayer: 85 });
+    assert.ok(race.player.position <= 3, `${id}: pemain 85% finis P${race.player.position} dari P5 melawan AI 55%`);
     const mine = passes.filter((e) => e.by.isPlayer);
     assert.ok(mine.length >= 3, `${id}: ${mine.length} salipan oleh pemain`);
     // "Ketika disalip ingin menyalip lagi": AI yang disalip masuk mode membalas...
@@ -302,7 +302,7 @@ test('rider yang lebih cepat menyalip dari posisi buncit; yang disalip membalas'
 
 test('Quick Race 100% mengalahkan pemain AI 85% dengan lap nyata, tanpa rubber-band, grass, atau pagar', () => {
   for (const id of TRACKS) {
-    const { race, off, wall, contacts } = runRace(id, { laps: 2, difficulty: 100, gridPos: 6, autoPlayer: 85 });
+    const { race, off, wall, contacts } = runRace(id, { laps: 2, difficulty: 100, gridPos: 5, autoPlayer: 85 });
     assert.ok(race.done && race.player.position >= 4, `${id}: pemain 85% tetap ditantang lawan 100%`);
     assert.ok(race.order[0].bestLap < race.player.bestLap - 2,
       `${id}: rival ${race.order[0].bestLap?.toFixed(2)} dtk vs pemain ${race.player.bestLap?.toFixed(2)} dtk`);
@@ -316,8 +316,8 @@ test('Quick Race 100% mengalahkan pemain AI 85% dengan lap nyata, tanpa rubber-b
 
 test('pemain yang lambat disalip tanpa ditabrak beruntun', () => {
   const { race, passes, contacts } = runRace('tanjung', { laps: 2, difficulty: 80, gridPos: 1, autoPlayer: 30 });
-  assert.equal(race.player.position, 6, 'kelima AI 80% melewati pemain 30%');
-  assert.ok(passes.filter((e) => e.on.isPlayer).length >= 5);
+  assert.equal(race.player.position, 5, 'keempat AI 80% melewati pemain 30%');
+  assert.ok(passes.filter((e) => e.on.isPlayer).length >= 4);
   assert.ok(contacts <= 8, `${contacts} kontak`);
 });
 

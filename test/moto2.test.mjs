@@ -40,7 +40,7 @@ test('Moto2 memilih Mario Aji #64 dan tidak mencampur rider kelas lain', () => {
   assert.equal(findRider('veda', 'moto2').id, 'mario');
   assert.equal(findRider('mario', 'motogp').id, 'marquez');
   assert.equal(findRider('mario', 'moto3').id, 'veda');
-  assert.equal(ridersForClass('motogp').length, 6);
+  assert.equal(ridersForClass('motogp').length, 5);
 });
 
 test('profil Kalex akselerasi hingga tepat 308 km/jam, dengan 6 gigi dan batas slipstream', () => {
@@ -124,7 +124,7 @@ test('preferensi lama menerima Moto2 dan mengembalikan Mario bila rider lintas k
   try {
     const prefs = loadPrefs();
     assert.equal(prefs.classId, 'moto2');
-    assert.deepEqual(prefs.riderIds, { motogp: 'raka', moto2: 'mario', moto3: 'veda' });
+    assert.deepEqual(prefs.riderIds, { motogp: 'marquez', moto2: 'mario', moto3: 'veda' }, 'rider kloning lama diganti Marc');
     savePrefs(prefs);
     assert.deepEqual(loadPrefs(), prefs);
     store.setItem('balap-gp-prefs-v1', JSON.stringify({ classId: 'moto2', riderIds: { moto2: 'veda', moto3: 'mario', motogp: 'mario' } }));

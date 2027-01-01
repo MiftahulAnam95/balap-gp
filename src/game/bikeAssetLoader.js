@@ -62,11 +62,11 @@ function boneWithRest(scene, name, extra = {}) {
 }
 
 /**
- * Ducati MotoGP, Kalex Moto2, dan Honda Moto3 berorientasi +x depan, roda berporos z.
- * Binary glTF dan atlas ada di folder terpisah; setiap kelas dimuat satu kali, lalu
+ * Model MotoGP, Kalex Moto2, dan Honda Moto3 berorientasi +x depan, roda berporos z.
+ * Binary glTF dan atlas ada di folder terpisah; setiap model dimuat satu kali, lalu
  * hierarchy/skeleton di-clone agar animasi tiap motor mandiri tanpa menggandakan VRAM.
  */
-export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, textureUrls, tyreMaterials, repeat = {}, virtualSockets = {} }) {
+export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, textureUrls, tyreMaterials, repeat = {}, virtualSockets = {}, maxTextureSize = {} }) {
   let shared = null;
   const tyreNames = new Set(tyreMaterials);
 
@@ -86,15 +86,36 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
     const entries = Object.entries(textureUrls);
     const [gltf, ...images] = await Promise.all([
       loader.loadAsync(modelUrl),
-      ...entries.map(([, url]) => textureLoader.loadAsync(url)),
+      ...entries.map(async ([kind, url]) => {
+        const texture = await textureLoader.loadAsync(url);
+        texture.userData.sourceUrl = url; // atlas tetap terlacak sesudah image di-resize
+        const image = texture.image;
+        const max = maxTextureSize[kind];
+        if (max && Math.max(image.width, image.height) > max) {
+          // Lima livery & atlas mekanis 4K sekaligus memerlukan >850 MB VRAM.
+          // Canvas 2K tetap memakai karya/UV rider yang sama, tetapi hanya 1/4
+          // memori GPU per atlas. Resize begitu foto siap untuk menekan peak RAM.
+          const scale = max / Math.max(image.width, image.height);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(image.width * scale);
+          canvas.height = Math.round(image.height * scale);
+          const context = canvas.getContext('2d');
+          if (context) {
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            texture.image = canvas;
+            texture.needsUpdate = true;
+          }
+        }
+        return texture;
+      }),
     ]);
     const textures = Object.fromEntries(entries.map(([kind], i) => [kind, images[i]]));
     for (const [kind, texture] of Object.entries(textures)) {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false; // UV glTF, bukan konvensi TextureLoader default
       texture.anisotropy = 8;
-      // Honda dan Kalex memakai UV U di 1..2 untuk livery, V di 1..2 untuk
-      // cockpit. Tanpa Repeat fairing terkunci pada piksel terakhir atlas.
+      // Sebagian MotoGP, Kalex, dan Honda Moto3 memakai UV U 1..2 untuk
+      // livery, V 1..2 untuk cockpit. Tanpa Repeat fairing terkunci di tepi atlas.
       if (repeat[kind]?.includes('s')) texture.wrapS = THREE.RepeatWrapping;
       if (repeat[kind]?.includes('t')) texture.wrapT = THREE.RepeatWrapping;
       texture.needsUpdate = true;
@@ -123,7 +144,7 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       if (source) oldMaterials.add(source);
       const materialName = source?.name ?? 'mat_unknown';
       if (materialName === 'mat_gauge001') {
-        // Ketiga glTF memiliki mesh khusus layar instrumen. Sembunyikan hanya
+        // Tiap glTF memiliki mesh khusus layar instrumen. Sembunyikan hanya
         // layarnya, bukan fairing/kaca kokpit atau komponen motor lainnya.
         object.visible = false;
         return;
@@ -175,8 +196,8 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       }
     }
 
-    // Ducati mempunyai socket duduk/kaki; Kalex dan Honda tidak. Socket virtual
-    // masing-masing mengikuti geometri motornya, bukan koordinat Ducati.
+    // Ducati dan Yamaha punya socket duduk/kaki; model lain memakai socket
+    // virtual sesuai geometri masing-masing, bukan koordinat Ducati.
     const sockets = {
       rider: scene.getObjectByName('SOCKET_RIDER'),
       leftFoot: scene.getObjectByName('SOCKET_LEFT_FOOT'),

@@ -68,7 +68,7 @@ export function RaceOptionsForm({ value, onChange, classId, index = "04" }: { va
       {solo ? (
         <div className="gp-solo-note"><Info size={15} strokeWidth={2} aria-hidden="true" /><span>Balapan {classLabel(classId)} saat ini berjalan solo di posisi P1 bersama {riders[0].name}.</span></div>
       ) : (
-        <div className="gp-solo-note is-subtle"><SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" /><span>Lima rider lain mengisi grid dengan motor, fisika, dan AI aktif.</span></div>
+        <div className="gp-solo-note is-subtle"><SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" /><span>Empat rider lain mengisi grid dengan motor dan livery pabrikan masing-masing.</span></div>
       )}
     </section>
   );

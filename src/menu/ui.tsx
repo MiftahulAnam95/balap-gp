@@ -12,6 +12,7 @@ export type RiderDisplay = {
   main: string;
   accent: string;
   paint?: boolean;
+  bike?: 'ducati' | 'yamaha' | 'honda' | 'aprilia' | 'ktm';
   classId: RacingClass;
 };
 
@@ -123,6 +124,10 @@ export function SetupClassSelector({ value, onChange }: { value: RacingClass; on
   );
 }
 
+const BIKE_NAMES: Record<NonNullable<RiderDisplay["bike"]>, string> = {
+  ducati: "Ducati", yamaha: "Yamaha", honda: "Honda", aprilia: "Aprilia", ktm: "KTM",
+};
+
 export function RiderGrid({ riders, value, onSelect }: { riders: RiderDisplay[]; value: string; onSelect: (id: string) => void }) {
   const single = riders.length === 1;
   return (
@@ -143,7 +148,7 @@ export function RiderGrid({ riders, value, onSelect }: { riders: RiderDisplay[];
             </span>
             <span className="gp-rider-copy">
               <strong>{rider.name}</strong>
-              <small>{single ? `${machineLabel(rider.classId)} · #${rider.number}` : rider.paint ? "Livery custom" : "Livery original"}</small>
+              <small>{rider.bike ? `${BIKE_NAMES[rider.bike]} · Livery original` : single ? `${machineLabel(rider.classId)} · #${rider.number}` : "Livery original"}</small>
             </span>
             <span className="gp-choice-check" aria-hidden="true">{active && <Check size={13} strokeWidth={3} />}</span>
           </button>

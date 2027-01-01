@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { createTrack, SURFACE } from '../src/game/track.js';
 import { BikePhysics } from '../src/game/physics.js';
 import { Race } from '../src/game/race.js';
+import { RIDERS } from '../src/game/riders.js';
 import { bikeOverlap, resolveBikes } from '../src/game/bikeContact.js';
 
 const STEP = 1 / 120;
-const RIDERS = ['P', 'A', 'B', 'C', 'D', 'E'].map((id, i) => ({ id, name: `Rider ${id}`, number: i + 1, main: '#000000', accent: '#ffffff' }));
 const track = createTrack('sentul');
 const run = track.straights.reduce((a, b) => (b.len > a.len ? b : a));
 const S0 = run.i0 * track.ds + 40;
@@ -95,16 +95,16 @@ test('ruang yang dibutuhkan mengikuti sudut rebah', () => {
   assert.ok(bikeOverlap(a, b), 'badan yang rebah ke arah lawan harus terdeteksi');
 });
 
-test('rombongan enam motor tidak pernah saling tembus sepanjang balapan', () => {
+test('rombongan lima motor MotoGP tidak pernah saling tembus sepanjang balapan', () => {
   for (const id of ['tanjung', 'samudra']) {
     const t = createTrack(id);
-    const race = new Race(t, new BikePhysics(t), { player: RIDERS[0], rivals: RIDERS.slice(1), laps: 2, difficulty: 60, gridPos: 6, seed: 5, autoPlayer: 85 });
+    const race = new Race(t, new BikePhysics(t), { player: RIDERS[0], rivals: RIDERS.slice(1), laps: 2, difficulty: 60, gridPos: 5, seed: 5, autoPlayer: 85 });
     let deepest = 0;
     for (let time = 0; !race.done && time < 600; time += STEP) {
       race.step(STEP);
       race.events.length = 0;
       race.player.physics.events.length = 0;
-      for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) deepest = Math.max(deepest, bikeOverlap(race.riders[i].physics, race.riders[j].physics)?.depth ?? 0);
+      for (let i = 0; i < race.riders.length; i++) for (let j = i + 1; j < race.riders.length; j++) deepest = Math.max(deepest, bikeOverlap(race.riders[i].physics, race.riders[j].physics)?.depth ?? 0);
     }
     assert.ok(race.done);
     assert.ok(deepest < 0.05, `${id}: tembus ${(deepest * 100).toFixed(1)} cm`);

@@ -11,9 +11,9 @@ import { AIDriver, difficultyProfile } from './ai.js';
  * Satu step() melangkahkan seluruh peserta, lalu kontak, slipstream, dan lap.
  */
 
-export const RIVAL_COUNT = 5;
+export const RIVAL_COUNT = 4;
 export const LAP_CHOICES = [2, 3, 5, 8];
-export const DEFAULT_RACE = { difficulty: 60, laps: 3, gridPos: 6 };
+export const DEFAULT_RACE = { difficulty: 60, laps: 3, gridPos: 5 };
 
 const CHECKPOINT = 100; // m, jarak antar titik pencatat selisih waktu
 const DRAFT_RANGE = 30; // m di belakang motor lain yang masih terasa slipstream-nya

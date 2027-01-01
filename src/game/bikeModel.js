@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SURFACE } from './track.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
-import { loadDucatiAsset } from './ducatiModel.js';
+import { loadMotoGPAsset } from './motogpModels.js';
 import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
@@ -12,7 +12,7 @@ import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
 
 /**
- * Ducati MotoGP / Kalex Moto2 / Honda Moto3 + rider dari aset glTF di folder "bahan 3d",
+ * Motor pabrikan MotoGP / Kalex Moto2 / Honda Moto3 + rider dari glTF di "bahan 3d",
  * dengan motor/pembalap prosedural sebagai fallback selama aset dimuat.
  * Ruang lokal: +z depan, +y atas, sisi kanan motor = -x. Satuan meter.
  */
@@ -410,6 +410,7 @@ export class BikeModel {
     this.motorAsset = null;
     this.motorSockets = null;
     this.classId = null;
+    this.riderId = null;
     this.assetVersion = 0;
     this.groundY = 0; // tinggi permukaan di bawah motor (diatur Game per frame)
     this.torsoRelief = 0; // rad, badan diangkat utuh dari pinggul bila dada mengenai tangki
@@ -480,10 +481,12 @@ export class BikeModel {
     this.setRider(rider);
   }
 
-  async loadMotor(classId, version) {
+  async loadMotor(rider, version) {
+    const { classId } = rider;
     try {
-      const loader = { motogp: loadDucatiAsset, moto2: loadKalexAsset, moto3: loadHondaAsset }[classId];
-      const asset = await loader();
+      const asset = await (classId === 'motogp'
+        ? loadMotoGPAsset(rider.bike)
+        : (classId === 'moto2' ? loadKalexAsset() : loadHondaAsset()));
       if (this.disposed || version !== this.assetVersion) {
         asset.dispose(); // class diganti saat permintaan lama masih berjalan
         return;
@@ -501,9 +504,10 @@ export class BikeModel {
       this.motorSockets = asset.sockets;
       asset.pose(0, 0, 0);
       try {
-        // Peta kontak identik untuk semua motor dalam satu kelas: hitung sekali.
-        if (!assetTopSurfaces.has(classId)) assetTopSurfaces.set(classId, buildTopSurface(asset.root, this.body, (mesh) => mesh.visible));
-        this.topSurface = assetTopSurfaces.get(classId);
+        // Peta kontak bergantung pada rangka/tangki tiap pabrikan, bukan hanya kelas.
+        const surfaceKey = rider.bike ?? classId;
+        if (!assetTopSurfaces.has(surfaceKey)) assetTopSurfaces.set(surfaceKey, buildTopSurface(asset.root, this.body, (mesh) => mesh.visible));
+        this.topSurface = assetTopSurfaces.get(surfaceKey);
         this.surfaceProbe.maxHeight = this.topSurface.maxHeight;
       } catch (error) {
         this.topSurface = null; // hanya solver kontak tangki yang dimatikan
@@ -516,10 +520,10 @@ export class BikeModel {
     }
   }
 
-  async loadRiderAssets(classId, version) {
+  async loadRiderAssets(rider, version) {
     let asset = null;
     try {
-      asset = await loadRiderAssetModels(classId);
+      asset = await loadRiderAssetModels(rider);
       if (this.disposed || version !== this.assetVersion) {
         asset.dispose();
         return;
@@ -896,11 +900,12 @@ export class BikeModel {
     mesh.quaternion.setFromUnitVectors(UP, TMP.subVectors(to, from).normalize());
   }
 
-  /** Warna berganti langsung; kelas berganti aset dengan fallback selama loading. */
+  /** Tiap rider MotoGP punya motor dan atlas sendiri, walau kelasnya sama. */
   setRider(rider) {
     this.paint.set(rider);
-    if (this.classId === rider.classId) return;
+    if (this.classId === rider.classId && this.riderId === rider.id) return;
     this.classId = rider.classId;
+    this.riderId = rider.id;
     const version = ++this.assetVersion;
     this.motorAsset?.root.removeFromParent();
     this.motorAsset?.dispose();
@@ -914,8 +919,8 @@ export class BikeModel {
     this.surfaceProbe.maxHeight = this.topSurface?.maxHeight ?? -Infinity;
     this.seatOffset = this.torsoRelief = 0;
     this.setFirstPerson(this.firstPerson);
-    void this.loadMotor(this.classId, version);
-    void this.loadRiderAssets(this.classId, version);
+    void this.loadMotor(rider, version);
+    void this.loadRiderAssets(rider, version);
   }
 
   setFirstPerson(on) {

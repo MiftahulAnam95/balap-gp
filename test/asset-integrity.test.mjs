@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const loaders = ['src/game/ducatiModel.js', 'src/game/kalexModel.js', 'src/game/hondaModel.js', 'src/game/riderAssets.js'];
+const loaders = ['src/game/ducatiModel.js', 'src/game/motogpModels.js', 'src/game/kalexModel.js', 'src/game/hondaModel.js', 'src/game/riderAssets.js'];
 
 // Model glTF memakai buffer/tekstur eksternal. Jika update menghapus aset tersebut,
 // Vite gagal membangun di Vercel meskipun file .gltf-nya masih ada.
@@ -21,46 +21,51 @@ test('all 3D files imported by Vite remain available', () => {
       count++;
     }
   }
-  assert.ok(count >= 49, 'Ducati/Kalex/Honda, all rider textures, helmets, and shared tyres should be checked');
+  assert.ok(count >= 95, 'all five MotoGP bikes, rider atlases, Kalex/Honda, and shared helmets/tyres must be checked');
 });
 
-// Tekstur tidak tertanam di glTF; loader memasangnya ke material menurut kelas/rider.
-// Cek layout ini agar model bersama tidak kembali ke folder rider tertentu dan
-// livery Marc maupun ban bersama tidak diam-diam ditarik dari folder yang salah.
-test('MotoGP Ducati and Marc assets come from their class and shared folders', () => {
+// glTF hanya menyimpan UV; loader memasang atlas sesuai pabrikan dan rider.
+// Jangan biarkan kelima motor kembali memakai satu model Ducati/tekstur Marc.
+test('five MotoGP manufacturers and riders import their own models, liveries, and gear textures', () => {
   const required = {
     'src/game/ducatiModel.js': [
-      'motogp/bikes/ducati/ducati.gltf',
-      'motogp/bikes/ducati/chassis104.bin',
-      'motogp/bikes/ducati/texture/brake001_d.png',
-      'motogp/bikes/ducati/texture/cockpit001_d.png',
+      'motogp/bikes/ducati/ducati.gltf', 'motogp/bikes/ducati/chassis104.bin',
+      ...['brake001_d', 'cockpit001_d', 'mechanics001_d', 'rim001_d'].map((name) => `motogp/bikes/ducati/texture/${name}.png`),
       'motogp/bikes/ducati/texture/chain.png',
-      'motogp/bikes/ducati/texture/mechanics001_d.png',
-      'motogp/bikes/ducati/texture/rim001_d.png',
-      'motogp/riders texture/marc marquez/Marc Marquez Bike.png',
+      'motogp/riders texture/Marc-Marquez/livery001_d.png',
       'shared/tyre/motogp/tyre001_001_d.png',
     ],
+    'src/game/motogpModels.js': [
+      ...[
+        ['yamaha', 'chassis103', 'Fabio-Quartararo', 'livery001_d', true],
+        ['honda', 'chassis102', 'Joan-Mir', 'livery001_d', true],
+        ['aprilia', 'chassis105', 'Marco-Bezzecchi', 'livery002_d', false],
+        ['ktm', 'chassis108', 'Pedro-Acosta', 'livery002_d', true],
+      ].flatMap(([bike, model, name, livery, textureFolder]) => [
+        `motogp/bikes/${bike}/${model}.gltf`, `motogp/bikes/${bike}/${model}.bin`,
+        `motogp/riders texture/${name}/${livery}.png`,
+        ...['brake001_d', 'cockpit001_d', 'mechanics001_d', 'rim001_d'].map((component) =>
+          `motogp/bikes/${bike}/${textureFolder ? 'texture/' : ''}${component}.png`),
+      ]),
+      'motogp/bikes/ducati/texture/chain.png', 'shared/tyre/motogp/tyre001_001_d.png',
+    ],
     'src/game/riderAssets.js': [
-      'shared/suit/suit001_male.gltf',
-      'shared/suit/suit001_male.bin',
-      'shared/boots/alpinestars/boots024.gltf',
-      'shared/boots/alpinestars/boots024.bin',
-      'shared/helmet/shoei spr pro/helmet078.gltf',
-      'shared/helmet/shoei spr pro/helmet078.bin',
-      'shared/helmet/shoei spr pro/visorClosed078.gltf',
-      'shared/helmet/shoei spr pro/visorClosed078.bin',
-      'motogp/riders texture/marc marquez/Marc Marquez Suit.png',
-      'motogp/riders texture/marc marquez/Marc Marquez Boots.png',
-      'motogp/riders texture/marc marquez/Marc Marquez Helmet.png',
-      'motogp/riders texture/marc marquez/Marc Marquez Visor.png',
+      'shared/suit/suit001_male.gltf', 'shared/suit/suit001_male.bin',
+      'shared/boots/alpinestars/boots024.gltf', 'shared/boots/alpinestars/boots024.bin',
+      'shared/helmet/shoei spr pro/helmet078.gltf', 'shared/helmet/shoei spr pro/helmet078.bin',
+      'shared/helmet/shoei spr pro/visorClosed078.gltf', 'shared/helmet/shoei spr pro/visorClosed078.bin',
+      ...[
+        ['Marc-Marquez', 121], ['Fabio-Quartararo', 109], ['Joan-Mir', 115],
+        ['Marco-Bezzecchi', 119], ['Pedro-Acosta', 126],
+      ].flatMap(([rider, number]) => ['Suit', 'Boots', 'Helmet', 'Visor'].map((piece) =>
+        `motogp/riders texture/${rider}/T_${piece}_${number}_BC.png`)),
     ],
   };
   for (const [loader, assets] of Object.entries(required)) {
     const source = readFileSync(resolve(root, loader), 'utf8');
     const imports = new Set([...source.matchAll(/from ['"]([^'"]+\.(?:gltf|bin|png)\?url)['"]/g)].map(([, url]) => url));
-    for (const asset of assets) {
+    for (const asset of assets)
       assert.ok(imports.has(`../../bahan 3d/${asset}?url`), `${loader} should import ${asset}`);
-    }
   }
 });
 
@@ -113,8 +118,8 @@ test('Moto2 Kalex/Mario assets keep their own atlases, Arai helmet, and real whe
   for (const asset of ['Mario Aji Suit', 'Mario Aji Boots', 'Mario Aji Helmet', 'Mario Aji Visor'])
     assert.ok(rider.includes(`../../bahan 3d/moto2/riders texture/Mario-Aji/${asset}.png?url`), `Mario needs ${asset}`);
   assert.match(rider, /const arai = classId !== 'motogp'/, 'Mario and Veda share the Arai helmet/visor models');
-  assert.match(rider, /moto2:\s*\[marioSuitTextureUrl, marioBootsTextureUrl, marioHelmetTextureUrl, marioVisorTextureUrl\]/,
-    'Mario gets Mario textures, not Veda or Marc textures');
+  assert.match(rider, /mario:\s*\[marioSuitTextureUrl, marioBootsTextureUrl, marioHelmetTextureUrl, marioVisorTextureUrl\]/,
+    'Mario gets Mario textures, not Veda or MotoGP textures');
   const path = resolve(root, 'bahan 3d/moto2/kalex/chassis201.gltf');
   const gltf = JSON.parse(readFileSync(path, 'utf8'));
   const names = new Set(gltf.materials.map((m) => m.name));
@@ -172,6 +177,9 @@ test('Honda livery UV 1..2 uses repeat wrapping, not a single clamped grey pixel
 test('all external glTF buffers and textures remain complete', () => {
   const models = [
     'bahan 3d/motogp/bikes/ducati/ducati.gltf',
+    ...[['yamaha', 'chassis103'], ['honda', 'chassis102'], ['aprilia', 'chassis105'], ['ktm', 'chassis108']]
+      .map(([bike, model]) => `bahan 3d/motogp/bikes/${bike}/${model}.gltf`),
+    'bahan 3d/moto2/kalex/chassis201.gltf',
     'bahan 3d/moto3/bikes/honda/chassis301.gltf',
     'bahan 3d/shared/boots/alpinestars/boots024.gltf',
     'bahan 3d/shared/helmet/arai rx7v/helmet063.gltf',

@@ -16,7 +16,7 @@ export type Prefs = {
 const int = (v: unknown, min: number, max: number, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
 
-/** Pilihan tersimpan divalidasi; riderId lama dipakai sebagai pilihan MotoGP saat migrasi. */
+/** Validasi pilihan lama: ID rider kloning yang sudah dihapus kembali ke Marc, ID kelas lain tetap terpisah. */
 export function loadPrefs(): Prefs {
   let saved: Partial<Prefs> & { riderId?: string } = {};
   try {

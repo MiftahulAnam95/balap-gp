@@ -276,7 +276,7 @@ test('anggaran partikel perangkat sentuh tetap ringan walau hujan deras', () => 
     assert.ok(fx.drops.max <= 1200 && fx.spray.max <= 400, 'kolam partikel terikat, tanpa alokasi baru per frame');
     fx.setWet(true);
     for (let frame = 0; frame < 18; frame++) {
-      for (let rider = 0; rider < 6; rider++) {
+      for (let rider = 0; rider < 5; rider++) {
         const s = 210 + rider * 8 + frame * (32 / 30);
         const p = track.pose(s);
         const bike = { x: p.x, z: p.z, course: p.heading, speed: 32, slip: 0, lean: 0,
@@ -287,11 +287,11 @@ test('anggaran partikel perangkat sentuh tetap ringan walau hujan deras', () => 
       }
     }
     assert.ok(fx.drops.count > 100 && fx.drops.count < fx.drops.max,
-      'enam motor mobile menyembur terus tanpa memenuhi kolam filament');
+      'lima motor mobile menyembur terus tanpa memenuhi kolam filament');
     assert.ok(fx.spray.items.length > 20 && fx.spray.items.length < fx.spray.max,
-      'kabut dari enam motor tetap dalam budget mobile');
+      'kabut dari lima motor tetap dalam budget mobile');
     fx.setWet(false);
-    assert.equal(fx.drops.count, 0, 'partikel enam motor bersih saat kembali ke Normal');
+    assert.equal(fx.drops.count, 0, 'partikel lima motor bersih saat kembali ke Normal');
   } finally {
     fx.dispose();
     globalThis.matchMedia = original;

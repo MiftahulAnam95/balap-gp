@@ -3,20 +3,38 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
 import { createHelmetArms } from './riderHelmetArms.js';
 import { normalizeClass } from './classes.js';
+import { findRider } from './riders.js';
 import { chestContactMargin } from './riderPose.js';
-// Geometri suit/boots dan rig dipakai lintas kelas; atlas dan helm mengikuti rider.
+// Mesh suit/boots dipakai lintas kelas; helm Shoei untuk MotoGP, Arai untuk
+// Moto2/Moto3. Atlas dipilih per rider agar motor AI maupun fokus replay berbeda.
 import suitModelUrl from '../../bahan 3d/shared/suit/suit001_male.gltf?url';
 import suitBinaryUrl from '../../bahan 3d/shared/suit/suit001_male.bin?url';
-import suitTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Suit.png?url';
+import marcSuitUrl from '../../bahan 3d/motogp/riders texture/Marc-Marquez/T_Suit_121_BC.png?url';
+import fabioSuitUrl from '../../bahan 3d/motogp/riders texture/Fabio-Quartararo/T_Suit_109_BC.png?url';
+import joanSuitUrl from '../../bahan 3d/motogp/riders texture/Joan-Mir/T_Suit_115_BC.png?url';
+import marcoSuitUrl from '../../bahan 3d/motogp/riders texture/Marco-Bezzecchi/T_Suit_119_BC.png?url';
+import pedroSuitUrl from '../../bahan 3d/motogp/riders texture/Pedro-Acosta/T_Suit_126_BC.png?url';
 import bootsModelUrl from '../../bahan 3d/shared/boots/alpinestars/boots024.gltf?url';
 import bootsBinaryUrl from '../../bahan 3d/shared/boots/alpinestars/boots024.bin?url';
-import bootsTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Boots.png?url';
+import marcBootsUrl from '../../bahan 3d/motogp/riders texture/Marc-Marquez/T_Boots_121_BC.png?url';
+import fabioBootsUrl from '../../bahan 3d/motogp/riders texture/Fabio-Quartararo/T_Boots_109_BC.png?url';
+import joanBootsUrl from '../../bahan 3d/motogp/riders texture/Joan-Mir/T_Boots_115_BC.png?url';
+import marcoBootsUrl from '../../bahan 3d/motogp/riders texture/Marco-Bezzecchi/T_Boots_119_BC.png?url';
+import pedroBootsUrl from '../../bahan 3d/motogp/riders texture/Pedro-Acosta/T_Boots_126_BC.png?url';
 import helmetModelUrl from '../../bahan 3d/shared/helmet/shoei spr pro/helmet078.gltf?url';
 import helmetBinaryUrl from '../../bahan 3d/shared/helmet/shoei spr pro/helmet078.bin?url';
-import helmetTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Helmet.png?url';
+import marcHelmetUrl from '../../bahan 3d/motogp/riders texture/Marc-Marquez/T_Helmet_121_BC.png?url';
+import fabioHelmetUrl from '../../bahan 3d/motogp/riders texture/Fabio-Quartararo/T_Helmet_109_BC.png?url';
+import joanHelmetUrl from '../../bahan 3d/motogp/riders texture/Joan-Mir/T_Helmet_115_BC.png?url';
+import marcoHelmetUrl from '../../bahan 3d/motogp/riders texture/Marco-Bezzecchi/T_Helmet_119_BC.png?url';
+import pedroHelmetUrl from '../../bahan 3d/motogp/riders texture/Pedro-Acosta/T_Helmet_126_BC.png?url';
 import visorModelUrl from '../../bahan 3d/shared/helmet/shoei spr pro/visorClosed078.gltf?url';
 import visorBinaryUrl from '../../bahan 3d/shared/helmet/shoei spr pro/visorClosed078.bin?url';
-import visorTextureUrl from '../../bahan 3d/motogp/riders texture/marc marquez/Marc Marquez Visor.png?url';
+import marcVisorUrl from '../../bahan 3d/motogp/riders texture/Marc-Marquez/T_Visor_121_BC.png?url';
+import fabioVisorUrl from '../../bahan 3d/motogp/riders texture/Fabio-Quartararo/T_Visor_109_BC.png?url';
+import joanVisorUrl from '../../bahan 3d/motogp/riders texture/Joan-Mir/T_Visor_115_BC.png?url';
+import marcoVisorUrl from '../../bahan 3d/motogp/riders texture/Marco-Bezzecchi/T_Visor_119_BC.png?url';
+import pedroVisorUrl from '../../bahan 3d/motogp/riders texture/Pedro-Acosta/T_Visor_126_BC.png?url';
 import araiHelmetModelUrl from '../../bahan 3d/shared/helmet/arai rx7v/helmet063.gltf?url';
 import araiHelmetBinaryUrl from '../../bahan 3d/shared/helmet/arai rx7v/helmet063.bin?url';
 import araiVisorModelUrl from '../../bahan 3d/shared/helmet/arai rx7v/visorClosed063.gltf?url';
@@ -30,12 +48,16 @@ import marioBootsTextureUrl from '../../bahan 3d/moto2/riders texture/Mario-Aji/
 import marioHelmetTextureUrl from '../../bahan 3d/moto2/riders texture/Mario-Aji/Mario Aji Helmet.png?url';
 import marioVisorTextureUrl from '../../bahan 3d/moto2/riders texture/Mario-Aji/Mario Aji Visor.png?url';
 
-// Suit & boots selalu memakai geometri shared; Moto2/Moto3 sama-sama memakai
-// model helm Arai Veda, namun setiap rider punya empat atlas tekstur sendiri.
+// Keempat tekstur rider dalam urutan suit, boots, helmet, visor. Memisahkan atlas
+// dari mesh memungkinkan lima pembalap MotoGP berbagi satu rig tanpa berbagi warna.
 const RIDER_TEXTURES = {
-  motogp: [suitTextureUrl, bootsTextureUrl, helmetTextureUrl, visorTextureUrl],
-  moto2: [marioSuitTextureUrl, marioBootsTextureUrl, marioHelmetTextureUrl, marioVisorTextureUrl],
-  moto3: [vedaSuitTextureUrl, vedaBootsTextureUrl, vedaHelmetTextureUrl, vedaVisorTextureUrl],
+  marquez: [marcSuitUrl, marcBootsUrl, marcHelmetUrl, marcVisorUrl],
+  quartararo: [fabioSuitUrl, fabioBootsUrl, fabioHelmetUrl, fabioVisorUrl],
+  mir: [joanSuitUrl, joanBootsUrl, joanHelmetUrl, joanVisorUrl],
+  bezzecchi: [marcoSuitUrl, marcoBootsUrl, marcoHelmetUrl, marcoVisorUrl],
+  acosta: [pedroSuitUrl, pedroBootsUrl, pedroHelmetUrl, pedroVisorUrl],
+  mario: [marioSuitTextureUrl, marioBootsTextureUrl, marioHelmetTextureUrl, marioVisorTextureUrl],
+  veda: [vedaSuitTextureUrl, vedaBootsTextureUrl, vedaHelmetTextureUrl, vedaVisorTextureUrl],
 };
 
 function loadTexture(loader, url) {
@@ -287,17 +309,37 @@ function soleProbes(scene, suffix) {
  * Semua target yang diterima pose() berada di ruang lokal induk AssetRider.
  */
 const shared = new Map();
+const riderTextures = new Map();
 
-/** Per kelas dimuat sekali; klon skeleton tiap rider menggunakan geometri/atlas yang sama. */
+/** Shoei dan Arai masing-masing dimuat sekali, lalu skeleton diklon per pembalap. */
 function loadShared(classId) {
-  const key = normalizeClass(classId);
+  const key = normalizeClass(classId) === 'motogp' ? 'shoei' : 'arai';
   if (!shared.has(key)) {
-    shared.set(key, loadSharedOnce(key).catch((error) => {
+    shared.set(key, loadSharedOnce(classId).catch((error) => {
       shared.delete(key); // kegagalan jaringan boleh dicoba lagi
       throw error;
     }));
   }
   return shared.get(key);
+}
+
+/** Atlas dimuat sekali per rider, termasuk bila rider itu dipakai ulang di replay. */
+function loadRiderTextures(rider) {
+  if (!riderTextures.has(rider.id)) {
+    const urls = RIDER_TEXTURES[rider.id];
+    if (!urls) throw new Error(`Tekstur rider tidak dikenal: ${rider.id}`);
+    const loader = new THREE.TextureLoader();
+    riderTextures.set(rider.id, Promise.all(urls.map((url) => loadTexture(loader, url)))
+      .then(([suitTexture, bootsTexture, helmetTexture, visorTexture]) => {
+        const textures = { suitTexture, bootsTexture, helmetTexture, visorTexture };
+        for (const texture of Object.values(textures)) texture.userData.shared = true;
+        return textures;
+      }).catch((error) => {
+        riderTextures.delete(rider.id);
+        throw error;
+      }));
+  }
+  return riderTextures.get(rider.id);
 }
 
 async function loadSharedOnce(classId) {
@@ -314,29 +356,26 @@ async function loadSharedOnce(classId) {
     return url;
   });
   const loader = new GLTFLoader(manager);
-  const textureLoader = new THREE.TextureLoader();
-  const [suit, boots, helmet, visor, suitTexture, bootsTexture, helmetTexture, visorTexture] = await Promise.all([
+  const [suit, boots, helmet, visor] = await Promise.all([
     loader.loadAsync(suitModelUrl),
     loader.loadAsync(bootsModelUrl),
     loader.loadAsync(arai ? araiHelmetModelUrl : helmetModelUrl),
     loader.loadAsync(arai ? araiVisorModelUrl : visorModelUrl),
-    ...RIDER_TEXTURES[classId].map((url) => loadTexture(textureLoader, url)),
   ]);
   const scenes = { suit: suit.scene, boots: boots.scene, helmet: helmet.scene, visor: visor.scene };
-  const textures = { suitTexture, bootsTexture, helmetTexture, visorTexture };
-  // Tandai sumber daya bersama agar dispose() satu rider tidak membuang milik rider lain.
+  // Tandai geometri sumber bersama agar dispose() satu rider tidak membuang milik rider lain.
   for (const scene of Object.values(scenes)) {
     scene.traverse((object) => {
       if (object.geometry) object.geometry.userData.shared = true;
     });
   }
-  for (const texture of Object.values(textures)) texture.userData.shared = true;
-  return { scenes, textures };
+  return { scenes };
 }
 
-export async function loadRiderAssets(classId = 'motogp') {
-  const source = await loadShared(classId);
-  const { suitTexture, bootsTexture, helmetTexture, visorTexture } = source.textures;
+export async function loadRiderAssets(rider = findRider()) {
+  const [source, textures] = await Promise.all([loadShared(rider.classId), loadRiderTextures(rider)]);
+  const { suitTexture, bootsTexture, helmetTexture, visorTexture } = textures;
+  const classId = rider.classId;
   const suit = { scene: cloneSkinned(source.scenes.suit) };
   const boots = { scene: cloneSkinned(source.scenes.boots) };
   const helmet = { scene: cloneSkinned(source.scenes.helmet) };
