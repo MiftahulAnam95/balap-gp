@@ -1,4 +1,16 @@
 /**
+ * Peta dada perlu upper envelope yang halus; untuk helm Arai Moto2/Moto3
+ * envelope di luar windscreen justru dianggap tabrakan dan menegakkan kepala
+ * saat tuck. Peta asli sudah didilatasi satu sel untuk menutupi mesh sebenarnya.
+ * MotoGP tetap menggunakan peta halus seperti sebelumnya.
+ */
+export function selectHelmetContactHeight(classId, surface) {
+  if (!surface) return null;
+  return (classId === 'moto2' || classId === 'moto3') && surface.rawHeight
+    ? surface.rawHeight : surface;
+}
+
+/**
  * Konservatif tetapi tidak bertebing: tinggi bagian luar tangki/kaca bisa berubah
  * puluhan cm di sisi panel dalam satu sel. Probe dada yang melewati tepi tersebut
  * akan tiba-tiba membutuhkan putaran punggung besar jika kita langsung memakai
