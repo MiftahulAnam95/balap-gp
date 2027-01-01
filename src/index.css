@@ -159,18 +159,46 @@ canvas {
   }
 }
 
-/* Di landscape pendek peta tetap di lorong kiri-tengah, tidak menutupi HUD
-   maupun baris belok/wheelie. */
+/* Gameplay landscape: peta berpusat di atas kelompok KIRI/WHEELIE/KANAN.
+   124/106px = padding kiri 12px + setengah lebar tombol (224/188px);
+   7em = setengah lebar SVG. Jarak bawah mengikuti tombol + sela 5px;
+   replay memakai posisi petanya sendiri. */
 @media (orientation: landscape) and (pointer: coarse) {
-  .hud-map { left: clamp(160px, 27vw, 230px); }
+  .hud:not(.replay-hud) .hud-map {
+    left: calc(124px - 7em);
+    bottom: calc(max(0.65rem, env(safe-area-inset-bottom)) + 85px);
+    transform-origin: bottom center;
+  }
 }
 
-/* Di layar landscape pendek, sisakan ruang antara kamera/peta dan tombol belok. */
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 340px) {
-  .hud-map {
-    bottom: 144px;
-    transform: scale(0.6);
+@media (orientation: landscape) and (pointer: coarse) and (max-width: 700px) {
+  .hud:not(.replay-hud) .hud-map {
+    left: calc(106px - 7em);
+    bottom: calc(max(0.65rem, env(safe-area-inset-bottom)) + 69px);
   }
+}
+
+/* Layar pendek: peta diperkecil supaya tidak menutupi tombol sesi.
+   Di bawah 340px, posisikan di atas KANAN (di luar kartu dan tombol sesi). */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 390px) {
+  .hud:not(.replay-hud) .hud-map { transform: scale(0.52); }
+}
+
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 340px) {
+  .hud:not(.replay-hud) .hud-map {
+    left: calc(185px - 7em);
+    transform: scale(0.45);
+  }
+}
+
+/* Setelah Replay TV muncul, baris aksi lebih lebar; jaga peta tetap di bawahnya
+   sekaligus di atas tombol belok pada viewport yang sangat pendek. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 315px) {
+  .hud.hud-has-replay:not(.replay-hud) .hud-map { transform: scale(0.38); }
+}
+
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 300px) {
+  .hud.hud-has-replay:not(.replay-hud) .hud-map { transform: scale(0.25); }
 }
 
 @keyframes toast-in {
