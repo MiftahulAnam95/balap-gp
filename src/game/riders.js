@@ -3,15 +3,15 @@ import { normalizeClass } from './classes.js';
 
 /**
  * Satu rider nyata = satu motor pabrikan, livery motor, dan empat atlas perlengkapan.
- * Suit, boots, dan helm Shoei MotoGP memakai mesh shared; Moto2/Moto3 tetap
- * memakai Kalex/Honda, helm Arai, serta tekstur Mario/Veda masing-masing.
+ * Suit dipakai lintas rider; setiap rider MotoGP menentukan model helm/visor
+ * dan boots sendiri. Moto2/Moto3 tetap memakai Kalex/Honda serta helm Arai.
  */
 export const RIDERS = [
-  { id: 'marquez', name: 'Marc Márquez', number: 93, bike: 'ducati', main: '#bd191d', accent: '#f4f2ec', paint: false, classId: 'motogp' },
-  { id: 'quartararo', name: 'Fabio Quartararo', number: 20, bike: 'yamaha', main: '#1459a0', accent: '#f4f2ec', paint: false, classId: 'motogp' },
-  { id: 'mir', name: 'Joan Mir', number: 36, bike: 'honda', main: '#bb212d', accent: '#f4f2ec', paint: false, classId: 'motogp' },
-  { id: 'bezzecchi', name: 'Marco Bezzecchi', number: 72, bike: 'aprilia', main: '#252a30', accent: '#d02e42', paint: false, classId: 'motogp' },
-  { id: 'acosta', name: 'Pedro Acosta', number: 37, bike: 'ktm', main: '#f06c21', accent: '#f4f2ec', paint: false, classId: 'motogp' },
+  { id: 'marquez', name: 'Marc Márquez', number: 93, bike: 'ducati', helmet: 'shoei', boots: 'alpinestars', main: '#bd191d', accent: '#f4f2ec', paint: false, classId: 'motogp' },
+  { id: 'quartararo', name: 'Fabio Quartararo', number: 20, bike: 'yamaha', helmet: 'hjc', boots: 'alpinestars', main: '#1459a0', accent: '#f4f2ec', paint: false, classId: 'motogp' },
+  { id: 'mir', name: 'Joan Mir', number: 36, bike: 'honda', helmet: 'kabuto', boots: 'dainese', main: '#bb212d', accent: '#f4f2ec', paint: false, classId: 'motogp' },
+  { id: 'bezzecchi', name: 'Marco Bezzecchi', number: 72, bike: 'aprilia', helmet: 'agv', boots: 'dainese', main: '#252a30', accent: '#d02e42', paint: false, classId: 'motogp' },
+  { id: 'acosta', name: 'Pedro Acosta', number: 37, bike: 'ktm', helmet: 'alpinestars', boots: 'alpinestars', main: '#f06c21', accent: '#f4f2ec', paint: false, classId: 'motogp' },
 ];
 
 export const MOTO2_RIDERS = [
