@@ -11,11 +11,11 @@ test('Sentul uses the official 11-turn, 3.965 km centerline', () => {
   assert.equal(track.corners.length, 11);
   // Arah balap di lurus utama: kanan -> kiri (barat), sesuai panah merah referensi.
   assert.ok(track.pose(0, 0).tx < -0.99);
-  // Lurus utama adalah ruas terpanjang dan pitlane berada di sisi kiri arah balap.
+  // Lurus utama tetap sama; pit kanan dan tribun utama kiri arah balap.
   const longest = Math.max(...track.straights.map((s) => s.len));
   assert.ok(longest > 850 && longest < 950, `lurus terpanjang ${longest}`);
-  assert.equal(track.pitlane.side, 0);
-  assert.equal(track.mainGrandstand.side, 1);
+  assert.equal(track.pitlane.side, 1);
+  assert.equal(track.mainGrandstand.side, 0);
   assert.ok(startDistance(track) > 0 && startDistance(track) < track.length);
 });
 
@@ -49,8 +49,36 @@ test('Samudra memiliki run-off aspal dua sisi sepanjang lap dan track-limit hija
     }
     assert.equal(sd.greenLimit[track.corners[0].apex], 0, 'T1 tanpa hijau, merah tetap ada');
   }
-  for (const id of ['tanjung', 'sentul']) {
-    assert.ok(createTrack(id).sides.every((side) => side.greenLimit === null), `${id}: tanpa cat Samudra`);
+  assert.ok(createTrack('tanjung').sides.every((side) => side.greenLimit === null),
+    'Tanjung tetap tanpa cat hijau');
+});
+
+test('hijau Sentul hanya di beberapa sisi luar tikungan, di atas aspal dan jauh dari pintu pit', () => {
+  const track = createTrack('sentul');
+  const turns = [2, 4, 5, 7, 8, 9];
+  let greenSamples = 0;
+  for (const sd of track.sides) {
+    for (let i = 0; i < track.N; i++) {
+      const amount = sd.greenLimit[i];
+      if (amount > 0.9) greenSamples++;
+      if (sd.dir === track.pit.side && track.pit.active[i])
+        assert.equal(amount, 0, 'cat hijau tidak berada di jalan pit kanan');
+      assert.ok(Math.abs(amount - sd.greenLimit[(i + 1) % track.N]) < 0.2,
+        'ujung sektor memudar, tidak patah');
+    }
+    assert.equal(sd.greenLimit[track.corners[0].apex], 0, 'T1/pit exit tetap polos');
+    assert.equal(sd.greenLimit[track.corners[10].apex], 0, 'T11/pit entry tetap polos');
+  }
+  assert.ok(greenSamples > 250 && greenSamples < track.N / 3, 'hijau hanya di beberapa sektor');
+  for (const turn of turns) {
+    const corner = track.corners[turn - 1];
+    const outside = track.sides[corner.dir > 0 ? 0 : 1];
+    const inside = track.sides[corner.dir > 0 ? 1 : 0];
+    const i = corner.apex;
+    assert.ok(outside.greenLimit[i] > 0.99 && outside.runoff[i] > 1.9, `T${turn}: alas aspal luar`);
+    assert.equal(inside.greenLimit[i], 0, `T${turn}: tidak mencat sisi dalam/rumput`);
+    assert.equal(track.surfaceAt(i, outside.dir * (HALF_WIDTH + outside.kerb[i] + 0.85)), SURFACE.RUNOFF,
+      `T${turn}: fisika mengenali area hijau sebagai aspal`);
   }
 });
 

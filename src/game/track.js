@@ -164,10 +164,18 @@ export const LAYOUTS = {
       [6, 22, 45, 35],   // T6/T7 — belokan teknis
       [10, 30, 55, 45],  // T10/T11 — hairpin kanan
     ],
-    // Pitlane di sisi selatan lurus utama (sebelah kiri arah balap), masuk setelah T11.
-    pitlane: { side: 0, startCorner: 11, endCorner: 1, startAfter: 26, endBefore: 90, entryCorner: 11, exitCorner: 1, buildings: 16 },
-    // Tribun utama di sisi seberang pit, sepanjang lurus utama.
-    mainGrandstand: { side: 1, startCorner: 11, endCorner: 1, startAfter: 26, endBefore: 60, count: 7, rows: 14 },
+    // Pit di kanan arah balap (utara lurus utama). Berakhir di lurus sebelum
+    // T1: mulut keluar tidak memotong apex/trotoar di sisi dalam tikungan.
+    pitlane: { side: 1, startCorner: 11, endCorner: 1, startAfter: 26, endBefore: 130,
+      entryCorner: 11, exitCorner: 1, exitAfter: -10, buildings: 16 },
+    // Tribun utama berpindah ke kiri arah balap, di seberang pit.
+    mainGrandstand: { side: 0, startCorner: 11, endCorner: 1, startAfter: 26, endBefore: 60, count: 7, rows: 14 },
+    // Aspal hijau hanya di sisi luar beberapa tikungan, bukan di jalur masuk/keluar pit.
+    greenLimitOutsideOnly: true,
+    greenTrackLimit: [
+      [2, 38, 45], [4, 32, 48], [5, 36, 30],
+      [7, 35, 40], [8, 50, 44], [9, 32, 52],
+    ],
   },
 };
 
@@ -356,7 +364,7 @@ export function createTrack(id = 'tanjung') {
     if (cur) corners.push(cur);
   }
 
-  // ---- Jalur pitlane (jalan masuk setelah T16 -> lorong pit -> jalan keluar masuk T1) ----
+  // ---- Jalur pitlane: masuk dari tikungan terakhir, bergabung sebelum/di T1 ----
   const ease = (x) => {
     const u = clamp(x, 0, 1);
     return 0.5 - 0.5 * Math.cos(Math.PI * u);
@@ -376,7 +384,9 @@ export function createTrack(id = 'tanjung') {
       const sGar1 = cExit.start * ds + length - (cfg.endBefore ?? 102);
       const sWall1 = sGar1 + 14;
       const sMerge = sWall1 + 64;
-      const sExit1 = cExit.start * ds + length + 46;
+      const sExit1 = cExit.start * ds + length + (cfg.exitAfter ?? 46);
+      const side = cfg.side === 1 ? 1 : -1; // tanda d; positif = kanan arah balap
+      const wallCenter = side * 11.1;
 
       const active = new Uint8Array(N);
       const pitIn = new Float32Array(N);
@@ -391,25 +401,27 @@ export function createTrack(id = 'tanjung') {
         const s = unwrap(i * ds);
         if (s < sEntry0 || s > sExit1) continue;
         active[i] = 1;
-        let dIn = -6.95;
-        if (s > sSplit && s < sWall0) dIn = -6.95 + (-11.4 - -6.95) * ease((s - sSplit) / (sWall0 - sSplit));
-        else if (s >= sWall0 && s <= sWall1) dIn = -11.4;
-        else if (s > sWall1 && s < sMerge) dIn = -11.4 + (-6.95 - -11.4) * ease((s - sWall1) / (sMerge - sWall1));
+        let dIn = 6.95;
+        if (s > sSplit && s < sWall0) dIn += (11.4 - 6.95) * ease((s - sSplit) / (sWall0 - sSplit));
+        else if (s >= sWall0 && s <= sWall1) dIn = 11.4;
+        else if (s > sWall1 && s < sMerge) dIn = 11.4 + (6.95 - 11.4) * ease((s - sWall1) / (sMerge - sWall1));
 
-        let dOut = -21.4;
-        if (s < sEntry0 + 62) dOut = -7.0 + (-21.4 - -7.0) * ease((s - sEntry0) / 62);
-        else if (s > sWall1) dOut = -21.4 + (-7.0 - -21.4) * ease((s - sWall1) / (sExit1 - sWall1));
+        let dOut = 21.4;
+        if (s < sEntry0 + 62) dOut = 7.0 + (21.4 - 7.0) * ease((s - sEntry0) / 62);
+        else if (s > sWall1) dOut = 21.4 + (7.0 - 21.4) * ease((s - sWall1) / (sExit1 - sWall1));
 
-        pitIn[i] = dIn;
-        pitOut[i] = dOut;
+        pitIn[i] = side * dIn;
+        pitOut[i] = side * dOut;
         if (s >= sWall0 && s <= sWall1) {
           pitWall[i] = 1;
-          wallIn[i] = -10.8;
-          wallOut[i] = -11.4;
+          wallIn[i] = side * 10.8;
+          wallOut[i] = side * 11.4;
         }
         if (s >= sGar0 - 4 && s <= sGar1 + 4) garages[i] = 1;
       }
       pit = {
+        side,
+        wallCenter,
         active,
         in: pitIn,
         out: pitOut,
@@ -470,7 +482,7 @@ export function createTrack(id = 'tanjung') {
     const wall = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       let w = 13.5 + outWide[i] * 15 + extra[i];
-      if (pit && side === 0 && pit.active[i]) w = Math.max(w, Math.abs(pit.out[i]) + 1.1);
+      if (pit && dir === pit.side && pit.active[i]) w = Math.max(w, Math.abs(pit.out[i]) + 1.1);
       const c = k[i] * dir;
       if (c > 0.002) w = Math.min(w, 0.66 / c);
       wall[i] = w;
@@ -494,7 +506,7 @@ export function createTrack(id = 'tanjung') {
     for (let i = 0; i < N; i++) {
       const c = k[i] * dir;
       if (c > 0.002) wallS[i] = Math.min(wallS[i], 0.68 / c);
-      if (pit && side === 0 && pit.active[i]) {
+      if (pit && dir === pit.side && pit.active[i]) {
         wallS[i] = Math.max(wallS[i], Math.abs(pit.out[i]) + 1.1);
       }
     }
@@ -516,7 +528,7 @@ export function createTrack(id = 'tanjung') {
     const collisionWall = new Float32Array(N);
     const openSmooth = smoothLoop(openExtra, m(18));
     for (let i = 0; i < N; i++) collisionWall[i] = wallS[i] + openSmooth[i];
-    if (pit && side === 0) {
+    if (pit && dir === pit.side) {
       // Di depan deretan gedung garasi pit, papan/pagar sisi luar ditiadakan agar pintu garasi menghadap langsung ke jalan pitlane.
       for (let i = 0; i < N; i++) {
         if (pit.garages[i]) visible[i] = 0;
@@ -553,14 +565,14 @@ export function createTrack(id = 'tanjung') {
     addShoulder(layout.batikRunoff, batik, batikStyle);
     addShoulder(layout.plainRunoff, plain);
 
-    // Zona cat track-limit hijau menyusuri sisi KIRI DAN KANAN, memudar halus
-    // di ujung tiap sektor agar tidak membentuk potongan persegi di aspal merah.
+    // Zona track-limit hijau meruncing halus di ujung sektor; Samudra di
+    // kedua sisi, Sentul hanya di sisi luar tikungan yang punya aspal run-off.
     const greenLimit = layout.greenTrackLimit ? new Float32Array(N) : null;
     if (greenLimit) {
       const taper = m(18);
       for (const [num, beforeM, afterM] of layout.greenTrackLimit) {
         const c = corners[num - 1];
-        if (!c) continue;
+        if (!c || (layout.greenLimitOutsideOnly && c.dir * dir >= 0)) continue;
         const span = (c.end - c.start + N) % N;
         const before = m(beforeM);
         const total = before + span + m(afterM);
@@ -577,7 +589,7 @@ export function createTrack(id = 'tanjung') {
     const paintedGap = layout.paintedRunoff ? SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP : 0.45;
     for (let i = 0; i < N; i++) {
       // Jangan taruh kerb penghalang di mulut masuk dan keluar jalan pitlane.
-      if (pit && side === 0 && pit.active[i]) {
+      if (pit && dir === pit.side && pit.active[i]) {
         const s = pit.unwrap(i * ds);
         if ((s >= pit.sEntry0 - 6 && s <= pit.sSplit + 12) || (s >= pit.sMerge - 12 && s <= pit.sExit1 - 4)) {
           kerb[i] = 0;
@@ -588,19 +600,19 @@ export function createTrack(id = 'tanjung') {
       const baseRunoff = Math.max(outWide[i], boost * 0.7) * (8.5 - 3.5 * boost);
       const fromKerb = HALF_WIDTH + kerb[i];
       const start = Math.max(fromKerb + paintedGap,
-        pit && side === 0 && pit.active[i] ? Math.abs(pit.out[i]) + 0.25 : 0);
+        pit && dir === pit.side && pit.active[i] ? Math.abs(pit.out[i]) + 0.25 : 0);
       const offset = start - fromKerb;
       const needBatik = batik[i] > 0.02 ? offset + batik[i] + 0.35 : 0;
       const needPlain = plain[i] > 0.02 ? offset + plain[i] + 0.35 : 0;
-      // Samudra: cat tepi, aspal polos T1, dan motif lain harus berada di atas
-      // satu hamparan aspal yang sama. Di kiri pit, apron tetap diatur pit.
-      const shoulder = layout.paintedRunoff && !(pit && side === 0 && pit.active[i])
+      // Cat tepi, aspal polos T1, dan motif harus beralas aspal yang sama.
+      // Di sisi pit, apron dan jalur masuk/keluar diatur oleh geometri pit.
+      const shoulder = layout.paintedRunoff && !(pit && dir === pit.side && pit.active[i])
         ? layout.paintedRunoff : 0;
       runoff[i] = Math.min(room, Math.max(baseRunoff, needBatik, needPlain, shoulder));
       const gravCap = Math.max(outWide[i] * 9, boost > 0.01 ? room : 0);
       gravel[i] = Math.min(Math.max(0, room - runoff[i] - (2 - 0.6 * boost)), gravCap);
-      // Pastikan gravel T16 dan area belakang pitlane tidak menimpa jalan pit entry / pitlane / pit exit.
-      if (pit && side === 0) {
+      // Gravel sisi pit tidak boleh menimpa jalan masuk, garasi, atau keluar pit.
+      if (pit && dir === pit.side) {
         const s = pit.unwrap(i * ds);
         if (s >= pit.sEntry0 - 16 && s <= pit.sWall1 - 6) {
           if (s <= pit.sEntry0 + 22) {
@@ -878,18 +890,19 @@ export function createTrack(id = 'tanjung') {
     surfaceAt(i, d) {
       const a = Math.abs(d);
       if (a <= HALF_WIDTH) return SURFACE.TRACK;
-      if (pit && pit.active[i]) {
-        // Environment merender pita aspal dari batas trek hingga muka pitwall.
-        // Jangan jatuh ke klasifikasi rumput ketika runoff[] di area garasi nol.
-        if (pit.wall[i] && d < -HALF_WIDTH && d >= pit.wallIn[i]) return SURFACE.RUNOFF;
-        if (d <= pit.in[i] && d >= pit.out[i]) return SURFACE.TRACK;
-        if (d < pit.out[i]) {
-          const sd0 = sides[0];
-          // Di pintu keluar pit T1, aspal run-off bisa melebar melewati tepi
-          // jalur pit. Jangan menganggapnya gravel saat roda menginjak aspal.
-          const pavedOut = Math.max(HALF_WIDTH + sd0.kerb[i] + sd0.runoff[i], Math.abs(pit.out[i]));
+      if (pit && pit.active[i] && d * pit.side > HALF_WIDTH) {
+        const lateral = d * pit.side;
+        // Aspal menghubungkan tepi trek ke pitwall, juga mulut cabang Sentul
+        // yang meruncing sebelum tembok mulai/sesudah berakhir.
+        if (pit.wall[i] && lateral <= Math.abs(pit.wallIn[i])) return SURFACE.RUNOFF;
+        if (pit.side > 0 && !pit.wall[i] && lateral < Math.abs(pit.in[i])) return SURFACE.RUNOFF;
+        if (lateral >= Math.abs(pit.in[i]) && lateral <= Math.abs(pit.out[i])) return SURFACE.TRACK;
+        if (lateral > Math.abs(pit.out[i])) {
+          const sd = sides[pit.side > 0 ? 1 : 0];
+          // Run-off di exit bisa melebar ke luar jalur pit; roda tetap di aspal.
+          const pavedOut = Math.max(HALF_WIDTH + sd.kerb[i] + sd.runoff[i], Math.abs(pit.out[i]));
           if (a <= pavedOut) return SURFACE.RUNOFF;
-          return sd0.gravel[i] > 0.1 && a <= pavedOut + sd0.gravel[i] ? SURFACE.GRAVEL : SURFACE.GRASS;
+          return sd.gravel[i] > 0.1 && a <= pavedOut + sd.gravel[i] ? SURFACE.GRAVEL : SURFACE.GRASS;
         }
       }
       const sd = sides[d >= 0 ? 1 : 0];
@@ -906,7 +919,7 @@ export function createTrack(id = 'tanjung') {
     // Frame kedua bantalan ujung (kotak 1,2 x 0,85 m di environment).
     // Indeks pit.wall saja tidak menutupi muka kotak di depan/belakangnya.
     pit.endCaps = [pit.sWall0, pit.sWall1].map((s) => {
-      const p = track.pose(s, -11.1);
+      const p = track.pose(s, pit.wallCenter);
       return { x: p.x, z: p.z, tx: p.tx, tz: p.tz };
     });
   }

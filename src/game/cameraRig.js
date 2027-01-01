@@ -160,8 +160,11 @@ export class CameraRig {
       const rider = track.locate(s.x, s.z, hint, this.riderLoc);
       const inner = at(pit.wallIn);
       const outer = at(pit.wallOut);
-      if (rider.d >= (inner + outer) * 0.5) minD = Math.max(minD, inner + margin);
-      else maxD = Math.min(maxD, outer - margin);
+      const trackSide = (rider.d - (inner + outer) * 0.5) * pit.side <= 0;
+      if (trackSide && pit.side < 0) minD = Math.max(minD, inner + margin);
+      else if (trackSide) maxD = Math.min(maxD, inner - margin);
+      else if (pit.side < 0) maxD = Math.min(maxD, outer - margin);
+      else minD = Math.max(minD, outer + margin);
     }
     if (minD > maxD) return;
     const needed = clamp(loc.d, minD, maxD) - loc.d;
@@ -199,8 +202,9 @@ export class CameraRig {
           if (pit?.wall[a] && pit.wall[b]) {
             const rider = track.locate(s.x, s.z, hint, this.riderLoc);
             const middle = (value(pit.wallIn) + value(pit.wallOut)) / 2;
-            if (rider.d >= middle && pos.d < value(pit.wallIn) + margin) return false;
-            if (rider.d < middle && pos.d > value(pit.wallOut) - margin) return false;
+            const trackSide = (rider.d - middle) * pit.side <= 0;
+            if (trackSide && (pos.d - value(pit.wallIn)) * pit.side > -margin) return false;
+            if (!trackSide && (pos.d - value(pit.wallOut)) * pit.side < margin) return false;
           }
           if (sight.cast(s.x, 0.75, s.z, x, 0.75, z) < 1) return false;
           cam.position.x = x;

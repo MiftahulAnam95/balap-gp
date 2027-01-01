@@ -36,7 +36,7 @@ test('chase cam Sentul, Samudra, Tanjung aman ketika motor menyilang ujung pitwa
   try {
     const { buildEnvironment } = await import('../src/game/environment.js');
     for (const { id, end, offset, angle, speed } of [
-      { id: 'sentul', end: 'sWall0', offset: -15, angle: 0.7, speed: 28 },
+      { id: 'sentul', end: 'sWall0', offset: -15, angle: -0.7, speed: 28 },
       { id: 'samudra', end: 'sWall0', offset: -15, angle: 0.7, speed: 28 },
       { id: 'tanjung', end: 'sWall1', offset: -6, angle: 1.2, speed: 8 },
     ]) {
@@ -46,7 +46,7 @@ test('chase cam Sentul, Samudra, Tanjung aman ketika motor menyilang ujung pitwa
         const sight = new Sightline(env.root);
         const s0 = track.pit[end] + offset;
         const index = Math.floor(s0 / track.ds) % track.N;
-        const d = track.pit.wallIn[index] + 0.78;
+        const d = track.pit.wallIn[index] - track.pit.side * 0.78;
         const p = new BikePhysics(track);
         p.placeAt(s0, d);
         p.course = track.pose(s0, d).heading + angle;
@@ -61,7 +61,7 @@ test('chase cam Sentul, Samudra, Tanjung aman ketika motor menyilang ujung pitwa
         let touches = 0;
         for (let tick = 0; tick < 240; tick++) {
           const x = p.x, z = p.z, before = p.v;
-          p.step(1 / 120, { throttle: 0.35, brake: 0, rearBrake: 0, steer: -0.7 });
+          p.step(1 / 120, { throttle: 0.35, brake: 0, rearBrake: 0, steer: track.pit.side * 0.7 });
           assert.ok(Math.hypot(p.x - x, p.z - z) - before / 120 < 0.25, `${id} tick ${tick}: tidak boleh teleport saat menabrak cap`);
           if (p.wallTouch) touches++;
           for (const cap of track.pit.endCaps) {

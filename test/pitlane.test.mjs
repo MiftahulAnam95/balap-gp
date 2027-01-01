@@ -34,7 +34,9 @@ test('pit entry, garasi, pitwall, dan pit exit ada di ketiga sirkuit', () => {
   for (const id of ids) {
     const track = createTrack(id);
     const { pit, pitlane, N, ds } = track;
-    assert.ok(pit && pitlane && pitlane.side === 0, `${id}: pitlane di kiri lurus utama`);
+    const dir = id === 'sentul' ? 1 : -1;
+    assert.ok(pit && pitlane && pit.side === dir && pitlane.side === (dir > 0 ? 1 : 0),
+      `${id}: pitlane di sisi yang benar`);
     assert.ok(pit.sEntry0 < pit.sWall0 && pit.sWall0 < pit.sGar0 && pit.sGar0 < pit.sGar1 &&
       pit.sGar1 < pit.sWall1 && pit.sWall1 < pit.sMerge && pit.sMerge < pit.sExit1, `${id}: urutan jalur benar`);
     assert.ok(pit.active.reduce((n, a) => n + a, 0) > 300, `${id}: jalan pit terhubung`);
@@ -45,8 +47,8 @@ test('pit entry, garasi, pitwall, dan pit exit ada di ketiga sirkuit', () => {
       assert.equal(pit.active[i], 1, `${id}: jalan pit di ${s}`);
       assert.equal(pit.wall[i], 1, `${id}: pitwall di ${s}`);
       assert.equal(pit.garages[i], 1, `${id}: garasi di ${s}`);
-      assert.equal(track.surfaceAt(i, -17), SURFACE.TRACK, `${id}: aspal pit di ${s}`);
-      assert.ok(track.sides[0].wall[i] > Math.abs(pit.out[i]), `${id}: pagar luar tidak menutupi pit`);
+      assert.equal(track.surfaceAt(i, dir * 17), SURFACE.TRACK, `${id}: aspal pit di ${s}`);
+      assert.ok(track.sides[pitlane.side].wall[i] > Math.abs(pit.out[i]), `${id}: pagar luar tidak menutupi pit`);
     }
     const entry = Math.floor(((pit.sEntry0 + 16) % track.length) / ds);
     const exit = Math.floor(((pit.sExit1 - 16) % track.length) / ds);
@@ -61,24 +63,55 @@ test('aspal antara pitwall dan trek adalah run-off (bukan rumput) di semua sirku
   for (const id of ids) {
     const track = createTrack(id);
     const { pit } = track;
+    const D = pit.side;
     for (const s of [pit.sWall0 + 8, pit.sGar0 + 15, (pit.sGar0 + pit.sGar1) / 2, pit.sWall1 - 8]) {
       const i = Math.floor((s % track.length) / track.ds) % track.N;
       assert.equal(pit.wall[i], 1, `${id}: pitwall ada di ${s}`);
-      assert.equal(track.surfaceAt(i, -HALF_WIDTH + 0.05), SURFACE.TRACK, 'garis trek tetap aspal utama');
-      for (const d of [-HALF_WIDTH - 0.02, (pit.wallIn[i] - HALF_WIDTH) / 2, pit.wallIn[i] + 0.05]) {
+      assert.equal(track.surfaceAt(i, D * (HALF_WIDTH - 0.05)), SURFACE.TRACK, 'garis trek tetap aspal utama');
+      for (const d of [HALF_WIDTH + 0.02, (Math.abs(pit.wallIn[i]) + HALF_WIDTH) / 2,
+        Math.abs(pit.wallIn[i]) - 0.05].map((offset) => D * offset)) {
         assert.equal(track.surfaceAt(i, d), SURFACE.RUNOFF, `${id}: d=${d.toFixed(2)} di depan pitwall`);
       }
-      assert.equal(track.surfaceAt(i, pit.out[i] + 1), SURFACE.TRACK, 'jalan pit tetap aspal');
-      assert.notEqual(track.surfaceAt(i, HALF_WIDTH + 13), SURFACE.RUNOFF, 'sisi kanan tidak boleh menjadi aspal pit');
+      assert.equal(track.surfaceAt(i, pit.out[i] - D), SURFACE.TRACK, 'jalan pit tetap aspal');
+      assert.notEqual(track.surfaceAt(i, -D * (HALF_WIDTH + 13)), SURFACE.RUNOFF,
+        'sisi tribun tidak boleh menjadi aspal pit');
     }
     const s = (pit.sGar0 + pit.sGar1) / 2;
     const bike = new BikePhysics(track, 'moto3');
-    bike.placeAt(s, -9);
+    bike.placeAt(s, D * 9);
     const input = { throttle: 0, brake: 0, rearBrake: 0, steer: 0 };
     bike.step(1 / 120, input);
     assert.equal(bike.surface, SURFACE.RUNOFF, `${id}: motor benar-benar membaca aspal run-off`);
     bike.step(1 / 120, input);
     assert.equal(bike.offLean, 0, `${id}: lean tidak dibatasi seperti di rumput`);
+  }
+});
+
+test('motor di kedua sisi pitwall Sentul tertahan tanpa tembus atau teleport', () => {
+  const track = createTrack('sentul');
+  const { pit } = track;
+  const s = (pit.sGar0 + pit.sGar1) / 2;
+  const i = Math.floor((s % track.length) / track.ds) % track.N;
+  for (const lane of ['race', 'pit']) {
+    const d = lane === 'race' ? pit.wallIn[i] - 0.86 : pit.wallOut[i] + 0.86;
+    const sign = lane === 'race' ? pit.side : -pit.side;
+    const bike = new BikePhysics(track, 'moto3');
+    bike.placeAt(s, d);
+    bike.assist = false;
+    bike.v = 10;
+    bike.course = track.pose(s, d).heading - sign * 0.4;
+    let touches = 0;
+    for (let frame = 0; frame < 150; frame++) {
+      const beforeX = bike.x, beforeZ = bike.z, beforeV = bike.v;
+      bike.step(1 / 120, { throttle: 0.3, brake: 0, rearBrake: 0, steer: sign * 0.5 });
+      if (bike.wallTouch) touches++;
+      const wall = lane === 'race' ? pit.wallIn[bike.loc.i] : pit.wallOut[bike.loc.i];
+      const gap = lane === 'race' ? pit.side * (wall - bike.loc.d) : pit.side * (bike.loc.d - wall);
+      assert.ok(gap > 0.7, `${lane} frame ${frame}: motor tembus (${gap.toFixed(3)} m)`);
+      assert.ok(Math.hypot(bike.x - beforeX, bike.z - beforeZ) < beforeV / 120 + 0.25,
+        `${lane} frame ${frame}: koreksi tidak teleport`);
+    }
+    assert.ok(touches > 30, `${lane}: motor benar-benar mencapai tembok`);
   }
 });
 
@@ -104,21 +137,23 @@ test('dinding pemisah nyata memiliki panel vertikal yang menghadap kedua jalur',
     assert.equal(trackFace.material.map.flipY, true, `${id}: logo dan handle tetap tegak`);
     const frontUV = trackFace.geometry.attributes.uv;
     const backUV = pitFace.geometry.attributes.uv;
-    assert.ok(frontUV.getX(2) > frontUV.getX(0), `${id}: logo mengikuti panjang dinding`);
+    const D = track.pit.side;
+    assert.ok(-D * (frontUV.getX(2) - frontUV.getX(0)) > 0, `${id}: logo mengikuti panjang dinding`);
     assert.equal(frontUV.getX(0), frontUV.getX(1), `${id}: bukan satu kolom warna yang ditarik sepanjang wall`);
-    assert.equal(frontUV.getY(0), 1, `${id}: tepi atas logo menghadap atas dari trek`);
-    assert.equal(frontUV.getY(1), 0, `${id}: tepi bawah logo menghadap bawah dari trek`);
-    assert.equal(backUV.getY(0), 0, `${id}: tepi bawah logo menghadap bawah dari pit`);
-    assert.equal(backUV.getY(1), 1, `${id}: tepi atas logo menghadap atas dari pit`);
-    assert.ok(backUV.getX(2) < backUV.getX(0), `${id}: tulisan sisi pit tidak dicerminkan`);
-    assert.ok(frontUV.getX(track.N * 2) - frontUV.getX(0) > 30, `${id}: sponsor menutupi seluruh panjang pitwall`);
+    assert.equal(frontUV.getY(D < 0 ? 0 : 1), 1, `${id}: tepi atas logo menghadap atas dari trek`);
+    assert.equal(frontUV.getY(D < 0 ? 1 : 0), 0, `${id}: tepi bawah logo menghadap bawah dari trek`);
+    assert.equal(backUV.getY(D < 0 ? 1 : 0), 1, `${id}: tepi atas logo menghadap atas dari pit`);
+    assert.equal(backUV.getY(D < 0 ? 0 : 1), 0, `${id}: tepi bawah logo menghadap bawah dari pit`);
+    assert.ok(D * (backUV.getX(2) - backUV.getX(0)) > 0, `${id}: tulisan sisi pit tidak dicerminkan`);
+    assert.ok(Math.abs(frontUV.getX(track.N * 2) - frontUV.getX(0)) > 30,
+      `${id}: sponsor menutupi seluruh panjang pitwall`);
 
     // Raycast dari 0,55 m di kedua jalan: panel tidak boleh terlihat hanya dari belakang.
     const pit = track.pit;
     for (const s of [pit.sGar0 + 20, (pit.sGar0 + pit.sGar1) / 2, pit.sGar1 - 20]) {
       const i = Math.floor((s % track.length) / track.ds) % track.N;
-      const a = track.pose(s, pit.wallIn[i] + 2);
-      const b = track.pose(s, pit.wallOut[i] - 2);
+      const a = track.pose(s, pit.wallIn[i] - pit.side * 2);
+      const b = track.pose(s, pit.wallOut[i] + pit.side * 2);
       const from = new THREE.Vector3(a.x, 0.55, a.z);
       const to = new THREE.Vector3(b.x, 0.55, b.z);
       const direction = to.clone().sub(from);
@@ -128,6 +163,94 @@ test('dinding pemisah nyata memiliki panel vertikal yang menghadap kedua jalur',
       assert.ok(ray.intersectObject(pitFace).length, `${id}: panel terlihat dari pit pada s=${s}`);
     }
     assert.ok(env.root.userData.pitlane.built >= 10, `${id}: deretan garasi benar-benar terbangun (${env.root.userData.pitlane.built})`);
+    env.root.removeFromParent();
+    env.dispose();
+  }
+});
+
+test('Sentul: pit kanan, tribun kiri, entry/exit menyatu dengan aspal sebelum T1', () => {
+  const track = createTrack('sentul');
+  const { pit } = track;
+  const env = buildEnvironment(track, {}, new THREE.Scene());
+  env.root.updateMatrixWorld(true);
+  const road = env.root.getObjectByName('Pitlane asphalt');
+  const connector = env.root.getObjectByName('Sentul pit connector asphalt');
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 5);
+  const visible = (object, s, d) => {
+    const p = track.pose(s, d);
+    ray.ray.origin.set(p.x, 3, p.z);
+    return ray.intersectObject(object).length > 0;
+  };
+  try {
+    assert.equal(env.root.userData.pitlane.side, 1);
+    assert.equal(env.root.userData.mainGrandstand.side, 0);
+    assert.ok(env.root.userData.pitlane.built >= 10 && env.root.userData.mainGrandstand.built >= 6,
+      'garasi dan tribun sungguh terbangun di sisi berlawanan');
+    assert.ok(road?.isMesh && connector?.isMesh && connector.geometry.index.count > 500,
+      'jalan pit dan apron penghubung dirender di sisi kanan');
+    assert.ok(pit.sExit1 < track.length + track.corners[0].start * track.ds,
+      'exit sudah melebur sebelum tikungan 1, bukan memotong sisi dalam apex');
+    for (const s of [pit.sEntry0 + 8, pit.sSplit + 10, pit.sWall0 - 4,
+      pit.sWall1 + 4, pit.sMerge + 4, pit.sExit1 - 8]) {
+      const i = Math.floor((s % track.length) / track.ds) % track.N;
+      const mid = (pit.in[i] + pit.out[i]) / 2;
+      assert.equal(pit.active[i], 1, `s=${s.toFixed(0)}: jalan tersambung`);
+      assert.ok(pit.in[i] < pit.out[i] && pit.in[i] > 0, 'pit sungguh di kanan');
+      assert.equal(track.surfaceAt(i, mid), SURFACE.TRACK, 'lajur pit masih aspal');
+      assert.ok(visible(road, s, mid), `s=${s.toFixed(0)}: aspal pit terlihat`);
+      if (pit.in[i] > HALF_WIDTH + 0.15 && !pit.wall[i]) {
+        const branch = (HALF_WIDTH + pit.in[i]) / 2;
+        assert.equal(track.surfaceAt(i, branch), SURFACE.RUNOFF, 'sambungan tidak dianggap rumput');
+        assert.ok(visible(connector, s, branch), `s=${s.toFixed(0)}: cabang tidak bolong`);
+      }
+    }
+    // Lajur tidak melebar/melompat pada batas sampel ketika bercabang dan bergabung.
+    for (const [a, b] of [[pit.sEntry0 + 2, pit.sWall0 - 2], [pit.sWall1 + 2, pit.sExit1 - 2]]) {
+      for (let s = a; s < b - 2; s += track.ds) {
+        const i = Math.floor((s % track.length) / track.ds) % track.N;
+        const j = (i + 1) % track.N;
+        assert.ok(Math.abs(pit.in[j] - pit.in[i]) < 0.9 && Math.abs(pit.out[j] - pit.out[i]) < 0.9,
+          `s=${s.toFixed(0)}: geometri cabang mulus`);
+      }
+    }
+  } finally {
+    env.root.removeFromParent();
+    env.dispose();
+  }
+});
+
+test('Sentul: cat hijau tampak pada tikungan terpilih, tidak di pit, dan meredup saat basah', () => {
+  const track = createTrack('sentul');
+  const env = buildEnvironment(track, {}, new THREE.Scene());
+  env.root.updateMatrixWorld(true);
+  const left = env.root.getObjectByName('Sentul green track limit left');
+  const right = env.root.getObjectByName('Sentul green track limit right');
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 5);
+  const hit = (object, s, d) => {
+    const p = track.pose(s, d);
+    ray.ray.origin.set(p.x, 3, p.z);
+    return ray.intersectObject(object).length > 0;
+  };
+  try {
+    assert.ok(left?.geometry.index.count > 300 && right?.geometry.index.count > 300,
+      'cat hijau terlihat di kedua sisi pada sektor berbeda');
+    assert.equal(env.root.getObjectByName('Samudra red run-off left'), undefined,
+      'Sentul tidak ikut mendapat cat merah Samudra');
+    for (const turn of [2, 4, 5, 7, 8, 9]) {
+      const c = track.corners[turn - 1];
+      const sd = track.sides[c.dir > 0 ? 0 : 1];
+      const i = c.apex;
+      const d = sd.dir * (HALF_WIDTH + sd.kerb[i] + 0.75);
+      assert.ok(hit(sd.dir < 0 ? left : right, i * track.ds, d), `T${turn}: hijau di atas aspal`);
+    }
+    for (const s of [track.pit.sEntry0 + 35, track.pit.sExit1 - 35]) {
+      assert.equal(hit(right, s, HALF_WIDTH + 0.6), false, 'cat hijau tidak menutupi mulut pit');
+    }
+    env.setCondition('wet');
+    assert.equal(right.material.color.getHex(), 0x259959, 'hijau saat basah tetap terbaca');
+    env.setCondition('day');
+    assert.equal(left.material.color.getHex(), 0x2fca6a, 'warna hijau pulih saat kering');
+  } finally {
     env.root.removeFromParent();
     env.dispose();
   }

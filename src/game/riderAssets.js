@@ -4,7 +4,7 @@ import { cloneSkinned } from './assetClone.js';
 import { createHelmetArms } from './riderHelmetArms.js';
 import { normalizeClass } from './classes.js';
 import { findRider } from './riders.js';
-import { chestContactMargin } from './riderPose.js';
+import { chestContactMargin, helmetContactRelease } from './riderPose.js';
 import { capTexture, textureLimit } from './textureBudget.js';
 // Model suit Alpinestars/Dainese mengikuti rider, sementara atlas teksturnya
 // tetap milik masing-masing rider. Moto2/Moto3 memakai suit Alpinestars dan helm Arai.
@@ -721,8 +721,9 @@ export async function loadRiderAssets(rider = findRider()) {
   const probe = new THREE.Vector3();
   const ID_Q = new THREE.Quaternion();
   const UP_AXIS = new THREE.Vector3(0, 1, 0);
+  let previousHelmetLift = 0;
 
-  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, gearKick = null, surface = null }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, gearKick = null, surface = null, dt = 0 }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -1021,10 +1022,40 @@ export async function loadRiderAssets(rider = findRider()) {
       const neckPivot = neck01Bone || neckRootBone;
       if (surface && helmetAnchor && neckPivot && helmetProbes.length) {
         const result = resolveContact(neckPivot, lowestHelmet, classId !== 'motogp');
+        const held = helmetContactRelease(previousHelmetLift, result.lift, dt);
+        if (held > result.lift + 0.0001) {
+          // Saat roda depan mendarat, probe helm bisa berpindah dari visor ke
+          // dagu/windscreen sehingga koreksi leher tiba-tiba hilang puluhan derajat.
+          // Lepas maksimum 2,4 rad/s, namun hanya jika cek kontak ulang aman.
+          const before = neckPivot.quaternion.clone();
+          const extra = held - result.lift;
+          const check = (angle) => {
+            neckPivot.quaternion.copy(before);
+            neckPivot.updateMatrixWorld(true);
+            applySpineDelta(neckPivot, -angle, 0, 0);
+            return lowestHelmet(surface);
+          };
+          let safe = check(extra);
+          if (safe < margin - 0.001) {
+            // Untuk beberapa visor Arai, titik kontak melompat di tepian
+            // windscreen. Cari pelepasan terbesar yang masih bebas penetrasi.
+            let lo = 0, hi = extra;
+            for (let n = 0; n < 5; n++) {
+              const mid = (lo + hi) / 2;
+              const clear = check(mid);
+              if (clear >= margin - 0.001) { lo = mid; safe = clear; }
+              else hi = mid;
+            }
+            safe = check(lo);
+            result.lift += lo;
+          } else result.lift = held;
+          if (result.lift > 0) result.clear = safe;
+        }
+        previousHelmetLift = result.lift;
         clearance.helmet = result.clear;
         clearance.helmetLift = result.lift;
         root.updateWorldMatrix(true, true);
-      }
+      } else previousHelmetLift = 0;
 
       // Posisikan penutup kerah & batang leher di ruang lokal root agar selalu
       // menutup penuh celah antara kerah suit aktif dan bagian bawah helm.
@@ -1095,6 +1126,7 @@ export async function loadRiderAssets(rider = findRider()) {
   return {
     root,
     pose,
+    resetContact() { previousHelmetLift = 0; },
     seatContact,
     paintable,
     helmetArms,

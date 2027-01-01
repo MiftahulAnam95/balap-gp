@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chestContactMargin, classPoseOffset, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist, wheelieGripReach, wheelieStandingPose } from '../src/game/riderPose.js';
+import { chestContactMargin, classPoseOffset, helmetContactRelease, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose } from '../src/game/riderPose.js';
 
 test('bahu dan dada wheelie terbuka bertahap lalu pulih saat landing/seek replay', () => {
   const flat = wheelieStandingPose(0);
@@ -32,6 +32,73 @@ test('bahu dan dada wheelie terbuka bertahap lalu pulih saat landing/seek replay
     assert.ok(half[key] > 0 && half[key] < full[key]);
   assert.deepEqual(wheelieStandingPose(0), flat, 'seek replay ke sampel tanpa wheelie mereset pose sepenuhnya');
   assert.deepEqual(wheelieStandingPose(0.5), full, 'seek kembali ke wheelie tidak mewarisi pose sebelumnya');
+});
+
+test('landing wheelie: pinggul/bahu dan pitch helm pulang tanpa sentakan pada 30–120 fps', () => {
+  const traces = [];
+  for (const fps of [30, 60, 120]) {
+    const dt = 1 / fps;
+    const pose = { stand: 1, standVelocity: 0, headPitch: 0.86, headPitchVelocity: 0 };
+    const trace = [];
+    for (let frame = 1; frame <= fps * 1.5; frame++) {
+      const t = frame * dt;
+      // Skenario terburuk: sudut roda tiba-tiba nol. Tujuan kepala ikut turun
+      // dari posisi wheelie (0,86 rad) ke posisi tanpa wheelie (0,41 rad).
+      const beforeStand = pose.stand;
+      const beforeHead = pose.headPitch;
+      const stand = stepWheelieRecovery(pose, 0, dt);
+      const head = stepWheelieHead(pose, 0.41 + 0.45 * stand, dt);
+      assert.ok(stand <= beforeStand && head <= beforeHead + 0.0001,
+        `fps=${fps}: bahu/helm tidak memantul ke atas setelah mendarat`);
+      assert.ok(beforeStand - stand < 3.5 * dt && beforeHead - head < 1.1 * dt,
+        `fps=${fps} t=${t.toFixed(2)}: tidak ada gerak mendadak`);
+      trace.push({ t, stand, head });
+    }
+    assert.ok(pose.stand < 0.005 && pose.headPitch < 0.42,
+      `fps=${fps}: rider/helm kembali menempel pose normal dalam 1,5 detik`);
+    traces.push(trace);
+  }
+  const at = (trace, time) => trace[Math.round(time / trace[0].t) - 1];
+  for (const t of [0.2, 0.4, 0.7, 1]) {
+    const [a, b, c] = traces.map((trace) => at(trace, t));
+    assert.ok(Math.abs(a.stand - b.stand) < 1e-6 && Math.abs(b.stand - c.stand) < 1e-6,
+      'filter analitik tidak bergantung frame rate');
+    assert.ok(Math.abs(a.head - b.head) < 0.02 && Math.abs(b.head - c.head) < 0.02,
+      'pitch helm tetap serupa walau kepala bergantung pada pose badan frame sebelumnya');
+  }
+});
+
+test('kontak visor melepas koreksi leher bertahap meski titik tabrakan berganti', () => {
+  assert.equal(helmetContactRelease(0.7, 0.2, 0), 0.2, 'seek langsung memakai koreksi baru');
+  assert.ok(Math.abs(helmetContactRelease(0.7, 0.2, 1 / 60) - 0.66) < 1e-9,
+    'selisih 0,5 rad tidak boleh membuat helm snap dalam satu frame');
+  assert.equal(helmetContactRelease(0.4, 0.6, 1 / 60), 0.6,
+    'jika butuh mengangkat helm untuk menghindari kaca, keselamatan tetap prioritas');
+  let previous = 0.7;
+  for (let n = 0; n < 100; n++) {
+    const next = helmetContactRelease(previous, 0, 1 / 120);
+    assert.ok(previous - next <= 2.4 / 120 + 1e-9);
+    previous = next;
+  }
+  assert.equal(previous, 0, 'leher pulih sepenuhnya setelah landing');
+});
+
+test('seek/restart wheelie menyetel helm dan punggung langsung ke sampel tanpa momentum lama', () => {
+  const pose = { stand: 0.8, standVelocity: -2, headPitch: 0.8, headPitchVelocity: -3 };
+  assert.equal(stepWheelieRecovery(pose, 0, 0, true), 0);
+  assert.equal(stepWheelieHead(pose, 0.41, 0, true), 0.41);
+  assert.equal(pose.standVelocity, 0);
+  assert.equal(pose.headPitchVelocity, 0);
+  assert.equal(stepWheelieRecovery(pose, 0.55, 0, true), 1);
+  assert.equal(stepWheelieHead(pose, 0.86, 0, true), 0.86);
+  stepWheelieRecovery(pose, 0, 1 / 60);
+  stepWheelieHead(pose, 0.41 + pose.stand * 0.45, 1 / 60);
+  assert.ok(pose.stand > 0.98 && pose.headPitch > 0.84,
+    'frame landing pertama bergerak sedikit, tidak snap dari pose berdiri');
+  stepWheelieRecovery(pose, 0, 0, true);
+  stepWheelieHead(pose, 0.41, 0, true);
+  assert.deepEqual([pose.stand, pose.standVelocity, pose.headPitch, pose.headPitchVelocity],
+    [0, 0, 0.41, 0], 'seek ulang tidak menyimpan sisa animasi landing');
 });
 
 test('reach clip-on kelima motor menjaga tangan di stang tanpa menurunkan motor bergenggam dekat', () => {

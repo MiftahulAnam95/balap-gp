@@ -96,6 +96,12 @@ test('genangan stabil di beberapa ruas kecil trek/pitlane, bukan wallpaper refle
       assert.ok(spot.along < 11 && spot.across < 2, 'tiap genangan berupa patch kecil, bukan pita penuh');
     }
     assert.equal(puddleDepthAt(track, track.length * 0.045, 0), 0, 'ruas antar-genangan tanpa cermin');
+    for (const spot of spots.slice(-2)) {
+      const i = Math.floor(spot.s / track.ds) % track.N;
+      assert.ok(spot.d * track.pit.side > Math.abs(track.pit.wallOut[i]) + 1 &&
+        spot.d * track.pit.side < Math.abs(track.pit.out[i]) - 1,
+      `${id}: dua genangan pit tetap berada di lajur, bukan di depan pitwall`);
+    }
     const geometry = puddleGeometry(track);
     try {
       assert.equal(geometry.attributes.position.count, spots.length * 18);

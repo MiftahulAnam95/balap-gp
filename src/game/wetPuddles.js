@@ -33,7 +33,7 @@ export function puddlesForTrack(track) {
       const s = wrap(track.pitlane.start + track.pitlane.length * fraction, track.length);
       const i = Math.floor(s / track.ds) % track.N;
       if (!track.pit.active[i]) continue;
-      const d = track.pit.out[i] + 2.6;
+      const d = track.pit.out[i] - track.pit.side * 2.6;
       const { x, z } = track.pose(s, d);
       spots.push({ s, d, along: 6, across: 0.95, x, z });
     }

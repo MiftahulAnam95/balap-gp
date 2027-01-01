@@ -834,6 +834,7 @@ export class Game {
   placeOnGrid() {
     this.kerbHaptics.stop();
     this.physics.placeAt(startDistance(this.track), 0);
+    this.bike.resetAnimation();
     this.snapshot();
   }
 
@@ -844,6 +845,7 @@ export class Game {
     this.kerbHaptics.stop();
     const { s } = this.physics.loc;
     this.physics.placeAt(s, 0);
+    this.bike.resetAnimation();
     this.timer.sync(this.physics.loc.s);
     this.snapshot();
     this.rig.snap = true;

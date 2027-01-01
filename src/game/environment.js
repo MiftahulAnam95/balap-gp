@@ -94,7 +94,7 @@ function ribbon(track, a, b, { ya = 0, yb = 0, cols = 1, uvAcross = 1, uvAlong =
 /** Jarak motif dari garis tepi, di luar cat merah dan di atas aspal. */
 function batikBase(track, sd, k) {
   const pit = track.pit;
-  const fromPit = pit && sd.dir < 0 && pit.active[k] ? Math.abs(pit.out[k]) + 0.25 : 0;
+  const fromPit = pit && sd.dir === pit.side && pit.active[k] ? Math.abs(pit.out[k]) + 0.25 : 0;
   const fromKerb = HALF_WIDTH + sd.kerb[k]
     + (track.id === 'samudra' ? SAMUDRA_PAINT_WIDTH + SAMUDRA_BATIK_GAP : 0.45);
   return Math.max(fromKerb, fromPit);
@@ -323,13 +323,20 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
 
   const paint = lit({ color: 0xe9e8e2, roughness: 0.62 });
   const pit = track.pit;
-  const openPitMouth = (i) => !!(pit && pit.active[i % N] && pit.in[i % N] > -7.2);
-  mesh(ribbon(track, () => -HALF_WIDTH + 0.12, () => -HALF_WIDTH + 0.3, { ya: 0.012, yb: 0.012, skip: openPitMouth }), paint);
-  if (pit) {
-    // Garis putus-putus di mulut cabang masuk pit entry & penggabungan akhir pit exit ke Tikungan 1.
-    mesh(ribbon(track, () => -HALF_WIDTH + 0.12, () => -HALF_WIDTH + 0.3, { ya: 0.012, yb: 0.012, skip: (i) => !openPitMouth(i) || i % 4 >= 2 }), paint);
+  const openPitMouth = (i) => !!(pit && pit.active[i % N] && Math.abs(pit.in[i % N]) < 7.2);
+  for (const sd of sides) {
+    const D = sd.dir;
+    const edge = () => D * (HALF_WIDTH - 0.12);
+    const inside = () => D * (HALF_WIDTH - 0.3);
+    const isPitSide = pit && D === pit.side;
+    mesh(ribbon(track, inside, edge, { ya: 0.012, yb: 0.012,
+      skip: isPitSide ? openPitMouth : null }), paint);
+    if (isPitSide) {
+      // Di entry dan exit, garis tepi putus-putus membuka sambungan ke pitlane.
+      mesh(ribbon(track, inside, edge, { ya: 0.012, yb: 0.012,
+        skip: (i) => !openPitMouth(i) || i % 4 >= 2 }), paint);
+    }
   }
-  mesh(ribbon(track, () => HALF_WIDTH - 0.3, () => HALF_WIDTH - 0.12, { ya: 0.012, yb: 0.012 }), paint);
 
   const kerbMat = lit({ map: TX.kerbTexture(), roughness: 0.6 });
   const runMat = lit({ map: asphalt, color: 0xb2b6bc, roughness: 0.92 });
@@ -347,9 +354,9 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
     mesh(ribbon(track, () => D * (HALF_WIDTH - 0.02), e1, { ya: 0.008, yb: 0.055, uvAlong: 3.2 }), kerbMat);
     const runoff = mesh(ribbon(track, e1, e2, { ya: 0.006, yb: 0.004, worldUv: 4 }), runMat);
     if (track.id === 'samudra') runoff.name = `Samudra asphalt run-off ${D < 0 ? 'left' : 'right'}`;
-    if (pit && D < 0) {
-      const gIn = (i) => (pit.active[i] ? Math.min(e2(i), pit.out[i]) : e2(i));
-      const gOut = (i) => (pit.active[i] ? -(Math.abs(gIn(i)) + sd.gravel[i]) : e3(i));
+    if (pit && D === pit.side) {
+      const gIn = (i) => (pit.active[i] ? D * Math.max(Math.abs(e2(i)), Math.abs(pit.out[i])) : e2(i));
+      const gOut = (i) => (pit.active[i] ? D * (Math.abs(gIn(i)) + sd.gravel[i]) : e3(i));
       mesh(ribbon(track, gIn, gOut, { ya: 0.004, yb: 0.002, worldUv: 3 }), gravelMat);
     } else {
       mesh(ribbon(track, e2, e3, { ya: 0.004, yb: 0.002, worldUv: 3 }), gravelMat);
@@ -374,16 +381,29 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
   if (pit) {
     const noPit = (i) => !pit.active[i % N];
     pitRoadMat = lit({ map: asphalt, bumpMap: bump, bumpScale: 0.45, roughness: 0.84, color: 0xbec1c6 });
-    mesh(ribbon(track, (i) => pit.out[i], (i) => pit.in[i], { ya: 0.01, yb: 0.01, worldUv: 3.5, skip: noPit }), pitRoadMat);
-    // Garis marka tepi luar dan tepi dalam jalur pit entry, pitlane, serta pit exit.
-    mesh(ribbon(track, (i) => pit.out[i] + 0.12, (i) => pit.out[i] + 0.3, { ya: 0.014, yb: 0.014, skip: noPit }), paint);
-    mesh(ribbon(track, (i) => pit.in[i] - 0.3, (i) => pit.in[i] - 0.12, { ya: 0.014, yb: 0.014, skip: (i) => noPit(i) || openPitMouth(i) }), paint);
-    // Garis pemisah lajur kerja garasi vs lajur cepat pitlane di depan bangunan pit.
+    if (pit.side > 0) {
+      // Sambungkan mulut Sentul ke muka pitwall tanpa celah rumput saat lajur
+      // menjauh dari garis tepi; lembaran ini juga berada di bawah beton wall.
+      const connector = mesh(ribbon(track, () => pit.side * (HALF_WIDTH - 0.02), (i) => pit.in[i],
+        { ya: 0.006, yb: 0.006, worldUv: 4, skip: noPit }), runMat);
+      connector.name = 'Sentul pit connector asphalt';
+    }
+    const pitRoad = mesh(ribbon(track, (i) => pit.out[i], (i) => pit.in[i],
+      { ya: 0.01, yb: 0.01, worldUv: 3.5, skip: noPit }), pitRoadMat);
+    pitRoad.name = 'Pitlane asphalt';
+    // Garis marka luar/dalam di entry, pitlane, dan exit mengikuti sisi pit.
+    mesh(ribbon(track, (i) => pit.out[i] - pit.side * 0.12, (i) => pit.out[i] - pit.side * 0.3,
+      { ya: 0.014, yb: 0.014, skip: noPit }), paint);
+    mesh(ribbon(track, (i) => pit.in[i] + pit.side * 0.3, (i) => pit.in[i] + pit.side * 0.12,
+      { ya: 0.014, yb: 0.014, skip: (i) => noPit(i) || openPitMouth(i) }), paint);
+    // Garis pemisah lajur kerja garasi vs lajur cepat di depan bangunan pit.
     const noGar = (i) => !pit.garages[i % N];
-    mesh(ribbon(track, () => -16.6, () => -16.42, { ya: 0.014, yb: 0.014, skip: noGar }), paint);
-    // Garis batas pitwall ke lintasan utama sebagai strip aspal/bahu bersih.
+    mesh(ribbon(track, () => pit.side * 16.6, () => pit.side * 16.42,
+      { ya: 0.014, yb: 0.014, skip: noGar }), paint);
+    // Bahu aspal antara dinding pemisah dan tepi lintasan utama.
     const noWall = (i) => !pit.wall[i % N];
-    mesh(ribbon(track, (i) => pit.wallIn[i], () => -HALF_WIDTH + 0.12, { ya: 0.007, yb: 0.007, worldUv: 4, skip: noWall }), runMat);
+    mesh(ribbon(track, (i) => pit.wallIn[i], () => pit.side * (HALF_WIDTH - 0.12),
+      { ya: 0.007, yb: 0.007, worldUv: 4, skip: noWall }), runMat);
   }
 
   // Samudra: run-off merah mengikuti KEDUA sisi sepanjang putaran, di luar
@@ -442,6 +462,22 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
         ya: 0.015, yb: 0.013, skip: (i) => flare[i] < 0.08,
       }), redRunoffMat);
       patch.name = `Samudra red batik flare ${D < 0 ? 'left' : 'right'}`;
+    }
+  }
+
+  if (track.id === 'sentul') {
+    // Sektor Sentul: pita hijau di aspal sisi luar tikungan, tanpa cat merah
+    // Samudra. Lebar selalu dipotong pada runoff nyata dan berhenti sebelum pit.
+    greenLimitMat = lit({ bumpMap: bump, bumpScale: 0.12, color: limitGreen, roughness: 0.83 });
+    for (const sd of sides) {
+      const D = sd.dir;
+      const width = (i) => pit?.active[i] && pit.side === D ? 0
+        : Math.min(1.65 * (sd.greenLimit?.[i] ?? 0), Math.max(0, sd.runoff[i] - 0.2));
+      const green = mesh(ribbon(track,
+        (i) => D * (HALF_WIDTH + sd.kerb[i] + 0.07),
+        (i) => D * (HALF_WIDTH + sd.kerb[i] + 0.07 + width(i)),
+        { ya: 0.024, yb: 0.022, worldUv: 3.5, skip: (i) => width(i) < 0.08 }), greenLimitMat);
+      green.name = `Sentul green track limit ${D < 0 ? 'left' : 'right'}`;
     }
   }
 
@@ -721,10 +757,10 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
       const rowStart = cfg.start + 6;
       const apronSide = cfg.side ? 1 : -1;
       if (pit) {
-        // Trotoar apron tipis persis di depan muka bangunan garasi (d = -22.6 .. -21.4).
+        // Trotoar tipis tepat di muka garasi, di luar lajur pit (|d|=21,4..22,8).
         const apron = ribbon(
           track,
-          () => -22.8,
+          () => pit.side * 22.8,
           (i) => pit.out[i],
           { ya: 0.012, yb: 0.012, worldUv: 4, skip: (i) => !pit.garages[i % N] },
         );
@@ -736,16 +772,22 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
         pwTop.castShadow = true;
         // Logo GPART.ID dan @grandprixart.id memenuhi kedua sisi pitwall.
         // Satu panel ~5,4 m mengikuti aspek gambar; UV sisi pit dibalik agar tulisan tidak tercermin.
-        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], { ya: 1.05, yb: 0, uvAlong: 5.4, skip: noWall, vertical: true }), pitwallSponsor);
+        const pwTrackSide = mesh(ribbon(track, (i) => pit.wallIn[i], (i) => pit.wallIn[i], {
+          ya: pit.side < 0 ? 1.05 : 0, yb: pit.side < 0 ? 0 : 1.05,
+          uvAlong: 5.4, skip: noWall, vertical: true, reverseUv: pit.side > 0,
+        }), pitwallSponsor);
         pwTrackSide.name = 'Pitwall track face';
         pwTrackSide.castShadow = true;
-        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], { ya: 0, yb: 1.05, uvAlong: 5.4, skip: noWall, vertical: true, reverseUv: true }), pitwallSponsor);
+        const pwPitSide = mesh(ribbon(track, (i) => pit.wallOut[i], (i) => pit.wallOut[i], {
+          ya: pit.side < 0 ? 0 : 1.05, yb: pit.side < 0 ? 1.05 : 0,
+          uvAlong: 5.4, skip: noWall, vertical: true, reverseUv: pit.side < 0,
+        }), pitwallSponsor);
         pwPitSide.name = 'Pitwall pit face';
         pwPitSide.castShadow = true;
         // Tiang & pagar pengaman tipis di atas pitwall, serta bantalan ujung masuk dan keluar pitwall.
         const pwPosts = [];
         for (let i = 0; i < N; i += 2) {
-          if (pit.wall[i]) pwPosts.push(pt(i, -11.1, 1.05));
+          if (pit.wall[i]) pwPosts.push(pt(i, pit.wallCenter, 1.05));
         }
         if (pwPosts.length) {
           const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 1.45, 0.08), steel, pwPosts.length);
@@ -759,10 +801,10 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
         for (let i = 0; i < N; i++) {
           const j = (i + 1) % N;
           if (!pit.wall[i] || !pit.wall[j]) continue;
-          const A = pt(i, -11.1, 1.05);
-          const B = pt(j, -11.1, 1.05);
-          const C = pt(j, -11.1, 2.45);
-          const E = pt(i, -11.1, 2.45);
+          const A = pt(i, pit.wallCenter, 1.05);
+          const B = pt(j, pit.wallCenter, 1.05);
+          const C = pt(j, pit.wallCenter, 2.45);
+          const E = pt(i, pit.wallCenter, 2.45);
           [A, B, C, A, C, E].forEach((v) => pwFencePos.push(...v));
           [[0, 0], [2, 0], [2, 1.4], [0, 0], [2, 1.4], [0, 1.4]].forEach(([u, v]) => pwFenceUv.push(i * 2 + u, v));
         }
@@ -775,7 +817,7 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
         }
         for (const sEnd of [pit.sWall0, pit.sWall1]) {
           // Ujung pendek dinding beton polos, bukan potongan sponsor lama.
-          batch.add(concrete, box(1.2, 1.15, 0.85, 0, 0.575, 0), frameAt(sEnd, -11.1));
+          batch.add(concrete, box(1.2, 1.15, 0.85, 0, 0.575, 0), frameAt(sEnd, pit.wallCenter));
         }
       } else {
         const gap = 8;
@@ -900,11 +942,11 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
       const sw = ((s % length) + length) % length;
       const i = Math.floor(sw / ds) % N;
       let side = c.dir > 0 ? -1 : 1; // sisi luar
-      if (pit && side < 0 && pit.active[i]) {
-        // Di area pitwall, papan di sisi kiri akan berdiri tepat di celah
-        // sempit yang dilewati motor (d = -9,6): pindahkan ke sisi kanan.
-        // Masih terbaca dari trek, tetapi tiangnya tidak memotong rider/cam.
-        side = 1;
+      if (pit && side === pit.side && pit.active[i]) {
+        // Di area pitwall, papan sisi pit bisa berdiri tepat di celah sempit
+        // yang dilewati motor. Pindahkan ke sisi seberang agar rider dan
+        // kamera tidak memotong tiangnya; arah balap tetap bisa membacanya.
+        side = -pit.side;
       }
       const d = side * (HALF_WIDTH + 2.6);
       const p = track.pose(s, d);
@@ -1125,6 +1167,8 @@ export function buildEnvironment(track, renderer, scene, mobile = false) {
           mat.roughness = redRunoffMat.roughness;
           mat.bumpScale = redRunoffMat.bumpScale;
         }
+      }
+      if (greenLimitMat) {
         greenLimitMat.color.setHex(wet ? 0x259959 : limitGreen);
         greenLimitMat.roughness = wet ? 0.48 : 0.83;
       }

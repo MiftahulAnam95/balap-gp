@@ -7,7 +7,7 @@ import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
+import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
 import { selectHelmetContactHeight, softenTopSurface } from './topSurface.js';
@@ -469,7 +469,8 @@ export class BikeModel {
       ...this.body.children.filter((o) => o !== this.chassis),
       ...this.chassis.children.filter((o) => o !== this.rider),
     ];
-    this.pose = { hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0, tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0, stand: 0 };
+    this.pose = { hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0, tuck: 0, brake: 0, look: 0,
+      legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0, headPitch: undefined, headPitchVelocity: 0 };
     this.presenting = false;
     this.presentClock = 0;
     this.standScratch = {
@@ -1174,10 +1175,12 @@ export class BikeModel {
   resetAnimation() {
     Object.assign(this.pose, {
       hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0,
-      tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0, stand: 0,
+      tuck: 0, brake: 0, look: 0, legWave: 0, legSide: 0, offFoot: 0,
+      stand: 0, standVelocity: 0, headPitch: undefined, headPitchVelocity: 0,
     });
     this.footClock = this.gearKickT = this.seatOffset = this.torsoRelief = 0;
     this.offFoot = { time: 0, grace: 0, side: -1, down: false };
+    this.assetRider?.resetContact();
   }
 
   /** Pemicu animasi menginjak gigi pada boots kiri. dir: +1 naik gigi, -1 turun gigi. */
@@ -1285,8 +1288,8 @@ export class BikeModel {
     const gripReach = this.classId === 'motogp'
       ? wheelieGripReach(sockets?.rider, sockets?.leftGrip, sockets?.rightGrip)
       : 0;
-    const wheeliePose = wheelieStandingPose(s.wheelie, gripReach);
-    const stand = pose.stand = wheeliePose.stand;
+    const stand = stepWheelieRecovery(pose, s.wheelie, dt, snapPose);
+    const wheeliePose = wheelieStandingPose(s.wheelie, gripReach, stand);
     // Di exit/chicane motor bisa tegak sebelum badan kembali ke tengah. Tuck dan
     // helm tidak boleh langsung menunduk selagi pinggul masih menggantung.
     const straight = 1 - Math.max(Math.abs(leanN), Math.abs(pose.hang) * 0.82);
@@ -1390,10 +1393,13 @@ export class BikeModel {
     // melihat ke apex dengan counter-roll mendekati garis cakrawala (sesuai foto referensi 2).
     this.head.position.copy(n).add(TMP2.set(0, 0.04, 0.02));
     this.head.rotation.order = 'YXZ';
+    // Saat landing, kepala tidak langsung mengangguk lalu balik lagi ketika
+    // tuck mengejar pinggul. Damping pitch membuat helm/visor pulang mulus,
+    // sementara posisi tetap terkunci pada leher dan kontak tangki tetap aman.
+    const headTarget = 0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch + ah * 0.04
+      - brake * BRAKE_POSE.headPitch + straight * 0.11 + stand * 0.45;
     this.head.rotation.set(
-      // Positif = helm menunduk. Saat wheelie dagu turun agar motor yang
-      // menengadah tidak membuat rider mendongak; solver tetap menjaga jarak tangki.
-      0.3 + tuck * TUCK_POSE.headPitch + classPitch.headPitch + ah * 0.04 - brake * BRAKE_POSE.headPitch + straight * 0.11 + stand * 0.45,
+      stepWheelieHead(pose, headTarget, dt, snapPose),
       clamp(-hang * 0.48 - s.steer * 0.1 - look * 0.08, -0.66, 0.66),
       -hang * 0.46,
     );
@@ -1614,6 +1620,7 @@ export class BikeModel {
         hang,
         gearKick,
         surface: this.topSurface ? this.surfaceProbe : null,
+        dt: snapPose ? 0 : dt,
       });
       if (assetPose?.headPosition) this.head.position.copy(assetPose.headPosition);
       // Dada yang terlalu dekat tangki dulu diangkat solver hanya di tulang pinggang
