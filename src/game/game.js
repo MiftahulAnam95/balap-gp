@@ -88,6 +88,7 @@ export class Game {
     this.scene.add(this.hemisphere);
 
     this.bike = new BikeModel(findRider(this.riderId, this.classId));
+    this.bike.smoothPlayerPose = true; // motor/rider/kamera pemain satu lean visual; fisika dan AI tetap asli
     this.bike.cacheVariants = true; // pilihan menu yang pernah dibuka langsung tersedia lagi
     this.bike.root.traverse((o) => o.layers.enable(REFLECTION_LAYER));
     this.sun.layers.enable(REFLECTION_LAYER);
@@ -677,7 +678,7 @@ export class Game {
       rival.fresh = true; // model replay akan di-snap ke fisika live saat muncul lagi
       rival.dt = rival.replayDt = 0;
     }
-    this.rig.update(STEP, v, this.bike);
+    this.rig.update(STEP, this.bike.presentationState, this.bike);
     this.updateSun(v, 16);
 
     if (resumeRace) {
@@ -1176,7 +1177,7 @@ export class Game {
       }
       if (running) {
         this.rig.setLook(this.input.look);
-        this.rig.update(dt, v, this.bike);
+        this.rig.update(dt, this.bike.presentationState, this.bike);
       } else {
         this.rig.setLook(null);
         this.rig.showcase(dt, v);

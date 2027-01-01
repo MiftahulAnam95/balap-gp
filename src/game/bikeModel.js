@@ -10,7 +10,7 @@ import { RiderPaint, findRider } from './riders.js';
 import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
-import { stepVisualSteer } from './steerPresentation.js';
+import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
 import { MENU_STAGE } from './menuStage.js';
 import { selectHelmetContactHeight, softenTopSurface } from './topSurface.js';
 
@@ -418,6 +418,8 @@ export class BikeModel {
     this.motorSockets = null;
     this.classId = null;
     this.riderId = null;
+    this.smoothPlayerPose = false; // motor AI & pemakaian BikeModel mandiri tetap mengikuti fisika persis
+    this.presentationState = null;
     this.assetVersion = 0;
     this.assetError = false;
     this.ready = Promise.resolve();
@@ -440,9 +442,9 @@ export class BikeModel {
       toWorld: this.body.matrixWorld, // ruang peta -> dunia
       /** Dada menggunakan upper envelope agar punggung tidak tersentak di tepi tangki. */
       height: (x, z) => (this.topSurface ? this.topSurface(x, z) : -Infinity),
-      /** Helm Moto2/Moto3 memakai peta asli agar windscreen semu tidak menegakkan kepala. */
+      /** Helm Arai Moto2/Moto3 dan Pedro/KTM memakai peta asli, bukan windscreen semu. */
       helmetHeight: (x, z) => {
-        const height = selectHelmetContactHeight(this.classId, this.topSurface);
+        const height = selectHelmetContactHeight(this.classId, this.topSurface, this.riderId);
         return height ? height(x, z) : -Infinity;
       },
       maxHeight: -Infinity,
@@ -472,7 +474,7 @@ export class BikeModel {
       ...this.chassis.children.filter((o) => o !== this.rider),
     ];
     this.pose = { hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0, tuck: 0, brake: 0, look: 0,
-      visualSteer: 0, legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0,
+      visualSteer: 0, visualLean: undefined, legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0,
       headPitch: undefined, headPitchVelocity: 0 };
     this.presenting = false;
     this.presentClock = 0;
@@ -1178,7 +1180,7 @@ export class BikeModel {
   resetAnimation() {
     Object.assign(this.pose, {
       hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0,
-      tuck: 0, brake: 0, look: 0, visualSteer: 0, legWave: 0, legSide: 0, offFoot: 0,
+      tuck: 0, brake: 0, look: 0, visualSteer: 0, visualLean: undefined, legWave: 0, legSide: 0, offFoot: 0,
       stand: 0, standVelocity: 0, headPitch: undefined, headPitchVelocity: 0,
     });
     this.footClock = this.gearKickT = this.seatOffset = this.torsoRelief = 0;
@@ -1200,6 +1202,15 @@ export class BikeModel {
       return;
     }
     const { chassis, pose } = this;
+    // Pada ketukan cepat, sudut setang saja tidak cukup: seluruh motor/rider
+    // masih berayun mengikuti lean mentah dan kamera mengejar sudut berbeda.
+    // Untuk pemain saja, gunakan lean presentasi yang sama di semua socket dan
+    // kamera. Jangan mutasi state fisika/rekaman yang diterima dari Game.
+    if (this.smoothPlayerPose) {
+      pose.visualLean = stepVisualLean(pose.visualLean, s.lean, dt, snapPose);
+      s = { ...s, lean: pose.visualLean };
+    }
+    this.presentationState = s;
     if (snapPose) {
       // Cut/seek replay tidak boleh mewarisi kick, transisi badan, atau animasi
       // kaki dari detik/lap lain; saat seek ke tengah lomba kedua kaki sudah naik.
@@ -1250,8 +1261,8 @@ export class BikeModel {
     const slow = 1 - clamp(s.speed / 14, 0, 1);
     // Roda depan sedikit mengarah ke dalam tikungan (counter-steer + geometri kemudi).
     // Ketukan pendek tidak membuat setang/grip berkedut tiap tombol dilepas.
-    // Pegas visual ini tidak mengubah lean, yaw, maupun input fisika; pada
-    // tikungan penuh ia cepat menyusul, sementara seek replay langsung snap.
+    // Pegas visual ini tidak mengubah lean/yaw/input FISIKA; pose rebah visual
+    // di atas ikut teredam bersama rider/kamera. Seek replay langsung snap.
     pose.visualSteer = stepVisualSteer(pose.visualSteer, s.steer, dt, snapPose);
     // Wheelie: koreksi keseimbangan kecil hanya pada tampilan. Sudut yang sama
     // menggerakkan setang, garpu/roda depan, dan grip aset sebelum IK tangan.

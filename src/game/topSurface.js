@@ -1,12 +1,14 @@
 /**
  * Peta dada perlu upper envelope yang halus; untuk helm Arai Moto2/Moto3
  * envelope di luar windscreen justru dianggap tabrakan dan menegakkan kepala
- * saat tuck. Peta asli sudah didilatasi satu sel untuk menutupi mesh sebenarnya.
- * MotoGP tetap menggunakan peta halus seperti sebelumnya.
+ * saat tuck. Hal serupa terjadi pada helm Pedro di dekat kaca KTM: envelope
+ * menambah kontak semu ~9 cm meskipun helm asli masih bebas dari motor.
+ * Peta asli sudah didilatasi satu sel untuk menutupi mesh sebenarnya.
+ * Rider MotoGP lainnya tetap memakai peta halus seperti sebelumnya.
  */
-export function selectHelmetContactHeight(classId, surface) {
+export function selectHelmetContactHeight(classId, surface, riderId = '') {
   if (!surface) return null;
-  return (classId === 'moto2' || classId === 'moto3') && surface.rawHeight
+  return (classId === 'moto2' || classId === 'moto3' || riderId === 'acosta') && surface.rawHeight
     ? surface.rawHeight : surface;
 }
 
