@@ -302,15 +302,24 @@
     gap: 5px;
     margin-top: 9px;
   }
+  /* Panel jeda memakai tombol matte yang sama lugasnya dengan control deck;
+     tinggalkan badge panah dekoratif dan beri ruang sentuh minimal 44px. */
   .gp-ui-btn {
-    min-height: 35px;
-    padding: 6px 11px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgb(244 242 236 / 0.06);
     font-size: 12px;
+    font-weight: 650;
   }
-  .gp-ui-btn-icon {
-    width: 22px;
-    height: 22px;
+  .gp-ui-btn.is-primary {
+    border-color: var(--gp-paper);
+    background: var(--gp-paper);
+    color: var(--gp-ink);
+    font-weight: 740;
   }
+  .gp-ui-btn:not(.is-primary):hover:not(:disabled) { background: rgb(244 242 236 / 0.12); }
+  .gp-ui-btn-icon { display: none; }
   .gp-ui-settings {
     margin-top: 9px;
     padding-top: 8px;
@@ -328,8 +337,24 @@
   .gp-segmented-legend {
     font-size: 10px;
   }
+  .gp-segmented-track {
+    gap: 2px;
+    padding: 2px;
+    border-radius: 9px;
+    background: rgb(10 14 20 / 0.82);
+  }
   .gp-segmented-track button {
-    padding: 4px 8px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 5px 8px;
+    border-radius: 6px;
     font-size: 10px;
   }
+  .gp-segmented-track button[aria-pressed="true"] { box-shadow: none; }
+}
+
+/* Enam pilihan grid tidak dipadatkan di panel 300px: susun dua baris agar
+   tiap nomor tetap bisa disentuh dengan jempol. */
+@media (orientation: landscape) and (pointer: coarse) and (max-width: 600px) {
+  .gp-segmented-track.is-dense { grid-template-columns: repeat(3, minmax(44px, 1fr)); }
 }

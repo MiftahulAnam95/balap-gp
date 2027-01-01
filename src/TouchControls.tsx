@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { ArrowUpFromLine, Camera, ChevronLeft, ChevronRight, Disc, Disc2, Zap, type LucideIcon } from "lucide-react";
+import { ArrowUpFromLine, Camera, ChevronLeft, ChevronRight, ChevronsUp, Disc, Disc2, type LucideIcon } from "lucide-react";
 import type { Game } from "./game/game.js";
 
 type HoldAction = "left" | "right" | "throttle" | "brake" | "rearBrake" | "wheelie";
@@ -76,6 +76,8 @@ function HoldButton({
     <button
       type="button"
       aria-label={label}
+      aria-pressed={active}
+      data-pressed={active}
       className={`${BTN} ${className} ${active ? activeClassName : "border-white/25 bg-ink/65 text-paper"}`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={down}
@@ -109,6 +111,7 @@ export function TapButton({
     <button
       type="button"
       aria-label={label}
+      data-flash={flash}
       className={`${BTN} border-white/20 bg-ink/55 text-paper active:border-hot active:bg-hot active:text-paper ${flash ? "border-hot bg-hot/70 text-paper" : ""} ${className}`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={(e) => {
@@ -219,39 +222,41 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
         className="touch-controls pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2"
         onContextMenu={(e) => e.preventDefault()}
       >
-        {/* Kiri: tahan ikon wheelie di antara KIRI/KANAN sambil menekan GAS. */}
-        <div className="pointer-events-auto flex items-center gap-2">
-          <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+        {/* Belok dan wheelie berbagi satu rail; target sentuh tetap terpisah untuk multitouch. */}
+        <div className="touch-steering pointer-events-auto flex items-center gap-2" role="group" aria-label="Belok dan wheelie">
+          <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="touch-turn h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
           <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine} iconOnly
             className="touch-wheelie h-12 w-12 max-[700px]:h-11 max-[700px]:w-11"
             activeClassName="border-hot bg-hot text-paper" />
-          <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+          <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="touch-turn h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
         </div>
 
-        {/* Kanan: rem belakang - rem depan - gas */}
-        <div className="pointer-events-auto flex items-end gap-2">
-          <HoldButton
-            game={game}
-            action="rearBrake"
-            label="REM BLK"
-            Icon={Disc2}
-            className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-            activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
-          />
-          <HoldButton
-            game={game}
-            action="brake"
-            label="REM DPN"
-            Icon={Disc}
-            className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-            activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
-          />
+        {/* Dua rem satu rail, gas terpisah agar mudah dikenali tanpa melihat. */}
+        <div className="touch-pedals pointer-events-auto flex items-end gap-2" role="group" aria-label="Rem dan gas">
+          <div className="touch-brakes flex items-center" role="group" aria-label="Rem depan dan belakang">
+            <HoldButton
+              game={game}
+              action="rearBrake"
+              label="REM BLK"
+              Icon={Disc2}
+              className="touch-brake h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
+              activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
+            />
+            <HoldButton
+              game={game}
+              action="brake"
+              label="REM DPN"
+              Icon={Disc}
+              className="touch-brake h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
+              activeClassName="border-[#ff451e] bg-[#ff451e]/90 text-paper"
+            />
+          </div>
           <HoldButton
             game={game}
             action="throttle"
             label="GAS"
-            Icon={Zap}
-            className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16"
+            Icon={ChevronsUp}
+            className="touch-gas h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16"
             activeClassName="border-[#35c776] bg-[#35c776]/90 text-ink"
           />
         </div>

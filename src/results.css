@@ -517,6 +517,21 @@
   .results-rider { display: none; }
 }
 
+/* Layar hasil landscape: tiga aksi tetap dapat digulir pada ponsel sempit,
+   masing-masing sekurangnya 44px dan memakai hierarki terang/matte. */
+@media (orientation: landscape) and (pointer: coarse) {
+  .results-actions button {
+    min-height: 44px;
+    border-radius: 9px;
+    background: rgb(244 242 236 / 0.07);
+  }
+  .results-actions button.primary {
+    border-color: var(--color-paper);
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .results,
   .results * { animation: none !important; }
