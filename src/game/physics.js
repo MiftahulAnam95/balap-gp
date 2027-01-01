@@ -28,8 +28,9 @@ const ASSIST = 0.86;
 // grip, tenaga mesin, atau batas kemiringan. Mudah dikembalikan bila tidak cocok.
 export const TURN_RESPONSE_WEIGHT = 1.03;
 // Wheelie berdiri harus dipancing dengan gas, laju cukup, dan motor nyaris tegak;
-// sudut puncak ~37° (roda depan naik ~0,85 m dari poros belakang).
-export const STANDING_WHEELIE = Object.freeze({ minSpeed: 13, maxSpeed: 54, motogpMaxSpeed: 62, maxPitch: 0.65 });
+// sudut puncak ~57° mendekati foto referensi, sementara pegas dan pembatas
+// laju pitch di bawah menjaga kenaikan serta landing tetap bertahap.
+export const STANDING_WHEELIE = Object.freeze({ minSpeed: 13, maxSpeed: 54, motogpMaxSpeed: 62, maxPitch: 1.0 });
 
 // Kecepatan (m/s) tiap gigi pada RPM_LIMIT.
 const GEAR_TOP = [0, 128, 172, 214, 256, 300, 350].map((k) => k / 3.6);
@@ -667,12 +668,13 @@ export class BikePhysics {
     const speedWindow = clamp((v - STANDING_WHEELIE.minSpeed) / 8, 0, 1)
       * clamp((maxSpeed - v) / (motogp ? 12 : 9), 0, 1);
     target = Math.max(target, ready ? STANDING_WHEELIE.maxPitch * eased * speedWindow : 0);
-    // Pegas kritis dengan batas laju pitch: motor terasa berat ketika naik,
-    // mendarat lebih cepat namun tanpa snap/perpindahan posisi rekaman.
-    const omega = target > this.wheelie ? 4.2 : 6.2;
+    // Pegas kritis dengan batas laju pitch: motor terasa berat ketika naik.
+    // Dari sudut lebih tinggi landing perlu sedikit lebih sigap, tetapi tetap
+    // dibatasi per frame supaya roda/pose tidak jatuh mendadak.
+    const omega = target > this.wheelie ? 4.2 : 7;
     this.wheelieVelocity = clamp(
       this.wheelieVelocity + (omega * omega * (target - this.wheelie) - 2 * omega * this.wheelieVelocity) * dt,
-      -0.92, 0.6,
+      -1.05, 0.6,
     );
     this.wheelie = clamp(this.wheelie + this.wheelieVelocity * dt, -0.04, STANDING_WHEELIE.maxPitch);
     if ((this.wheelie === STANDING_WHEELIE.maxPitch && this.wheelieVelocity > 0)

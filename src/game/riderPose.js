@@ -152,6 +152,17 @@ export function helmetContactRelease(previous, required, dt) {
   return dt > 0 ? Math.max(required, previous - 2.4 * dt) : required;
 }
 
+// Offset panggul tiap kelas di ruang motor: berdiri di footpeg tanpa menjauh
+// dari tangki pada sudut roda yang lebih tinggi. Tetap konstan selama render.
+const WHEELIE_STANCE = Object.freeze({
+  motogp: Object.freeze({ torsoPitch: 0.06, hipForward: 0.31, hipLift: 0.354 }),
+  moto2: Object.freeze({ torsoPitch: 0.12, hipForward: 0.31, hipLift: 0.355 }),
+  moto3: Object.freeze({ torsoPitch: 0.17, hipForward: 0.32, hipLift: 0.365 }),
+});
+export function wheelieStance(classId) {
+  return WHEELIE_STANCE[classId] ?? WHEELIE_STANCE.motogp;
+}
+
 /**
  * Dada terbuka dan clavicle melebar seiring roda depan naik. Pangkal pinggul
  * sedikit ditahan agar bahu yang terangkat tetap terjangkau oleh kedua tangan;
@@ -165,7 +176,9 @@ export function wheelieStandingPose(pitch = 0, gripReach = 0, stand = standingWh
     stand,
     spineExtension: 1.3 * stand,
     shoulderOpen: stand,
-    armExtension: 0.025 * stand,
+    // Clip-on yang rendah/jauh (Aprilia/KTM/Yamaha) membutuhkan sedikit
+    // jangkauan lengan tambahan; bukan memindahkan target tangan dari grip.
+    armExtension: (0.025 + Math.min(0.009, clamp(gripReach, 0, 0.065) * 0.5)) * stand,
     hipLiftCompensation: (0.035 + clamp(gripReach, 0, 0.065)) * stand,
   };
 }

@@ -68,7 +68,7 @@ test('↓ menahan wheelie sementara S tetap rem depan; tombol sentuh dapat digab
 });
 
 test('wheelie berdiri perlu gas, kecepatan, dan tahan tombol; naik berat, dibatasi, lalu mendarat bertahap', () => {
-  for (const classId of ['motogp', 'moto3']) {
+  for (const classId of ['motogp', 'moto2', 'moto3']) {
     const noButton = bike(classId);
     run(noButton, 210, { ...GO, wheelie: 0 });
     assert.ok(noButton.wheelie < 0.11, `${classId}: gas biasa tidak mengangkat roda tinggi`);
@@ -86,16 +86,24 @@ test('wheelie berdiri perlu gas, kecepatan, dan tahan tombol; naik berat, dibata
     const p = bike(classId);
     const rise = run(p, 260);
     assert.ok(rise[35] < 0.035, `${classId}: belum terangkat nyata pada ketukan singkat`);
-    assert.ok(rise[130] > 0.27 && rise[230] > 0.43, `${classId}: setelah ~1-2 dtk roda naik dan rider berdiri`);
-    assert.ok(Math.max(...rise) <= STANDING_WHEELIE.maxPitch + 1e-9);
+    assert.ok(rise[130] > 0.27 && rise[230] > 0.69, `${classId}: setelah ~1-2 dtk roda naik dan rider berdiri`);
+    const peak = Math.max(...rise);
+    assert.ok(peak > 0.9 && peak <= STANDING_WHEELIE.maxPitch + 1e-9,
+      `${classId}: roda depan naik ~55° alih-alih batas lama 37°`);
+    assert.ok(1.44 * Math.sin(peak) > 1.12, `${classId}: as depan lebih dari satu meter di atas as belakang`);
     assert.ok(Math.max(...rise.slice(1).map((v, i) => Math.abs(v - rise[i]))) < 0.009,
       `${classId}: sudut berubah sedikit per frame, tidak melompat`);
     assert.equal(standingWheelieAmount(rise[35]), 0);
     assert.ok(standingWheelieAmount(rise[230]) > 0.95);
+    const full = run(p, 100);
+    assert.ok(full.at(-1) > 0.985 && full.at(-1) <= STANDING_WHEELIE.maxPitch,
+      `${classId}: sudut maksimum ~57° benar-benar dapat dicapai setelah ditahan`);
 
     const release = run(p, 160, { ...GO, throttle: 0, wheelie: 0 });
-    assert.ok(release[15] > 0.18 && release[15] < rise.at(-1), `${classId}: mendarat, bukan snap`);
-    assert.ok(release[125] < 0.04, `${classId}: kedua roda kembali menapak`);
+    assert.ok(release[15] > 0.18 && release[15] < full.at(-1), `${classId}: mendarat, bukan snap`);
+    assert.ok(Math.max(...release.slice(1).map((v, i) => Math.abs(v - release[i]))) < 0.009,
+      `${classId}: landing dari ketinggian baru tetap halus per frame`);
+    assert.ok(release[145] < 0.04, `${classId}: kedua roda kembali menapak setelah pitch yang lebih tinggi`);
     assert.equal(p.wheelieCharge, 0);
     p.placeAt(80);
     assert.deepEqual([p.wheelie, p.wheelieCharge, p.wheelieVelocity], [0, 0, 0], 'restart bersih');

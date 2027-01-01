@@ -18,6 +18,7 @@ import { LaunchGate } from "./menu/LaunchGate";
 import { BrandWordmark } from "./menu/ui";
 import { findRider } from "./game/riders.js";
 import { trackPreview } from "./game/trackPreview.js";
+import { createMenuAssetGate, type MenuAssetStatus } from "./game/menuAssetGate.js";
 import { loadPrefs, savePrefs } from "./prefs";
 import { Button, Controls, Panel, Segmented } from "./ui";
 import "./replay.css";
@@ -147,6 +148,16 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   // Posisi finish pemain di Quick Race; selama terisi, panel hasil ditampilkan.
   const [finish, setFinish] = useState<number | null>(null);
   const [trackLoading, setTrackLoading] = useState(false);
+  const [assetStatus, setAssetStatus] = useState<MenuAssetStatus>({ key: null, state: "loading", error: null });
+  const [assetGate] = useState(() => createMenuAssetGate(setAssetStatus));
+  const assetKey = `${classId}:${riderId}`;
+  // Jangan pernah menampilkan status siap dari pilihan lama selama React sedang
+  // menggambar pilihan baru; guard mulai di bawah juga memakai key yang sama.
+  const selectedAssets: MenuAssetStatus = assetStatus.key === assetKey
+    ? assetStatus : { key: assetKey, state: "loading", error: null };
+  const watchAssets = useCallback((selectedGame: Game, selectedClass: RacingClass, selectedRider: string) => {
+    void assetGate.watch(selectedGame.bike, `${selectedClass}:${selectedRider}`, findRider(selectedRider, selectedClass).name);
+  }, [assetGate]);
   const [, setReplayRev] = useState(0);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState(false);
@@ -210,10 +221,11 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   // kembali portrait. Dispose hanya saat halaman benar-benar ditutup.
   useEffect(() => () => {
     ++launchToken.current;
+    assetGate.invalidate();
     window.clearTimeout(toastTimer.current);
     gameInstance.current?.dispose();
     gameInstance.current = null;
-  }, []);
+  }, [assetGate]);
 
   useEffect(() => {
     if (blocked || gameInstance.current) return;
@@ -270,6 +282,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
         g.setMuted(prefs.muted);
         gameInstance.current = g;
         if (location.hash === "#debug") (window as unknown as { game: Game }).game = g;
+        watchAssets(g, prefs.classId, prefs.riderIds[prefs.classId]);
         setGame(g);
       } catch (err) {
         console.error(err);
@@ -278,7 +291,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     };
     void boot();
     return () => { cancelled = true; };
-  }, [blocked, prefs]);
+  }, [blocked, prefs, watchAssets]);
 
   useEffect(() => {
     if (!blocked || !game) return;
@@ -337,11 +350,22 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const chooseClass = (next: RacingClass) => {
     if (next === classId) return;
     setClassId(next);
-    game?.setClass(next, riderIds[next]);
+    if (game) {
+      game.setClass(next, riderIds[next]);
+      watchAssets(game, next, riderIds[next]);
+    }
   };
   const chooseRider = (id: string) => {
     setRiderIds((current) => ({ ...current, [classId]: id }));
-    game?.setRider(id);
+    if (game) {
+      game.setRider(id);
+      watchAssets(game, classId, id);
+    }
+  };
+  const retryAssets = () => {
+    if (!game || game.phase !== "menu") return;
+    game.setRider(riderId); // BikeModel memulai ulang permintaan yang gagal.
+    watchAssets(game, classId, riderId);
   };
   const startLaunch = (kind: "time" | "race", selected: RaceCondition) => {
     if (!game) return;
@@ -406,7 +430,10 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     }, 50);
   };
   const requestLaunch = (kind: "time" | "race", selected: RaceCondition = "day") => {
-    if (!game || game.trackId !== trackId || trackLoading || launch) return;
+    // Guard ini berlaku juga untuk Enter/handler lama sebelum tombol sempat
+    // re-render: jangan buka LaunchGate selama pilihan motor/rider belum siap.
+    if (!game || game.trackId !== trackId || trackLoading || launch ||
+        game.classId !== classId || game.riderId !== riderId || !assetGate.readyFor(assetKey)) return;
     startLaunch(kind, selected);
   };
   const cancelLaunch = () => {
@@ -617,6 +644,8 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           trackId={trackId}
           onTrack={setTrackId}
           trackLoading={trackLoading}
+          assetStatus={selectedAssets}
+          onRetryAssets={retryAssets}
           onStart={begin}
           race={race}
           onRaceOptions={setRace}

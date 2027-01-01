@@ -9,7 +9,7 @@ import { trackPreview } from "../game/trackPreview.js";
 import { Controls } from "../ui";
 import { RIVAL_COUNT, type RaceOptions } from "../game/race.js";
 import { RaceOptionsForm } from "./QuickRaceSetup";
-import { TimeAttackSetup, type SetupProps } from "./TimeAttackSetup";
+import { MenuAssetNotice, TimeAttackSetup, type SetupProps } from "./TimeAttackSetup";
 import { BrandWordmark, PanelHeader, TrackSilhouette } from "./ui";
 import "./menu.css";
 
@@ -78,7 +78,7 @@ export function MainMenu({
     (origin ?? panel.current)?.focus({ preventScroll: true });
   }, [screen]);
 
-  const { onStart } = setup;
+  const { onStart, trackLoading, assetStatus } = setup;
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -86,15 +86,20 @@ export function MainMenu({
       if (e.code === "Escape" && screen !== "home") {
         lastScreen.current = screen;
         setScreen("home");
-      } else if (e.code === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) {
+      } else if (e.code === "Enter") {
+        // Enter pada kontrol yang fokus tetap mengaktifkan kontrol itu sendiri,
+        // bukan memotong proses pemuatan lewat pintasan menu.
+        if (document.activeElement?.matches("button, a, input, select, textarea, [contenteditable]")) return;
         if (screen === "home") setScreen("timeattack");
-        else if (screen === "timeattack") onStart();
-        else if (screen === "quickrace") onStartRace(condition);
+        else if (!trackLoading && assetStatus.state === "ready") {
+          if (screen === "timeattack") onStart();
+          else if (screen === "quickrace") onStartRace(condition);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, screen, onStart, onStartRace, condition]);
+  }, [active, screen, onStart, onStartRace, condition, trackLoading, assetStatus.state]);
 
   const moveFocus = (e: ReactKeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
@@ -181,6 +186,7 @@ export function MainMenu({
             </div>
           </div>
 
+          <MenuAssetNotice status={setup.assetStatus} riderName={rider.name} onRetry={setup.onRetryAssets} floating />
           <footer className="gp-session-strip gp-session-strip--home" aria-label="Sesi terakhir">
             <div className="gp-session-rider">
               <span className="gp-session-badge wide tnum" style={{ background: rider.main, color: rider.paint ? rider.accent : "#f4f2ec" }}>{rider.number}</span>
