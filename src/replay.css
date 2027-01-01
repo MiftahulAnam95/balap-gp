@@ -462,9 +462,12 @@
    Tombol yang aktif berwarna terang, bukan badge oranye; sinyal balap tetap aksen. */
 @media (orientation: landscape) and (pointer: coarse) {
   .replay-overlay, .photo-mode {
-    --surface: rgb(10 14 20 / 0.86);
+    --surface: var(--touch-overlay-dark);
     --control: rgb(244 242 236 / 0.07);
   }
+  /* Panel di belakang tombol transparan juga tidak boleh lebih pekat dari
+     tombolnya; warna ikon, teks, dan area sentuh tetap utuh. */
+  .replay-strip, .replay-header .slab, .photo-title { background: var(--surface); }
   .replay-actions :is(button, select),
   .replay-toolbar :is(button, select),
   .replay-highlights button,
@@ -485,9 +488,18 @@
   .replay-toolbar :is(.resume, .camera-select select),
   .replay-actions .photo-entry {
     border-color: var(--color-paper);
-    background: var(--color-paper);
+    background: var(--touch-overlay-light);
     color: var(--color-ink);
   }
+  .replay-rider[aria-pressed="true"],
+  .photo-tools button[aria-pressed="true"],
+  .photo-actions .save,
+  .photo-actions button[aria-pressed="true"]:not(.save) {
+    background: var(--touch-overlay-light);
+    color: var(--color-ink);
+  }
+  .replay-marker.finish { background: var(--touch-overlay-hot); }
+  .replay-marker:hover { background: var(--touch-overlay-light); }
   .replay-hud .hud-map, .replay-hud .hud-instruments {
     bottom: calc(var(--bottom) + 117px);
   }
@@ -508,11 +520,6 @@
 
   .photo-mode { --key-height: 44px; }
   .photo-mode button { min-width: 44px; min-height: 44px; border-radius: 9px; }
-  .photo-actions .save, .photo-tools button[aria-pressed="true"] {
-    background: var(--color-paper);
-    color: var(--color-ink);
-  }
-  .photo-actions button[aria-pressed="true"]:not(.save) { background: var(--color-paper); }
   .photo-tools .replay-range { height: 44px; }
 }
 

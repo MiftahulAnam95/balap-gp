@@ -91,6 +91,14 @@ canvas {
 .touch-wheelie svg { width: 23px; height: 23px; }
 
 @media (orientation: landscape) and (pointer: coarse) {
+  /* Opasitas hanya pada bidang overlay, bukan ikon/teks atau hit-area tombol. */
+  :root {
+    --touch-overlay-dark: rgb(10 14 20 / 0.7);
+    --touch-overlay-light: rgb(244 242 236 / 0.7);
+    --touch-overlay-hot: rgb(255 69 30 / 0.7);
+    --touch-overlay-gas: rgb(53 199 118 / 0.7);
+  }
+
   /* Matte control deck: satu rail per fungsi, bukan enam kartu mengambang.
      Warna baru muncul saat ditekan; tombol belok dan gas tetap besar untuk ibu jari. */
   .touch-controls {
@@ -104,7 +112,7 @@ canvas {
     padding: 2px;
     border: 1px solid rgb(244 242 236 / 0.22);
     border-radius: 13px;
-    background: rgb(10 14 20 / 0.82);
+    background: var(--touch-overlay-dark);
     backdrop-filter: blur(9px);
   }
   .touch-brakes { gap: 0; }
@@ -137,16 +145,16 @@ canvas {
   .touch-controls .touch-gas {
     border: 1px solid rgb(244 242 236 / 0.27);
     border-radius: 13px;
-    background: rgb(10 14 20 / 0.82);
+    background: var(--touch-overlay-dark);
     backdrop-filter: blur(9px);
   }
   .touch-controls .touch-gas svg { width: 29px; height: 29px; }
-  .touch-controls button[data-pressed="true"] { background: var(--color-paper); color: var(--color-ink); }
+  .touch-controls button[data-pressed="true"] { background: var(--touch-overlay-light); color: var(--color-ink); }
   .touch-controls button[data-pressed="true"] span { color: var(--color-ink); }
   .touch-controls .touch-wheelie[data-pressed="true"],
-  .touch-controls .touch-brake[data-pressed="true"] { background: var(--color-hot); color: #fff; }
+  .touch-controls .touch-brake[data-pressed="true"] { background: var(--touch-overlay-hot); color: #fff; }
   .touch-controls .touch-brake[data-pressed="true"] span { color: #fff; }
-  .touch-controls .touch-gas[data-pressed="true"] { background: #35c776; color: var(--color-ink); }
+  .touch-controls .touch-gas[data-pressed="true"] { background: var(--touch-overlay-gas); color: var(--color-ink); }
   .touch-controls button:focus-visible,
   .touch-camera button:focus-visible,
   .hud-actions button:focus-visible { outline: 2px solid var(--color-paper); outline-offset: 2px; }
@@ -159,7 +167,7 @@ canvas {
     padding: 2px;
     border-color: rgb(244 242 236 / 0.22);
     border-radius: 13px;
-    background: rgb(10 14 20 / 0.82);
+    background: var(--touch-overlay-dark);
     opacity: 1;
     box-shadow: none;
     backdrop-filter: blur(9px);
@@ -185,7 +193,7 @@ canvas {
   }
   .touch-camera .camera-switch svg { width: 22px; height: 22px; }
   .touch-camera > button:active,
-  .touch-camera .camera-switch[data-flash="true"] { background: var(--color-paper); color: var(--color-ink); }
+  .touch-camera .camera-switch[data-flash="true"] { background: var(--touch-overlay-light); color: var(--color-ink); }
 
   /* HUD dan control deck memakai inset yang sama pada ponsel berponi. */
   .hud:not(.replay-hud) > div:first-child { left: max(1.8em, env(safe-area-inset-left)); }
@@ -204,7 +212,7 @@ canvas {
     gap: 0;
     border: 1px solid rgb(244 242 236 / 0.22);
     border-radius: 10px;
-    background: rgb(10 14 20 / 0.82);
+    background: var(--touch-overlay-dark);
     font-size: 10px;
     backdrop-filter: blur(9px);
   }
@@ -221,7 +229,7 @@ canvas {
     white-space: nowrap;
   }
   .hud-actions button + button { border-left: 1px solid rgb(244 242 236 / 0.17); }
-  .hud-actions button:active { background: var(--color-paper); color: var(--color-ink); }
+  .hud-actions button:active { background: var(--touch-overlay-light); color: var(--color-ink); }
 
   .race-signals,
   .race-toast { top: calc(max(0.5rem, env(safe-area-inset-top)) + 4rem); }
@@ -233,13 +241,13 @@ canvas {
     height: 48px;
     border-color: rgb(244 242 236 / 0.22);
     border-radius: 13px;
-    background: rgb(10 14 20 / 0.82);
+    background: var(--touch-overlay-dark);
     color: var(--color-paper);
     box-shadow: none;
     backdrop-filter: blur(9px);
   }
   .fullscreen-retry svg { stroke-width: 1.9; }
-  .fullscreen-retry:active { background: var(--color-paper); color: var(--color-ink); }
+  .fullscreen-retry:active { background: var(--touch-overlay-light); color: var(--color-ink); }
 
   .game-panel {
     max-width: calc(clamp(285px, 46vw, 410px) + env(safe-area-inset-left));
