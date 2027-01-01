@@ -57,7 +57,7 @@ test('upshift clicks; downshift is a short mechanical clack without a falling-pi
   assert.equal(tones[0].disconnected, true, 'audio nodes are released');
 });
 
-test('timbre V4 MotoGP dan single Moto3 berbeda di gameplay, fokus replay, dan voice rival', () => {
+test('timbre V4 MotoGP, triple Moto2 dan single Moto3 berbeda di gameplay, replay, serta rival', () => {
   const originalWindow = globalThis.window;
   const oscillators = [];
   const param = () => ({
@@ -89,10 +89,14 @@ test('timbre V4 MotoGP dan single Moto3 berbeda di gameplay, fokus replay, dan v
   try {
     audio.start();
     const ctx = audio.ctx;
-    const { moto3, motogp } = audio.waves;
+    const { moto3, moto2, motogp } = audio.waves;
     assert.notEqual(moto3, motogp);
+    assert.notEqual(moto2, motogp);
+    assert.notEqual(moto2, moto3);
     const harmonic = (wave, n) => Math.hypot(wave.re[n], wave.im[n]);
     assert.ok(harmonic(motogp, 4) > harmonic(motogp, 1) * 3, 'V4 kuat pada empat pengapian');
+    assert.ok(harmonic(moto2, 3) > harmonic(moto2, 1) * 4 && harmonic(moto2, 3) > harmonic(moto2, 4) * 2,
+      'Triumph triple kuat pada pengapian ketiga, bukan V4 atau single');
     assert.ok(harmonic(moto3, 1) > harmonic(moto3, 4) * 3, 'single bersuara berbeda pada siklus satu silinder');
     assert.ok(audio.osc.every((osc) => osc.wave === moto3), 'Moto3 sebelum start langsung memilih suara single');
     assert.equal(audio.engPeak.gain.value, 3.5);
@@ -107,12 +111,22 @@ test('timbre V4 MotoGP dan single Moto3 berbeda di gameplay, fokus replay, dan v
     assert.ok(audio.osc.every((osc) => osc.wave === motogp));
     assert.equal(audio.engPeak.gain.value, 6);
     audio.update(state);
-    assert.ok(moto3Peak > audio.engPeak.frequency.value * 1.3, 'Moto3 lebih tipis/nyaring; MotoGP tetap menggeram');
+    const gpPeak = audio.engPeak.frequency.value;
+    assert.ok(moto3Peak > gpPeak * 1.3, 'Moto3 lebih tipis/nyaring; MotoGP tetap menggeram');
+    audio.setClass('moto2');
+    assert.ok(audio.osc.every((osc) => osc.wave === moto2));
+    assert.equal(audio.engPeak.gain.value, 4.5);
+    audio.update(state);
+    assert.ok(audio.engPeak.frequency.value > gpPeak && audio.engPeak.frequency.value < moto3Peak,
+      'resonansi triple berada di antara V4 dan single');
 
     audio.updateRival({ ...state, classId: 'moto3' }, 5);
     assert.equal(audio.rival.classId, 'moto3');
     assert.ok(audio.rival.osc.every((osc) => osc.wave === moto3));
     assert.equal(oscillators.length, 5, 'hanya satu pasangan oscillator rival');
+    audio.updateRival({ ...state, classId: 'moto2' }, 5);
+    assert.equal(audio.rival.classId, 'moto2');
+    assert.ok(audio.rival.osc.every((osc) => osc.wave === moto2));
     audio.updateRival({ ...state, classId: 'motogp' }, 5);
     assert.equal(audio.rival.classId, 'motogp');
     assert.ok(audio.rival.osc.every((osc) => osc.wave === motogp));

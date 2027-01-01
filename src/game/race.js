@@ -4,7 +4,7 @@ import { resolveBikes } from './bikeContact.js';
 import { AIDriver, difficultyProfile } from './ai.js';
 
 /**
- * Quick Race: MotoGP melawan AI, Moto3 solo sampai tersedia rider lain.
+ * Quick Race: MotoGP melawan AI; Moto2/Moto3 solo sampai tersedia rider lain.
  * Tanpa ketergantungan ke Three.js (lihat test/ai-race.test.mjs).
  *
  * Race memiliki fisika lawan bila ada, sedangkan fisika pemain tetap milik Game.

@@ -331,9 +331,8 @@ export class AIDriver {
     // ---- Kemampuan saat ini (kesulitan + karakter + semangat membalas)
     const fire = this.cruise ? 0 : this.fire;
     const pace = (1 + this.paceBias) * (1 + prof.fight * fire * (0.6 + 0.4 * this.aggression));
-    // Moto3 punya sudut rebah maksimum lebih kecil (58° vs 64°). Jangan
-    // memaksakan target tikungan MotoGP hingga Honda melebar dari aspal.
-    const classCap = p.classId === 'moto3' ? 18.2 : AI_LAT_CAP;
+    // Kalex 61° dan Honda 58°: jangan merencanakan apex dengan grip Ducati 64°.
+    const classCap = p.classId === 'moto3' ? 18.2 : p.classId === 'moto2' ? 17.5 : AI_LAT_CAP;
     const aLat = this.cruise ? 6.5 : Math.min(classCap, prof.aLat * pace * pace);
     const brakeSkill = this.cruise ? 0.4 : Math.min(0.98, prof.brake + 0.05 * fire);
     const power = this.cruise ? 0.45 : lerp(prof.power, 1, fire);

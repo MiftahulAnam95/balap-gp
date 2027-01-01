@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { MENU_STAGE } from './menuStage.js';
 
 const { damp, clamp, lerp } = THREE.MathUtils;
+const FIRST_PERSON_LENS = {
+  motogp: { height: 1.245, forward: 0.04 },
+  moto2: { height: 1.2, forward: 0 },
+  moto3: { height: 1.12, forward: -0.04 },
+};
 
 /** Kamera third-person halus + first-person sederhana. */
 export class CameraRig {
@@ -80,10 +85,10 @@ export class CameraRig {
 
     if (this.mode === 'first') {
       bike.chassis.updateWorldMatrix(true, false);
-      // Posisi kepala Moto3 lebih rendah daripada MotoGP. Kamera di belakang
-      // kepala, sedikit menunduk, agar grip dan kedua tangan masuk bingkai.
-      const moto3 = bike.classId === 'moto3';
-      this.probe.set(-s.lean * 0.1, (moto3 ? 1.12 : 1.245) - s.brake * 0.01, moto3 ? -0.04 : 0.04).applyMatrix4(bike.chassis.matrixWorld);
+      // Kepala Moto2 berada di antara jok Ducati dan Honda. Posisi lensa
+      // mengikuti tinggi fairing Kalex agar grip dan kedua tangan masuk bingkai.
+      const { height, forward } = FIRST_PERSON_LENS[bike.classId] ?? FIRST_PERSON_LENS.motogp;
+      this.probe.set(-s.lean * 0.1, height - s.brake * 0.01, forward).applyMatrix4(bike.chassis.matrixWorld);
       cam.position.copy(this.probe);
       this.lookYaw = damp(this.lookYaw, clamp(s.yawRate * 0.34, -0.3, 0.3), 5, dt);
       // Helmet cam tetap di kokpit: gestur memutar pandangan kepala, bukan posisi kamera.

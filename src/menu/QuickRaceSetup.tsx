@@ -1,6 +1,7 @@
 import { Info, SlidersHorizontal } from "lucide-react";
 import { LAP_CHOICES, RIVAL_COUNT, type RaceOptions } from "../game/race.js";
-import type { RacingClass } from "../game/classes.js";
+import { classLabel, type RacingClass } from "../game/classes.js";
+import { ridersForClass } from "../game/riders.js";
 import { Segmented } from "../ui";
 import { SectionHeading } from "./ui";
 
@@ -23,10 +24,11 @@ const GRID = Array.from({ length: RIVAL_COUNT + 1 }, (_, i) => i + 1);
 /** Opsi Quick Race: kesulitan AI dalam persen, jumlah lap, dan posisi start. */
 export function RaceOptionsForm({ value, onChange, classId, index = "04" }: { value: RaceOptions; onChange: (v: RaceOptions) => void; classId: RacingClass; index?: string }) {
   const level = difficultyLevel(value.difficulty);
-  const solo = classId === "moto3";
+  const riders = ridersForClass(classId);
+  const solo = riders.length === 1;
   return (
     <section className="gp-setup-group gp-race-config" aria-label="Pengaturan balapan">
-      <SectionHeading index={index} title="Pengaturan balapan" trailing={<span className="gp-setup-tag">{solo ? "MOTO3 SOLO" : `${RIVAL_COUNT} LAWAN AI`}</span>} />
+      <SectionHeading index={index} title="Pengaturan balapan" trailing={<span className="gp-setup-tag">{solo ? `${classLabel(classId).toUpperCase()} SOLO` : `${RIVAL_COUNT} LAWAN AI`}</span>} />
       {!solo && (
         <div className="gp-difficulty-card">
           <div className="gp-difficulty-top">
@@ -64,7 +66,7 @@ export function RaceOptionsForm({ value, onChange, classId, index = "04" }: { va
         )}
       </div>
       {solo ? (
-        <div className="gp-solo-note"><Info size={15} strokeWidth={2} aria-hidden="true" /><span>Balapan Moto3 saat ini berjalan solo di posisi P1 bersama Veda Ega Pratama.</span></div>
+        <div className="gp-solo-note"><Info size={15} strokeWidth={2} aria-hidden="true" /><span>Balapan {classLabel(classId)} saat ini berjalan solo di posisi P1 bersama {riders[0].name}.</span></div>
       ) : (
         <div className="gp-solo-note is-subtle"><SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" /><span>Lima rider lain mengisi grid dengan motor, fisika, dan AI aktif.</span></div>
       )}

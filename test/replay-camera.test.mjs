@@ -84,8 +84,8 @@ function watch(replay, clip, mode, closeUp = false) {
 
 const scenes = new Map(['tanjung', 'samudra', 'sentul'].map((id) => [id, scenario(id)]));
 
-test('Gyro Onboard melekat pada socket ekor MotoGP/Moto3 saat rebah dan wheelie, horizon tetap rata', () => {
-  for (const classId of ['motogp', 'moto3']) {
+test('Gyro Onboard melekat pada socket ekor ketiga kelas saat rebah dan wheelie, horizon tetap rata', () => {
+  for (const classId of ['motogp', 'moto2', 'moto3']) {
     const root = new THREE.Group();
     const lean = new THREE.Group();
     const chassis = new THREE.Group();

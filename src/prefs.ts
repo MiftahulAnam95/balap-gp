@@ -28,6 +28,7 @@ export function loadPrefs(): Prefs {
     classId: normalizeClass(saved.classId),
     riderIds: {
       motogp: findRider(saved.riderIds?.motogp ?? saved.riderId, "motogp").id,
+      moto2: findRider(saved.riderIds?.moto2, "moto2").id,
       moto3: findRider(saved.riderIds?.moto3, "moto3").id,
     },
     trackId: TRACK_IDS.includes(saved.trackId ?? "") ? saved.trackId! : TRACK_IDS[0],

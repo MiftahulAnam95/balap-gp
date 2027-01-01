@@ -4,15 +4,21 @@ import { normalizeClass } from './classes.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-// Satu voice WebAudio per motor yang terdengar; harmoniknya membedakan V4
-// MotoGP (empat pengapian per dua putaran) dari single-cylinder Moto3 (satu).
-// RPM fisika kedua kelas tetap sama: yang berubah hanya karakter akustiknya.
+// Satu voice WebAudio per motor yang terdengar: V4 MotoGP, triple Triumph
+// Moto2 (tiga pengapian per dua putaran), dan single Moto3. RPM fisika tetap
+// sama; timbre/harmonik & resonansi berbeda, termasuk pada voice rival/replay.
 const ENGINES = {
   motogp: {
     amps: [0, 0.2, 0.42, 0.26, 1, 0.3, 0.42, 0.22, 0.72, 0.2, 0.26, 0.13, 0.42, 0.1, 0.14, 0.07, 0.24, 0.05, 0.08, 0.04, 0.14],
     phase: 0.7, peak: 6, peakBase: 700, peakRun: 900,
     lpBase: 700, lpRun: 2600, lpThrottle: 3600, body: 1, grit: 1, gritBase: 500,
     rivalBase: 450, rivalRun: 1700,
+  },
+  moto2: {
+    amps: [0, 0.16, 0.12, 1, 0.31, 0.16, 0.72, 0.16, 0.1, 0.48, 0.12, 0.08, 0.32, 0.08, 0.05, 0.18],
+    phase: 0.53, peak: 4.5, peakBase: 1050, peakRun: 1050,
+    lpBase: 820, lpRun: 2750, lpThrottle: 3200, body: 0.96, grit: 0.85, gritBase: 680,
+    rivalBase: 560, rivalRun: 1850,
   },
   moto3: {
     amps: [0, 0.88, 0.58, 0.76, 0.22, 0.46, 0.28, 0.38, 0.16, 0.22, 0.12, 0.14, 0.08, 0.1, 0.06],
@@ -49,6 +55,7 @@ export class GameAudio {
     this.wave = this.waves[next];
     for (const osc of this.osc) osc.setPeriodicWave(this.wave);
     this.engPeak.gain.setTargetAtTime(ENGINES[next].peak, this.ctx.currentTime, 0.05);
+    this.engPeak.frequency.setTargetAtTime(ENGINES[next].peakBase, this.ctx.currentTime, 0.05);
   }
 
   /** Harus dipanggil dari interaksi pengguna. */
@@ -74,6 +81,7 @@ export class GameAudio {
     // menyediakan harmoni pengapian masing-masing kelas tanpa sample/audio baru.
     this.waves = {
       motogp: engineWave(ctx, ENGINES.motogp),
+      moto2: engineWave(ctx, ENGINES.moto2),
       moto3: engineWave(ctx, ENGINES.moto3),
     };
     this.wave = this.waves[this.classId];
@@ -99,7 +107,7 @@ export class GameAudio {
     this.engLP.Q.value = 0.8;
     this.engPeak = ctx.createBiquadFilter();
     this.engPeak.type = 'peaking';
-    this.engPeak.frequency.value = this.classId === 'moto3' ? 1750 : 1150;
+    this.engPeak.frequency.value = this.classId === 'moto3' ? 1750 : this.classId === 'moto2' ? 1450 : 1150;
     this.engPeak.gain.value = ENGINES[this.classId].peak;
     this.engGain = ctx.createGain();
     this.engGain.gain.value = 0;

@@ -55,7 +55,7 @@ export function MainMenu({
   const rider = useMemo(() => ridersForClass(setup.classId).find((r) => r.id === setup.riderId) ?? ridersForClass(setup.classId)[0], [setup.classId, setup.riderId]);
   const track = useMemo(() => trackPreview(setup.trackId), [setup.trackId]);
   const record = useMemo(() => loadRecord(setup.trackId, setup.classId), [setup.trackId, setup.classId]);
-  const solo = setup.classId === "moto3";
+  const solo = ridersForClass(setup.classId).length === 1;
 
   const open = (next: Screen) => {
     lastScreen.current = screen;
@@ -202,7 +202,7 @@ export function MainMenu({
               <strong className="tnum">{record === null ? "Belum ada rekor" : formatTime(record)}</strong>
             </div>
             <span className="gp-session-action gp-session-action--static">
-              <span>{solo ? "Moto3" : "MotoGP"}</span>
+              <span>{classLabel(setup.classId)}</span>
             </span>
           </footer>
         </section>
@@ -233,9 +233,9 @@ export function MainMenu({
         {screen === "quickrace" && (
           <>
             <PanelHeader
-              eyebrow={solo ? "MOTO3 · SOLO RACE" : "GRID RACE · QUICK RACE"}
+              eyebrow={solo ? `${classLabel(setup.classId).toUpperCase()} · SOLO RACE` : "GRID RACE · QUICK RACE"}
               title="Quick Race"
-              description={solo ? "Veda di P1. Selesaikan balapan solo di lintasan." : "Pilih posisi start dan tantang lima rider AI."}
+              description={solo ? `${rider.name} di P1. Selesaikan balapan solo di lintasan.` : "Pilih posisi start dan tantang lima rider AI."}
               onBack={() => open("home")}
             />
             <TimeAttackSetup {...setup} condition={condition} onCondition={onCondition} onStart={() => onStartRace(condition)} startLabel={condition === "day" ? "Ke grid start" : `Mulai ${raceModeLabel(condition)}`} raceOptionsPlacement="after-class" extra={<RaceOptionsForm value={race} onChange={onRaceOptions} classId={setup.classId} index="02" />} />

@@ -294,7 +294,7 @@ export class Game {
   }
 
   /**
-   * Quick Race MotoGP: pemain + 5 AI. Moto3: Veda solo sampai ada rider lain.
+   * Quick Race MotoGP: pemain + 5 AI. Moto2/Moto3: Mario/Veda solo sampai ada rider lain.
    * @param {{difficulty?:number, laps?:number, gridPos?:number}} [options] difficulty 0..100 (%)
    * @param {'day'|'wet'|'afternoon'} [condition] suasana visual balapan
    */

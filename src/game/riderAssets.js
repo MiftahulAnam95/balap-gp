@@ -25,6 +25,18 @@ import vedaSuitTextureUrl from '../../bahan 3d/moto3/riders texture/veda pratama
 import vedaBootsTextureUrl from '../../bahan 3d/moto3/riders texture/veda pratama/Veda Pratama Boots.png?url';
 import vedaHelmetTextureUrl from '../../bahan 3d/moto3/riders texture/veda pratama/Veda Pratama Helmet.png?url';
 import vedaVisorTextureUrl from '../../bahan 3d/moto3/riders texture/veda pratama/Veda Pratama Visor.png?url';
+import marioSuitTextureUrl from '../../bahan 3d/moto2/riders texture/Mario-Aji/Mario Aji Suit.png?url';
+import marioBootsTextureUrl from '../../bahan 3d/moto2/riders texture/Mario-Aji/Mario Aji Boots.png?url';
+import marioHelmetTextureUrl from '../../bahan 3d/moto2/riders texture/Mario-Aji/Mario Aji Helmet.png?url';
+import marioVisorTextureUrl from '../../bahan 3d/moto2/riders texture/Mario-Aji/Mario Aji Visor.png?url';
+
+// Suit & boots selalu memakai geometri shared; Moto2/Moto3 sama-sama memakai
+// model helm Arai Veda, namun setiap rider punya empat atlas tekstur sendiri.
+const RIDER_TEXTURES = {
+  motogp: [suitTextureUrl, bootsTextureUrl, helmetTextureUrl, visorTextureUrl],
+  moto2: [marioSuitTextureUrl, marioBootsTextureUrl, marioHelmetTextureUrl, marioVisorTextureUrl],
+  moto3: [vedaSuitTextureUrl, vedaBootsTextureUrl, vedaHelmetTextureUrl, vedaVisorTextureUrl],
+};
 
 function loadTexture(loader, url) {
   return loader.loadAsync(url).then((texture) => {
@@ -289,13 +301,13 @@ function loadShared(classId) {
 }
 
 async function loadSharedOnce(classId) {
-  const moto3 = classId === 'moto3';
+  const arai = classId !== 'motogp';
   const manager = new THREE.LoadingManager();
   const urls = new Map([
     ['suit001_male.bin', suitBinaryUrl],
     ['boots024.bin', bootsBinaryUrl],
-    [moto3 ? 'helmet063.bin' : 'helmet078.bin', moto3 ? araiHelmetBinaryUrl : helmetBinaryUrl],
-    [moto3 ? 'visorClosed063.bin' : 'visorClosed078.bin', moto3 ? araiVisorBinaryUrl : visorBinaryUrl],
+    [arai ? 'helmet063.bin' : 'helmet078.bin', arai ? araiHelmetBinaryUrl : helmetBinaryUrl],
+    [arai ? 'visorClosed063.bin' : 'visorClosed078.bin', arai ? araiVisorBinaryUrl : visorBinaryUrl],
   ]);
   manager.setURLModifier((url) => {
     for (const [key, value] of urls) if (url.includes(key)) return value;
@@ -306,12 +318,9 @@ async function loadSharedOnce(classId) {
   const [suit, boots, helmet, visor, suitTexture, bootsTexture, helmetTexture, visorTexture] = await Promise.all([
     loader.loadAsync(suitModelUrl),
     loader.loadAsync(bootsModelUrl),
-    loader.loadAsync(moto3 ? araiHelmetModelUrl : helmetModelUrl),
-    loader.loadAsync(moto3 ? araiVisorModelUrl : visorModelUrl),
-    loadTexture(textureLoader, moto3 ? vedaSuitTextureUrl : suitTextureUrl),
-    loadTexture(textureLoader, moto3 ? vedaBootsTextureUrl : bootsTextureUrl),
-    loadTexture(textureLoader, moto3 ? vedaHelmetTextureUrl : helmetTextureUrl),
-    loadTexture(textureLoader, moto3 ? vedaVisorTextureUrl : visorTextureUrl),
+    loader.loadAsync(arai ? araiHelmetModelUrl : helmetModelUrl),
+    loader.loadAsync(arai ? araiVisorModelUrl : visorModelUrl),
+    ...RIDER_TEXTURES[classId].map((url) => loadTexture(textureLoader, url)),
   ]);
   const scenes = { suit: suit.scene, boots: boots.scene, helmet: helmet.scene, visor: visor.scene };
   const textures = { suitTexture, bootsTexture, helmetTexture, visorTexture };
@@ -693,7 +702,7 @@ export async function loadRiderAssets(classId = 'motogp') {
         applySpineDelta(bone, -angle, 0, 0);
         const nextClear = lowest(surface, contactMargin);
         if (refine && nextClear > contactMargin + 0.002) {
-          // Helm kecil Moto3 sering melompat 3–5 cm dari windscreen saat satu
+          // Helm Arai Moto2/Moto3 bisa melompat 3–5 cm dari windscreen saat satu
           // langkah 0,3 rad melewati batas geometri. Cari rotasi TERKECIL yang
           // aman agar kepala tetap menunduk tanpa menembus kaca/tangki.
           let lo = 0;
@@ -900,7 +909,7 @@ export async function loadRiderAssets(classId = 'motogp') {
       // tangki, dash, maupun windscreen: angkat kepala dari pangkal leher bila perlu.
       const neckPivot = neck01Bone || neckRootBone;
       if (surface && helmetAnchor && neckPivot && helmetProbes.length) {
-        const result = resolveContact(neckPivot, lowestHelmet, classId === 'moto3');
+        const result = resolveContact(neckPivot, lowestHelmet, classId !== 'motogp');
         clearance.helmet = result.clear;
         clearance.helmetLift = result.lift;
         root.updateWorldMatrix(true, true);

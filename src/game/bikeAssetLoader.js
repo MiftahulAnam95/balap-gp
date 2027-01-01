@@ -62,7 +62,7 @@ function boneWithRest(scene, name, extra = {}) {
 }
 
 /**
- * Ducati MotoGP dan Honda Moto3 sama-sama berorientasi +x depan, roda berporos z.
+ * Ducati MotoGP, Kalex Moto2, dan Honda Moto3 berorientasi +x depan, roda berporos z.
  * Binary glTF dan atlas ada di folder terpisah; setiap kelas dimuat satu kali, lalu
  * hierarchy/skeleton di-clone agar animasi tiap motor mandiri tanpa menggandakan VRAM.
  */
@@ -93,8 +93,8 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false; // UV glTF, bukan konvensi TextureLoader default
       texture.anisotropy = 8;
-      // Honda livery mempunyai UV U di 1..2, cockpit V di 1..2. Tanpa Repeat
-      // seluruh fairing terkunci pada piksel terakhir atlas (polos abu-abu).
+      // Honda dan Kalex memakai UV U di 1..2 untuk livery, V di 1..2 untuk
+      // cockpit. Tanpa Repeat fairing terkunci pada piksel terakhir atlas.
       if (repeat[kind]?.includes('s')) texture.wrapS = THREE.RepeatWrapping;
       if (repeat[kind]?.includes('t')) texture.wrapT = THREE.RepeatWrapping;
       texture.needsUpdate = true;
@@ -123,7 +123,7 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       if (source) oldMaterials.add(source);
       const materialName = source?.name ?? 'mat_unknown';
       if (materialName === 'mat_gauge001') {
-        // Kedua glTF memiliki mesh khusus layar instrumen. Sembunyikan hanya
+        // Ketiga glTF memiliki mesh khusus layar instrumen. Sembunyikan hanya
         // layarnya, bukan fairing/kaca kokpit atau komponen motor lainnya.
         object.visible = false;
         return;
@@ -175,8 +175,8 @@ export function createBikeAssetLoader({ name, modelUrl, binaryUrl, binaryName, t
       }
     }
 
-    // Ducati mempunyai socket duduk/kaki; Honda tidak. Socket virtual Honda
-    // ditentukan dari dimensi geometri Honda, bukan koordinat motor Ducati.
+    // Ducati mempunyai socket duduk/kaki; Kalex dan Honda tidak. Socket virtual
+    // masing-masing mengikuti geometri motornya, bukan koordinat Ducati.
     const sockets = {
       rider: scene.getObjectByName('SOCKET_RIDER'),
       leftFoot: scene.getObjectByName('SOCKET_LEFT_FOOT'),

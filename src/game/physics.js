@@ -68,9 +68,16 @@ const PEAK_TORQUE = PEAK_POWER / ((RPM_LIMIT * 0.92 * Math.PI) / 30) / torqueCur
 // angin menjaga kecepatan terminal di sekitar 175 km/jam tanpa mentok limiter
 // terlalu cepat. Profil transmisi MotoGP tidak berubah.
 const MOTO3_GEAR_TOP = [0, 80, 108, 135, 155, 170, 181].map((k) => k / 3.6);
-export const TOP_SPEED_KMH = Object.freeze({ motogp: 350, moto3: 175 });
+// Triumph triple Kalex: massa, kurva tenaga, hambatan, gigi dan batas lean di
+// antara Ducati MotoGP dan Honda Moto3. Gigi enam masih punya ruang RPM di 308.
+const MOTO2_GEAR_TOP = [0, 105, 146, 190, 235, 278, 326].map((k) => k / 3.6);
+export const TOP_SPEED_KMH = Object.freeze({ motogp: 350, moto2: 308, moto3: 175 });
 const PROFILES = {
   motogp: { mass: MASS, rearRadius: REAR_RADIUS, gearTop: GEAR_TOP, torque: PEAK_TORQUE, drag: DRAG, maxLean: MAX_LEAN },
+  moto2: {
+    mass: 215, rearRadius: 0.32, gearTop: MOTO2_GEAR_TOP,
+    torque: PEAK_TORQUE * (120000 / PEAK_POWER), drag: 0.17, maxLean: (61 * Math.PI) / 180,
+  },
   moto3: {
     mass: 160, rearRadius: 0.297, gearTop: MOTO3_GEAR_TOP,
     torque: PEAK_TORQUE * (32000 / PEAK_POWER), drag: DRAG * 1.22, maxLean: (58 * Math.PI) / 180,
@@ -392,6 +399,9 @@ export class BikePhysics {
 
     let nv = v + (drive - resist) * dt;
     if (nv < 0) nv = 0;
+    // Batas kecepatan Moto2 tetap 308 km/jam, termasuk saat slipstream di
+    // Quick Race. Profil lain tidak diubah (rekor/fisika lama tetap sama).
+    if (this.classId === 'moto2') nv = Math.min(nv, this.topSpeedKmh / 3.6);
     const accel = (nv - v) / dt;
     this.v = nv;
     this.accel += (accel - this.accel) * (1 - Math.exp(-dt * 14));

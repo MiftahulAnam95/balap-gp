@@ -99,25 +99,28 @@ export function startRightFootLift(clock) {
     + 0.48 * smooth(clock, mid + START_RIGHT_FOOT_HOVER, mid + START_RIGHT_FOOT_HOVER + START_RIGHT_FOOT_TRAVEL / 2);
 }
 
-/** Perbedaan pose Honda Moto3; MotoGP tetap memakai sudut aslinya. */
+/** Offset tuck terhadap geometri masing-masing motor; Ducati tidak berubah. */
 export function classPoseOffset(classId, tuck, brake) {
-  if (classId !== 'moto3') return { torsoPitch: 0, headPitch: 0 };
-  return {
+  if (classId === 'moto2') return {
+    // Jok Kalex lebih tinggi daripada Honda; helm Arai menunduk secukupnya
+    // supaya dagu mendekati tangki tanpa menembus windscreen saat tuck.
+    torsoPitch: 0.055 * tuck,
+    headPitch: (0.1 + 0.08 * tuck) * (1 - brake),
+  };
+  if (classId === 'moto3') return {
     torsoPitch: 0.12 * tuck,
-    // Helm menunduk sejak di grid, lebih dalam saat tucked-in; kembali
-    // menghadap ke depan saat pengereman agar rider tidak menatap tangki.
     headPitch: (0.18 + 0.12 * tuck) * (1 - brake),
   };
+  return { torsoPitch: 0, headPitch: 0 };
 }
 
 /**
- * Moto3: beri dada sedikit ruang dari tangki ketika mulai hang-off. Koreksi badan
- * dari pinggul berlangsung sebelum helm menyentuh kaca depan, sehingga leher
- * tidak perlu mendadak mengangkat helm. Ramp simetris saat masuk/keluar tikungan;
- * posisi tegak dan MotoGP tetap memakai celah kontak semula.
+ * Beri dada ruang dari tangki saat mulai hang-off. Koreksi dari pinggul berlangsung
+ * sebelum helm menyentuh kaca depan; Moto2 perlu setengah tambahan celah Moto3.
  */
 export function chestContactMargin(classId, hang, margin) {
-  return margin + (classId === 'moto3' ? 0.03 * smooth(Math.abs(hang), 0.02, 0.35) : 0);
+  const extra = classId === 'moto3' ? 0.03 : classId === 'moto2' ? 0.015 : 0;
+  return margin + extra * smooth(Math.abs(hang), 0.02, 0.35);
 }
 
 /** Jarak vertikal pusat pinggul ke titik terendah panggul, mengecil saat badan menunduk. */

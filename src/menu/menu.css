@@ -129,7 +129,7 @@
 .gp-setup-tag { padding: 3px 8px; border: 1px solid var(--gp-line); border-radius: 6px; background: rgb(244 242 236 / 0.06); color: var(--gp-muted); font-size: 9px; font-weight: 800; letter-spacing: 0.1em; white-space: nowrap; }
 
 /* Setup selectors */
-.gp-setup-classes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gp-setup-classes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .gp-setup-class { display: flex; min-width: 0; min-height: 58px; align-items: center; gap: 10px; padding: 8px 11px; border: 1px solid var(--gp-line); border-radius: 12px; background: var(--gp-surface-soft); color: var(--gp-paper); text-align: left; cursor: pointer; transition: border-color 160ms ease, background 160ms ease, color 160ms ease; }
 .gp-setup-class:hover { border-color: var(--gp-line-strong); background: var(--gp-surface-hover); }
 .gp-setup-class.is-active { border-color: var(--gp-paper); background: var(--gp-paper); color: var(--gp-ink); }
@@ -348,6 +348,14 @@
     box-shadow: 14px 0 35px rgb(0 0 0 / 0.35);
   }
   .gp-rider-grid:not(.is-single) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Di layar telepon sempit, tiga pilihan kelas tetap harus terbaca utuh. */
+@media (orientation: landscape) and (max-width: 700px) and (max-height: 650px) {
+  .gp-setup-class { gap: 4px; padding-inline: 5px; }
+  .gp-setup-class-icon { display: none; }
+  .gp-setup-class-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gp-setup-class .gp-choice-check { width: 16px; height: 16px; }
 }
 
 @media (min-width: 900px) and (min-height: 541px) and (max-height: 650px) {

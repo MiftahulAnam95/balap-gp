@@ -3,6 +3,7 @@ import { SURFACE } from './track.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
 import { loadDucatiAsset } from './ducatiModel.js';
+import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
@@ -11,7 +12,7 @@ import { applyRiderVisibility } from './riderVisibility.js';
 import { MENU_STAGE } from './menuStage.js';
 
 /**
- * Ducati MotoGP / Honda Moto3 + rider dari aset glTF di folder "bahan 3d",
+ * Ducati MotoGP / Kalex Moto2 / Honda Moto3 + rider dari aset glTF di folder "bahan 3d",
  * dengan motor/pembalap prosedural sebagai fallback selama aset dimuat.
  * Ruang lokal: +z depan, +y atas, sisi kanan motor = -x. Satuan meter.
  */
@@ -481,7 +482,8 @@ export class BikeModel {
 
   async loadMotor(classId, version) {
     try {
-      const asset = await (classId === 'moto3' ? loadHondaAsset() : loadDucatiAsset());
+      const loader = { motogp: loadDucatiAsset, moto2: loadKalexAsset, moto3: loadHondaAsset }[classId];
+      const asset = await loader();
       if (this.disposed || version !== this.assetVersion) {
         asset.dispose(); // class diganti saat permintaan lama masih berjalan
         return;
@@ -1257,11 +1259,11 @@ export class BikeModel {
     const pitchBase = 1.08 + 0.08 * THREE.MathUtils.smoothstep(s.speed, 0, 14);
     const classPitch = classPoseOffset(this.classId, tuck, brake);
     // Saat roda depan naik, panggul maju di atas pijakan dan tungkai hampir lurus.
-    // Tegakkan torso dari pinggul (bukan melipat bahu ke stang); proporsi Moto3
-    // berbeda. IK tetap menjaga kedua tangan di grip dan boot di footpeg.
-    const wheelieTorsoPitch = this.classId === 'moto3' ? 0.17 : 0.06;
-    const wheelieHipForward = this.classId === 'moto3' ? 0.28 : 0.265;
-    const wheelieHipLift = this.classId === 'moto3' ? 0.355 : 0.33;
+    // Tegakkan torso dari pinggul (bukan melipat bahu ke stang). Nilai Kalex
+    // disesuaikan dengan tinggi jok/footpeg-nya; IK menjaga grip dan pijakan.
+    const wheelieTorsoPitch = this.classId === 'moto3' ? 0.17 : this.classId === 'moto2' ? 0.12 : 0.06;
+    const wheelieHipForward = this.classId === 'moto3' ? 0.28 : this.classId === 'moto2' ? 0.275 : 0.265;
+    const wheelieHipLift = this.classId === 'moto3' ? 0.355 : this.classId === 'moto2' ? 0.34 : 0.33;
     const torsoPitch = pitchBase + tuck * TUCK_POSE.torsoPitch + classPitch.torsoPitch - brake * BRAKE_POSE.torsoPitch
       + ah * 0.03 + stand * wheelieTorsoPitch - this.torsoRelief * (1 - brake);
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
@@ -1526,7 +1528,7 @@ export class BikeModel {
         spineFlex: 1 + tuck * TUCK_POSE.spineFlex - brake * BRAKE_POSE.spineFlex - stand * 0.42,
         // Kurangi tarikan clavicle saat berdiri agar garis bahu-lengan lebih
         // lurus; tetap sisakan sedikit tekukan siku dan jangkauan ke grip.
-        armStretch: Math.max(brake, stand * (this.classId === 'motogp' ? 0.18 : 0)),
+        armStretch: Math.max(brake, stand * (this.classId === 'motogp' ? 0.18 : this.classId === 'moto2' ? 0.1 : 0)),
         hang,
         gearKick,
         surface: this.topSurface ? this.surfaceProbe : null,

@@ -51,7 +51,7 @@ export function TimeAttackSetup({
         {raceFirst && extra}
 
         <section className="gp-setup-group" aria-labelledby="pick-rider">
-          <SectionHeading index={raceFirst ? "03" : "02"} title="Pilih rider" trailing={<span className="gp-setup-tag">{riders.length === 1 ? "MOTO3 SOLO" : `${riders.length} RIDER`}</span>} />
+          <SectionHeading index={raceFirst ? "03" : "02"} title="Pilih rider" trailing={<span className="gp-setup-tag">{riders.length === 1 ? `${classLabel(classId).toUpperCase()} SOLO` : `${riders.length} RIDER`}</span>} />
           <RiderGrid riders={riders} value={riderId} onSelect={onRider} />
         </section>
 

@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const loaders = ['src/game/ducatiModel.js', 'src/game/hondaModel.js', 'src/game/riderAssets.js'];
+const loaders = ['src/game/ducatiModel.js', 'src/game/kalexModel.js', 'src/game/hondaModel.js', 'src/game/riderAssets.js'];
 
 // Model glTF memakai buffer/tekstur eksternal. Jika update menghapus aset tersebut,
 // Vite gagal membangun di Vercel meskipun file .gltf-nya masih ada.
@@ -21,7 +21,7 @@ test('all 3D files imported by Vite remain available', () => {
       count++;
     }
   }
-  assert.ok(count >= 37, 'Ducati/Honda, both rider textures, helmets, and shared tyres should be checked');
+  assert.ok(count >= 49, 'Ducati/Kalex/Honda, all rider textures, helmets, and shared tyres should be checked');
 });
 
 // Tekstur tidak tertanam di glTF; loader memasangnya ke material menurut kelas/rider.
@@ -101,8 +101,43 @@ test('Moto3 Honda, Veda, Arai, and shared suit/boots come from their correct fol
   assert.ok(names.has('mat_livery001'), 'Honda fairing needs Veda livery');
 });
 
-test('MotoGP and Moto3 cockpit speedometers stay hidden without removing the fairing', () => {
-  for (const model of ['bahan 3d/motogp/bikes/ducati/ducati.gltf', 'bahan 3d/moto3/bikes/honda/chassis301.gltf']) {
+test('Moto2 Kalex/Mario assets keep their own atlases, Arai helmet, and real wheel/grip bones', () => {
+  const kalex = readFileSync(resolve(root, 'src/game/kalexModel.js'), 'utf8');
+  const rider = readFileSync(resolve(root, 'src/game/riderAssets.js'), 'utf8');
+  for (const asset of [
+    'moto2/kalex/chassis201.gltf', 'moto2/kalex/chassis201.bin',
+    ...['brake001_d', 'cockpit001_d', 'mechanics001_d', 'rim001_d'].map((name) => `moto2/kalex/texture/${name}.png`),
+    'moto2/riders texture/Mario-Aji/livery009_d.png',
+    'shared/tyre/moto3/SlickTyre_000_d.png',
+  ]) assert.ok(kalex.includes(`../../bahan 3d/${asset}?url`), `Kalex needs ${asset}`);
+  for (const asset of ['Mario Aji Suit', 'Mario Aji Boots', 'Mario Aji Helmet', 'Mario Aji Visor'])
+    assert.ok(rider.includes(`../../bahan 3d/moto2/riders texture/Mario-Aji/${asset}.png?url`), `Mario needs ${asset}`);
+  assert.match(rider, /const arai = classId !== 'motogp'/, 'Mario and Veda share the Arai helmet/visor models');
+  assert.match(rider, /moto2:\s*\[marioSuitTextureUrl, marioBootsTextureUrl, marioHelmetTextureUrl, marioVisorTextureUrl\]/,
+    'Mario gets Mario textures, not Veda or Marc textures');
+  const path = resolve(root, 'bahan 3d/moto2/kalex/chassis201.gltf');
+  const gltf = JSON.parse(readFileSync(path, 'utf8'));
+  const names = new Set(gltf.materials.map((m) => m.name));
+  for (const name of ['mat_livery001', 'mat_BackTyre004_001', 'mat_FrontTyre004_001', 'mat_gauge001'])
+    assert.ok(names.has(name), `Kalex needs ${name}`);
+  for (const name of ['BONE_B_VIS_WHEEL', 'BONE_F_VIS_WHEEL', 'BONE_HANDLE', 'BONE_L_GRIP', 'BONE_R_GRIP'])
+    assert.ok(gltf.nodes.some((node) => node.name === name), `Kalex needs ${name}`);
+  assert.match(kalex, /repeat:\s*\{\s*livery:\s*'s',\s*cockpit:\s*'t'/,
+    'Kalex livery uses UV U 1..2 and cockpit uses V 1..2, so both must wrap');
+  const livery = gltf.meshes[0].primitives.find((p) => gltf.materials[p.material].name === 'mat_livery001');
+  const accessor = gltf.accessors[livery.attributes.TEXCOORD_0];
+  const view = gltf.bufferViews[accessor.bufferView];
+  const buffer = readFileSync(resolve(root, dirname(path), gltf.buffers[0].uri));
+  let minU = Infinity; let maxU = -Infinity;
+  for (let i = 0; i < accessor.count; i++) {
+    const u = buffer.readFloatLE((view.byteOffset ?? 0) + (accessor.byteOffset ?? 0) + i * (view.byteStride ?? 8));
+    minU = Math.min(minU, u); maxU = Math.max(maxU, u);
+  }
+  assert.ok(minU >= 1 && maxU < 2, 'livery geometry really uses the second UV page');
+});
+
+test('MotoGP, Moto2, and Moto3 cockpit speedometers stay hidden without removing the fairing', () => {
+  for (const model of ['bahan 3d/motogp/bikes/ducati/ducati.gltf', 'bahan 3d/moto2/kalex/chassis201.gltf', 'bahan 3d/moto3/bikes/honda/chassis301.gltf']) {
     const gltf = JSON.parse(readFileSync(resolve(root, model), 'utf8'));
     assert.ok(gltf.materials.some((material) => material.name === 'mat_gauge001'), `${model} has a separate gauge mesh`);
   }
