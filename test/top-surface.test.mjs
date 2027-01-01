@@ -22,7 +22,7 @@ test('tepi tangki diratakan menjadi upper envelope kontinu tanpa menghilangkan p
   assert.ok(soft[nx + 11] > 0.95, 'kontak sudah dimulai sebelum probe mencapai tepi panel');
 });
 
-test('helm Moto2/Moto3 mengikuti peta windscreen asli, dada dan MotoGP tetap memakai envelope', () => {
+test('helm Arai dan Pedro memakai permukaan asli, dada dan MotoGP lainnya tetap memakai envelope', () => {
   const nx = 32;
   const raw = new Float32Array(nx * 3).fill(0.7);
   for (let z = 0; z < 3; z++)
@@ -36,8 +36,15 @@ test('helm Moto2/Moto3 mengikuti peta windscreen asli, dada dan MotoGP tetap mem
     assert.equal(helmetHeight(11), raw[nx + 11], `${classId}: tidak menabrak windscreen semu`);
     assert.equal(helmetHeight(15), raw[nx + 15], `${classId}: tetap melindungi permukaan asli`);
   }
-  assert.equal(selectHelmetContactHeight('motogp', surface), surface, 'MotoGP tidak berubah');
+  assert.equal(selectHelmetContactHeight('motogp', surface, 'acosta'), surface.rawHeight,
+    'Pedro tidak lagi menabrak windscreen semu KTM');
+  for (const riderId of ['marquez', 'mir', 'quartararo', 'bezzecchi'])
+    assert.equal(selectHelmetContactHeight('motogp', surface, riderId), surface,
+      `${riderId}: peta kontak tidak berubah`);
+  assert.equal(selectHelmetContactHeight('motogp', surface), surface, 'fallback MotoGP tetap sama');
   assert.equal(selectHelmetContactHeight('moto3', surface), surface.rawHeight);
+  assert.equal(selectHelmetContactHeight('motogp', () => 0.8, 'acosta')(11), 0.8,
+    'Pedro tanpa peta asli tetap terlindungi');
   assert.equal(selectHelmetContactHeight('moto3', () => 0.8)(11), 0.8, 'fallback tanpa peta asli');
   assert.equal(selectHelmetContactHeight('moto2', null), null, 'aset belum dimuat');
 });

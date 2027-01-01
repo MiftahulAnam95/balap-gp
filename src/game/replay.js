@@ -652,7 +652,7 @@ export class ReplaySystem {
       const cut = this.justCut || rig.mode !== wantMode;
       rig.mode = wantMode;
       if (cut) rig.snap = true;
-      rig.update(dt, s, bike, closeUp);
+      rig.update(dt, bike.smoothPlayerPose ? bike.presentationState ?? s : s, bike, closeUp);
       this.justCut = false;
       return { cut };
     }
