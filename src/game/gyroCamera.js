@@ -3,6 +3,7 @@
 // seluruh layar; tidak memakai offset dunia yang tertinggal saat motor rebah.
 export const TAIL_MOUNT = Object.freeze({
   motogp: Object.freeze([-1.14, 1.42, 0]),
+  moto2: Object.freeze([-1.08, 1.36, 0]),
   moto3: Object.freeze([-1.03, 1.30, 0]),
 });
 
@@ -15,7 +16,7 @@ export function placeGyroCamera(camera, bike, sample, position, look) {
     socket.getWorldPosition(position);
   } else {
     // Model belum dimuat: dudukan yang sama dalam ruang lokal chassis game.
-    const [x, y, z] = TAIL_MOUNT[bike.classId === 'moto3' ? 'moto3' : 'motogp'];
+    const [x, y, z] = TAIL_MOUNT[bike.classId] ?? TAIL_MOUNT.motogp;
     bike.chassis.localToWorld(position.set(-z, y, x));
   }
   const fx = Math.sin(sample.course), fz = Math.cos(sample.course);

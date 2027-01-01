@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { ArrowLeft, Check, Flag, Gauge } from "lucide-react";
+import { ArrowLeft, Check, Flag, Gauge, Zap } from "lucide-react";
 import gpartRacingLogo from "../assets/gpart-racing.png";
-import { classLabel, type RacingClass } from "../game/classes.js";
+import { RACING_CLASSES, classLabel, machineLabel, type RacingClass } from "../game/classes.js";
 
 export { gpartRacingLogo };
 
@@ -12,6 +12,7 @@ export type RiderDisplay = {
   main: string;
   accent: string;
   paint?: boolean;
+  classId: RacingClass;
 };
 
 export type TrackDisplay = {
@@ -96,15 +97,15 @@ export function TrackSilhouette({ track, className = "" }: { track: Pick<TrackDi
 }
 
 const CLASS_META: Record<RacingClass, { tagline: string; Icon: typeof Gauge }> = {
-  motogp: { tagline: "Prototipe 350 km/jam", Icon: Gauge },
-  moto3: { tagline: "Road race 175 km/jam", Icon: Flag },
+  motogp: { tagline: "350 km/jam", Icon: Gauge },
+  moto2: { tagline: "308 km/jam", Icon: Zap },
+  moto3: { tagline: "175 km/jam", Icon: Flag },
 };
 
 export function SetupClassSelector({ value, onChange }: { value: RacingClass; onChange: (id: RacingClass) => void }) {
-  const classes: RacingClass[] = ["motogp", "moto3"];
   return (
     <div role="group" aria-label="Kelas motor" className="gp-setup-classes">
-      {classes.map((id) => {
+      {RACING_CLASSES.map((id) => {
         const meta = CLASS_META[id];
         const active = value === id;
         return (
@@ -142,7 +143,7 @@ export function RiderGrid({ riders, value, onSelect }: { riders: RiderDisplay[];
             </span>
             <span className="gp-rider-copy">
               <strong>{rider.name}</strong>
-              <small>{single ? "Honda Moto3 · #9" : rider.paint ? "Livery custom" : "Livery original"}</small>
+              <small>{single ? `${machineLabel(rider.classId)} · #${rider.number}` : rider.paint ? "Livery custom" : "Livery original"}</small>
             </span>
             <span className="gp-choice-check" aria-hidden="true">{active && <Check size={13} strokeWidth={3} />}</span>
           </button>
@@ -178,8 +179,8 @@ export function TrackGrid({ tracks, value, onSelect }: { tracks: TrackDisplay[];
 export function MachinePill({ classId }: { classId: RacingClass }) {
   return (
     <span className="gp-machine-pill">
-      <span className="gp-machine-dot" style={{ backgroundColor: classId === "motogp" ? "#ff4b24" : "#4b93ff" }} aria-hidden="true" />
-      {classId === "motogp" ? "Ducati MotoGP" : "Honda Moto3"}
+      <span className="gp-machine-dot" style={{ backgroundColor: { motogp: "#ff4b24", moto2: "#e1c450", moto3: "#4b93ff" }[classId] }} aria-hidden="true" />
+      {machineLabel(classId)}
     </span>
   );
 }

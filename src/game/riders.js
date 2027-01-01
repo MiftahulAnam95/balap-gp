@@ -3,8 +3,9 @@ import { normalizeClass } from './classes.js';
 
 /**
  * MotoGP memakai geometri Ducati & suit/helm Marc; paint mengubah warna livery
- * rider fiksi. Moto3 memakai Honda, suit/boots shared, helm Arai, dan tekstur
- * Veda sendiri tanpa recolor. Rival Quick Race selalu berasal dari kelas yang sama.
+ * rider fiksi. Moto2 memakai Kalex & Mario Aji; Moto3 memakai Honda & Veda.
+ * Kedua kelas memakai rig suit/boots dan helm Arai yang sama, tetapi atlas rider
+ * masing-masing berbeda. Rival Quick Race selalu berasal dari kelas yang sama.
  */
 export const RIDERS = [
   { id: 'marquez', name: 'Marc Márquez', number: 93, main: '#a50d08', accent: '#c0913a', paint: false, classId: 'motogp' },
@@ -15,11 +16,15 @@ export const RIDERS = [
   { id: 'kenzo', name: 'Kenzo Halim', number: 5, main: '#6a35c2', accent: '#e6e3ee', paint: true, classId: 'motogp' },
 ];
 
+export const MOTO2_RIDERS = [
+  { id: 'mario', name: 'Mario Aji', number: 64, main: '#b30716', accent: '#d6bd51', paint: false, classId: 'moto2' },
+];
+
 export const MOTO3_RIDERS = [
   { id: 'veda', name: 'Veda Ega Pratama', number: 9, main: '#b30716', accent: '#22529c', paint: false, classId: 'moto3' },
 ];
 
-export const ridersForClass = (classId) => normalizeClass(classId) === 'moto3' ? MOTO3_RIDERS : RIDERS;
+export const ridersForClass = (classId) => ({ motogp: RIDERS, moto2: MOTO2_RIDERS, moto3: MOTO3_RIDERS })[normalizeClass(classId)];
 export const findRider = (id, classId = 'motogp') => {
   const riders = ridersForClass(classId);
   return riders.find((r) => r.id === id) ?? riders[0];

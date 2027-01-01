@@ -1,7 +1,7 @@
 import { REPLAY_STRIDE, ReplaySystem, createReplaySample, writeReplaySample } from './replay.js';
 
 /**
- * Replay Quick Race: merekam seluruh motor (enam di MotoGP, satu di Moto3)
+ * Replay Quick Race: merekam seluruh motor (enam di MotoGP, satu di Moto2/Moto3)
  * dalam satu garis waktu, lalu memutarnya kembali setelah balapan selesai. Decoder, kamera TV, heli, gyro, chase,
  * helmet, dolly, dan mode foto dipakai ulang dari ReplaySystem Time Attack.
  *

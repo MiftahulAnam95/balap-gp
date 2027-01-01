@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { ArrowUp, ArrowDown, Flag, Gauge, Minus, Play, RotateCcw, Swords, Timer, Trophy } from "lucide-react";
 import type { Game } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
-import { classLabel } from "./game/classes.js";
+import { classLabel, machineLabel } from "./game/classes.js";
 import { raceSessionLabel } from "./game/raceConditions.js";
 import type { RaceRider } from "./game/race.js";
 import "./results.css";
@@ -133,7 +133,7 @@ export function RaceResults({ game, onRestart, onMenu }: { game: Game; onRestart
                 <span className="results-solo-number wide tnum">#{me.info.number}</span>
                 <div>
                   <strong className="wide">{me.info.name}</strong>
-                  <p>Honda Moto3 · Balapan solo selesai</p>
+                  <p>{machineLabel(game.classId)} · Balapan solo selesai</p>
                 </div>
               </div>
             ) : (

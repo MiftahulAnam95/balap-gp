@@ -103,10 +103,11 @@ test('subset Helm Cam mempertahankan skinning dan atlas suit, tanpa segitiga tor
   }
 });
 
-test('lensa kelas MotoGP dan Moto3 membingkai kedua tangan di atas grip', () => {
+test('lensa ketiga kelas membingkai kedua tangan di atas grip', () => {
   const sample = { x: 0, z: 0, course: 0, speed: 0, lean: 0, accel: 0, brake: 0, yawRate: 0 };
   for (const [classId, hand] of [
     ['motogp', new THREE.Vector3(0.24, 0.915, 0.55)],
+    ['moto2', new THREE.Vector3(0.23, 0.83, 0.44)],
     ['moto3', new THREE.Vector3(0.21, 0.76, 0.34)],
   ]) {
     const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.12, 4200);

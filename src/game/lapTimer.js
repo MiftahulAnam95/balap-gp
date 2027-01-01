@@ -8,12 +8,13 @@ import { normalizeClass } from './classes.js';
 import { normalizeCondition } from './raceConditions.js';
 
 export const CHECKPOINTS = 24;
-// Kunci Normal MotoGP/Moto3 sengaja tidak diubah agar rekor lama tetap terbaca.
+// Kunci MotoGP/Moto3 lama tidak diubah; Moto2 mendapat ruang rekor sendiri.
 // Wet dan Afternoon mendapat kunci sendiri supaya catatan waktu tidak tercampur.
 const recordKey = (id, classId, condition) => {
-  const base = normalizeClass(classId) === 'moto3'
-    ? `record-v1-${id}-moto3`
-    : (id === 'tanjung' ? 'tanjung-angin-record-v1' : `record-v1-${id}`);
+  const selected = normalizeClass(classId);
+  const base = selected === 'motogp'
+    ? (id === 'tanjung' ? 'tanjung-angin-record-v1' : `record-v1-${id}`)
+    : `record-v1-${id}-${selected}`;
   const weather = normalizeCondition(condition);
   return weather === 'day' ? base : `${base}-${weather}`;
 };
