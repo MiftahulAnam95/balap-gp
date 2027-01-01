@@ -189,6 +189,7 @@ export class Game {
     const condition = normalizeCondition(value);
     if (this.condition === condition) return;
     this.condition = condition;
+    this.audio.setCondition(condition);
     const preset = RACE_CONDITIONS[condition];
     this.sunDirection.fromArray(preset.sunDirection).normalize();
     this.sun.color.setHex(preset.sunColor);

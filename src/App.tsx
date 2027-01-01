@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize2, RotateCw, Smartphone } from "lucide-react";
 import { Game, type GameMode, type LapEvent, type Phase, type RaceEvent } from "./game/game.js";
 import { createPhotoFullscreenRecovery } from "./photoFullscreenRecovery.js";
+import { installedDisplayMode, needsMobileFullscreen } from "./mobileFullscreen.js";
 import { formatTime } from "./game/lapTimer.js";
 import { classLabel, type RacingClass } from "./game/classes.js";
 import { raceModeLabel, raceSessionLabel, type RaceCondition } from "./game/raceConditions.js";
@@ -78,9 +79,50 @@ function LandscapeGate() {
   );
 }
 
+function FullscreenGate({ available, failed, onEnter, onContinue, onMenu }: {
+  available: boolean;
+  failed: boolean;
+  onEnter: () => void;
+  onContinue: () => void;
+  onMenu: () => void;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus({ preventScroll: true }), [available]);
+  return (
+    <section role="dialog" aria-modal="true" aria-labelledby="fullscreen-title" aria-describedby="fullscreen-description"
+      className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-[#0c0f15]/95 px-[max(1rem,env(safe-area-inset-left))] py-[max(0.75rem,env(safe-area-inset-top))] text-center"
+      style={{ backgroundImage: "radial-gradient(65% 85% at 50% 0%, rgb(255 69 30 / 0.17), transparent 75%)" }}>
+      <div className="mx-auto my-auto flex w-full max-w-sm flex-col items-center rounded-2xl border border-paper/20 bg-[#141923]/95 px-5 py-4 shadow-2xl">
+        <BrandWordmark compact />
+        <div className="my-3 grid size-12 place-items-center rounded-xl border border-hot/50 bg-hot/15 text-hot">
+          <Maximize2 size={25} strokeWidth={2} aria-hidden="true" />
+        </div>
+        <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-hot">MOBILE LANDSCAPE</p>
+        <h1 id="fullscreen-title" className="wide mt-1 text-[clamp(1.2rem,4vh,1.8rem)] font-extrabold">Aktifkan layar penuh</h1>
+        <p id="fullscreen-description" className="mt-1.5 text-xs leading-relaxed text-mute">
+          Layar penuh diperlukan agar kontrol dan lintasan terlihat nyaman saat bermain.
+        </p>
+        {!available && <p role="status" className="mt-2 text-xs text-paper/75">Browser ini tidak mendukung layar penuh. Buka lewat Chrome atau instal aplikasi untuk pengalaman terbaik.</p>}
+        {failed && <p role="alert" className="mt-2 text-xs text-paper/75">Permintaan ditolak browser. Coba ketuk lagi atau buka game lewat Chrome.</p>}
+        {available && <button ref={first} type="button" onClick={onEnter}
+          className="mt-4 min-h-11 w-full rounded-xl bg-hot px-4 text-sm font-extrabold text-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper">
+          Masuk layar penuh
+        </button>}
+        {(!available || failed) && <button ref={available ? undefined : first} type="button" onClick={onContinue}
+          className="mt-2 min-h-10 w-full rounded-xl border border-paper/20 px-4 text-xs font-bold text-paper/80 focus-visible:outline-2 focus-visible:outline-paper">
+          Lanjutkan tanpa layar penuh
+        </button>}
+        <button type="button" onClick={onMenu} className="mt-2 min-h-9 px-4 text-xs font-semibold text-mute underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-paper">
+          Kembali ke menu
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   blocked: boolean;
-  onFullscreenGesture: (force?: boolean) => void;
+  onFullscreenGesture: (force?: boolean) => Promise<boolean>;
   onFullscreenExit: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -112,6 +154,18 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const raceRef = useRef(race);
   raceRef.current = race;
   const [fullscreenActive, setFullscreenActive] = useState(() => Boolean(document.fullscreenElement));
+  const [fullscreenError, setFullscreenError] = useState(false);
+  // Hanya browser yang menolak/tidak mendukung Fullscreen API boleh melewati gate.
+  const [allowWindowed, setAllowWindowed] = useState(false);
+  const interrupted = useRef<"running" | "replay" | null>(null);
+  const wasApiFullscreen = useRef(Boolean(document.fullscreenElement));
+  const installed = installedDisplayMode(window);
+  const immersive = fullscreenActive || installed;
+  const fullscreenAvailable = Boolean(document.fullscreenEnabled && !installed);
+  const fullscreenGateVisible = Boolean(game) && !blocked && needsMobileFullscreen({
+    mobile: isMobileDevice(), landscape: window.innerWidth > window.innerHeight,
+    immersive, phase, photo: Boolean(game?.photo), results: finish !== null, bypass: allowWindowed,
+  });
   const photoFullscreenRecovery = useRef<ReturnType<typeof createPhotoFullscreenRecovery> | null>(null);
   if (!photoFullscreenRecovery.current) {
     photoFullscreenRecovery.current = createPhotoFullscreenRecovery({
@@ -123,7 +177,17 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
 
   useEffect(() => {
     const syncFullscreen = () => {
-      setFullscreenActive(Boolean(document.fullscreenElement));
+      const active = Boolean(document.fullscreenElement);
+      // Android/Chrome bisa meninggalkan fullscreen lewat navigasi sistem;
+      // Game.onFs lalu menjeda balapan. Ingat bahwa pemain sedang berkendara
+      // agar tombol di gate melanjutkannya setelah fullscreen berhasil masuk.
+      if (wasApiFullscreen.current && !active && !document.hidden && isMobileDevice() && !isMobilePortrait()) {
+        const current = gameInstance.current;
+        if (current?.phase === "running") interrupted.current = "running";
+        else if (current?.phase === "replay" && current.replay.playing && !current.photo) interrupted.current = "replay";
+      }
+      wasApiFullscreen.current = active;
+      setFullscreenActive(active);
       photoFullscreenRecovery.current?.onChange();
     };
     document.addEventListener("fullscreenchange", syncFullscreen);
@@ -216,6 +280,38 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
     else if (game.phase === "replay") game.setReplayPlaying(false);
   }, [blocked, game]);
 
+  // Selama gate terbuka fisika/replay tidak boleh berjalan di belakang dialog.
+  // Masuk fullscreen dari tombol gate nanti memulihkan hanya sesi yang tadi aktif,
+  // bukan sesi yang memang dijeda manual oleh pemain.
+  useEffect(() => {
+    if (!game || !fullscreenGateVisible) return;
+    game.input.clear();
+    if (phase === "running") {
+      interrupted.current = "running";
+      game.pause();
+    } else if (phase === "replay" && game.replay.playing) {
+      interrupted.current = "replay";
+      game.setReplayPlaying(false);
+    }
+  }, [game, fullscreenGateVisible, phase]);
+
+  useEffect(() => {
+    if (!game) return;
+    if (phase === "menu" || (phase === "running" && finish !== null)) {
+      interrupted.current = null;
+      if (phase === "menu") {
+        setAllowWindowed(false);
+        setFullscreenError(false);
+      }
+      return;
+    }
+    if (blocked || !immersive || !interrupted.current) return;
+    const restore = interrupted.current;
+    interrupted.current = null;
+    if (restore === "running" && phase === "paused") game.resume();
+    else if (restore === "replay" && phase === "replay") game.setReplayPlaying(true);
+  }, [game, phase, blocked, immersive, finish]);
+
   useEffect(() => game?.setAuto(auto), [game, auto]);
 
   useEffect(() => savePrefs({ classId, riderIds, trackId, auto, muted, race }), [classId, riderIds, trackId, auto, muted, race]);
@@ -305,7 +401,26 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
       // Hormati pilihan keluar: rotasi berikutnya tidak boleh masuk lagi otomatis.
       onFullscreenExit();
       void document.exitFullscreen().catch(() => {});
-    } else onFullscreenGesture(true);
+    } else void onFullscreenGesture(true);
+  };
+  const enterFullscreenForPlay = () => {
+    setFullscreenError(false);
+    void onFullscreenGesture(true).then((entered) => {
+      if (!entered && !document.fullscreenElement && !installedDisplayMode(window)) setFullscreenError(true);
+    });
+  };
+  const continueWindowed = () => {
+    setAllowWindowed(true);
+    setFullscreenError(false);
+    const restore = interrupted.current;
+    interrupted.current = null;
+    if (restore === "running" && game?.phase === "paused") game.resume();
+    else if (restore === "replay" && game?.phase === "replay") game.setReplayPlaying(true);
+  };
+  const leaveFullscreenGate = () => {
+    interrupted.current = null;
+    setFullscreenError(false);
+    toMenu();
   };
 
   const settings = (
@@ -318,7 +433,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
       <div className="gp-settings-control-group">
         <span className="gp-settings-group-label">AUDIO & TAMPILAN</span>
         <Segmented label="Suara" options={[["Nyala", false], ["Mati", true]]} value={muted} onChange={(m) => game?.setMuted(m)} />
-        {document.fullscreenEnabled && (
+        {fullscreenAvailable && (
           <Segmented label="Layar penuh" options={[["Nyala", true], ["Mati", false]]} value={fullscreenActive} onChange={(on) => on !== fullscreenActive && fullscreen()} />
         )}
       </div>
@@ -335,7 +450,8 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const hasReplay = game?.hasReplay ?? false;
 
   return (
-    <main className="fixed inset-0" inert={blocked} aria-hidden={blocked}>
+    <>
+    <main className="fixed inset-0" inert={blocked || fullscreenGateVisible} aria-hidden={blocked || fullscreenGateVisible}>
       <canvas ref={canvas} className="block h-full w-full touch-none" aria-label="Game balap motor" />
 
       {!game && !error && (
@@ -390,7 +506,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           game={game}
           photo={game.photo}
           ref={replayOverlay}
-          fullscreenAvailable={document.fullscreenEnabled}
+          fullscreenAvailable={fullscreenAvailable}
           fullscreenActive={fullscreenActive}
           onToggleFullscreen={fullscreen}
           onPhotoDownload={() => photoFullscreenRecovery.current?.markDownload()}
@@ -401,7 +517,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
 
       {game && <TouchControls game={game} active={phase === "running" && !blocked && finish === null} />}
 
-      {game && phase === "running" && !fullscreenActive && document.fullscreenEnabled && !toast && finish === null && (
+      {game && phase === "running" && !fullscreenActive && fullscreenAvailable && !fullscreenGateVisible && !toast && finish === null && (
         <button
           type="button"
           onClick={fullscreen}
@@ -459,7 +575,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           active={!blocked}
           muted={muted}
           onToggleMute={() => game.setMuted(!muted)}
-          fullscreenAvailable={document.fullscreenEnabled}
+          fullscreenAvailable={fullscreenAvailable}
           fullscreenActive={fullscreenActive}
           onToggleFullscreen={fullscreen}
           settings={settings}
@@ -513,6 +629,14 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
         </Panel>
       )}
     </main>
+    {fullscreenGateVisible && <FullscreenGate
+      available={fullscreenAvailable}
+      failed={fullscreenError}
+      onEnter={enterFullscreenForPlay}
+      onContinue={continueWindowed}
+      onMenu={leaveFullscreenGate}
+    />}
+    </>
   );
 }
 
@@ -541,11 +665,14 @@ export default function App() {
 
   // Browser yang menolak upaya otomatis boleh dicoba lagi langsung dari klik Mulai/
   // Lanjutkan. Tombol manual tetap dapat dipakai meski sebelumnya pemain keluar.
-  const onFullscreenGesture = useCallback((force = false) => {
+  const onFullscreenGesture = useCallback((force = false): Promise<boolean> => {
     if (force) manualFullscreenOff.current = false;
-    if (manualFullscreenOff.current || (!force && (isMobilePortrait() || !fullscreenRetry.current))) return;
+    if (manualFullscreenOff.current || (!force && (isMobilePortrait() || !fullscreenRetry.current))) return Promise.resolve(false);
     fullscreenRetry.current = false;
-    void requestGameFullscreen().then((entered) => { fullscreenRetry.current = !entered; });
+    return requestGameFullscreen().then((entered) => {
+      fullscreenRetry.current = !entered;
+      return entered;
+    });
   }, []);
   const onFullscreenExit = useCallback(() => {
     manualFullscreenOff.current = true;
