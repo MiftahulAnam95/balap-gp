@@ -209,7 +209,7 @@ export function Hud({
 
   const ticks = Array.from({ length: 10 }, (_, i) => i * 2);
   return (
-    <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${hasReplay ? "hud-has-replay" : ""} ${replaying ? "replay-hud" : ""} ${replaying && game.replay.isRaceReplay ? "race-replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
+    <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${replaying ? "replay-hud" : ""} ${replaying && game.replay.isRaceReplay ? "race-replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
       {/* Kiri atas: lap */}
       <div className={`absolute left-[1.8em] top-[1.6em] ${paused || replaying ? "invisible" : ""}`}>
         <div className="slab w-[13em] px-[1.1em] pb-[0.9em] pt-[0.8em]">
@@ -290,7 +290,7 @@ export function Hud({
         Salah arah
       </div>
 
-      {/* Di landscape ponsel, peta berada di atas tombol belok; replay memakai tata letak sendiri. */}
+      {/* Di landscape ponsel, peta berada di atas tombol belok kiri; replay memakai tata letak sendiri. */}
       <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
         <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ? game.race.riders.length - 1 : 0} />
       </div>
