@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowRight, Flag, Maximize2, Minimize2, SlidersHorizontal, Timer, Users, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, Flag, SlidersHorizontal, Timer, Users, Volume2, VolumeX } from "lucide-react";
+import { FullscreenButton } from "../FullscreenButton";
 import { raceModeLabel, type RaceCondition } from "../game/raceConditions.js";
 import { formatTime, loadRecord } from "../game/lapTimer.js";
 import { ridersForClass } from "../game/riders.js";
@@ -20,6 +21,7 @@ type MainMenuProps = SetupProps & {
   onToggleMute: () => void;
   fullscreenAvailable: boolean;
   fullscreenActive: boolean;
+  fullscreenInstalled: boolean;
   onToggleFullscreen: () => void;
   settings: ReactNode;
   race: RaceOptions;
@@ -37,6 +39,7 @@ export function MainMenu({
   onToggleMute,
   fullscreenAvailable,
   fullscreenActive,
+  fullscreenInstalled,
   onToggleFullscreen,
   settings,
   race,
@@ -56,6 +59,13 @@ export function MainMenu({
   const track = useMemo(() => trackPreview(setup.trackId), [setup.trackId]);
   const record = useMemo(() => loadRecord(setup.trackId, setup.classId), [setup.trackId, setup.classId]);
   const solo = ridersForClass(setup.classId).length === 1;
+  const fullscreenButton = <FullscreenButton
+    available={fullscreenAvailable}
+    active={fullscreenActive}
+    installed={fullscreenInstalled}
+    onToggle={onToggleFullscreen}
+    className="gp-icon-button disabled:cursor-not-allowed disabled:opacity-70"
+  />;
 
   const open = (next: Screen) => {
     lastScreen.current = screen;
@@ -114,18 +124,7 @@ export function MainMenu({
               <button type="button" onClick={onToggleMute} aria-label={muted ? "Nyalakan suara" : "Matikan suara"} aria-pressed={!muted} title={muted ? "Nyalakan suara" : "Matikan suara"} className="gp-icon-button">
                 {muted ? <VolumeX size={17} strokeWidth={2} aria-hidden="true" /> : <Volume2 size={17} strokeWidth={2} aria-hidden="true" />}
               </button>
-              {fullscreenAvailable && (
-                <button
-                  type="button"
-                  onClick={onToggleFullscreen}
-                  aria-label={fullscreenActive ? "Keluar layar penuh" : "Aktifkan layar penuh"}
-                  aria-pressed={fullscreenActive}
-                  title={fullscreenActive ? "Keluar layar penuh" : "Aktifkan layar penuh"}
-                  className="gp-icon-button"
-                >
-                  {fullscreenActive ? <Minimize2 size={17} strokeWidth={2} aria-hidden="true" /> : <Maximize2 size={17} strokeWidth={2} aria-hidden="true" />}
-                </button>
-              )}
+              {fullscreenButton}
             </div>
           </header>
 
@@ -221,6 +220,7 @@ export function MainMenu({
               title="Time Attack"
               description="Pilih motor, rider, sirkuit, dan kondisi lintasan. Catat waktu lap terbaikmu."
               onBack={() => open("home")}
+              actions={fullscreenButton}
             />
             <TimeAttackSetup
               {...setup}
@@ -237,6 +237,7 @@ export function MainMenu({
               title="Quick Race"
               description={solo ? `${rider.name} di P1. Selesaikan balapan solo di lintasan.` : "Pilih posisi start dan tantang lima rider AI."}
               onBack={() => open("home")}
+              actions={fullscreenButton}
             />
             <TimeAttackSetup {...setup} condition={condition} onCondition={onCondition} onStart={() => onStartRace(condition)} startLabel={condition === "day" ? "Ke grid start" : `Mulai ${raceModeLabel(condition)}`} raceOptionsPlacement="after-class" extra={<RaceOptionsForm value={race} onChange={onRaceOptions} classId={setup.classId} index="02" />} />
           </>
@@ -248,6 +249,7 @@ export function MainMenu({
               title="Multiplayer"
               description="Balapan online antar pemain."
               onBack={() => open("home")}
+              actions={fullscreenButton}
             />
             <div className="gp-setup-scroll">
               <div className="gp-coming-soon" role="status">
@@ -265,6 +267,7 @@ export function MainMenu({
               title="Pengaturan"
               description="Sesuaikan transmisi, audio, tampilan, dan kontrol."
               onBack={() => open("home")}
+              actions={fullscreenButton}
             />
             <div className="gp-setup-scroll gp-settings-content">
               <div className="gp-settings-stack">{settings}</div>

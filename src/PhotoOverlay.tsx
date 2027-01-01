@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type Ref } from "react";
-import { ArrowLeft, Download, Grid3x3, Maximize2, Minimize2, MoveHorizontal, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, Download, Grid3x3, MoveHorizontal, RotateCcw, X } from "lucide-react";
+import { FullscreenButton } from "./FullscreenButton";
 import type { Game } from "./game/game.js";
 import { MAX_ZOOM, MIN_ZOOM, type PhotoMode } from "./game/photoMode.js";
 import { syncRange, type ReplayOverlayHandle } from "./ReplayOverlay";
@@ -10,11 +11,12 @@ type PhotoProps = {
   ref: Ref<ReplayOverlayHandle>;
   fullscreenAvailable: boolean;
   fullscreenActive: boolean;
+  fullscreenInstalled: boolean;
   onToggleFullscreen: () => void;
   onPhotoDownload: () => void;
 };
 
-export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreenActive, onToggleFullscreen, onPhotoDownload }: PhotoProps) {
+export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreenActive, fullscreenInstalled, onToggleFullscreen, onPhotoDownload }: PhotoProps) {
   const stage = useRef<HTMLDivElement>(null);
   const slider = useRef<HTMLInputElement>(null);
   const readout = useRef<HTMLOutputElement>(null);
@@ -188,17 +190,12 @@ export function PhotoOverlay({ game, photo, ref, fullscreenAvailable, fullscreen
             }}>
               <RotateCcw size={17} />
             </button>
-            {fullscreenAvailable && (
-              <button
-                type="button"
-                aria-label={fullscreenActive ? "Keluar layar penuh" : "Kembali ke layar penuh"}
-                title={fullscreenActive ? "Keluar layar penuh" : "Kembali ke layar penuh"}
-                aria-pressed={fullscreenActive}
-                onClick={onToggleFullscreen}
-              >
-                {fullscreenActive ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-              </button>
-            )}
+            <FullscreenButton
+              available={fullscreenAvailable}
+              active={fullscreenActive}
+              installed={fullscreenInstalled}
+              onToggle={onToggleFullscreen}
+            />
             {saved && (
               <button ref={previewTrigger} type="button" onClick={() => setPreview(true)} aria-label="Pratinjau foto" title="Pratinjau foto">
                 <img src={saved} alt="" className="h-7 w-8 rounded-sm object-cover" />

@@ -63,7 +63,7 @@
   cursor: pointer;
   transition: background 170ms ease, border-color 170ms ease, transform 170ms ease;
 }
-.gp-icon-button:hover, .gp-pill-button:hover, .gp-back-button:hover { border-color: rgb(244 242 236 / 0.65); background: var(--gp-surface-hover); }
+.gp-icon-button:not(:disabled):hover, .gp-pill-button:hover, .gp-back-button:hover { border-color: rgb(244 242 236 / 0.65); background: var(--gp-surface-hover); }
 .gp-icon-button { width: 40px; height: 40px; border-radius: 11px; }
 .gp-pill-button { height: 40px; gap: 8px; padding: 0 14px; border-radius: 11px; font-size: 12px; font-weight: 740; }
 .gp-home-shell button:focus-visible, .gp-setup-panel button:focus-visible, .gp-setup-panel a:focus-visible { outline: 2px solid var(--gp-accent); outline-offset: 3px; }
@@ -112,6 +112,7 @@
 
 .gp-panel-header { flex-shrink: 0; margin-bottom: 0.85rem; }
 .gp-panel-topbar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.65rem; }
+.gp-panel-actions { display: flex; align-items: center; margin-left: auto; }
 .gp-back-button { height: 32px; gap: 7px; padding: 0 10px; border-radius: 9px; font-size: 11px; font-weight: 740; }
 .gp-panel-intro { display: flex; flex-direction: column; }
 .gp-panel-eyebrow { display: flex; align-items: center; justify-content: space-between; gap: 0.7rem; }
@@ -287,6 +288,7 @@
   .gp-panel-header { margin-bottom: 7px; }
   .gp-panel-brand { display: none; }
   .gp-panel-topbar { margin-bottom: 4px; }
+  .gp-panel-actions .gp-icon-button { width: 28px; height: 28px; }
   .gp-back-button { height: 28px; padding: 0 8px; border-radius: 7px; font-size: 10px; }
   .gp-panel-title { margin-top: 2px; font-size: 21px; }
   .gp-panel-description { display: none; }
