@@ -13,6 +13,13 @@ import { normalizeClass } from './classes.js';
 const G = 9.81;
 const MASS = 235; // motor + pembalap (kg)
 const REAR_RADIUS = 0.335;
+const WHEELBASE = 1.44;
+const CG_HEIGHT = 0.52; // tinggi pusat massa; transfer = a * tinggi / (g * wheelbase)
+const STATIC_FRONT_LOAD = 0.52; // bagian berat yang ditopang ban depan saat tegak
+// Kapasitas longitudinal per poros untuk beban normal penuh (m/s²). Saat
+// menikung, sisa kapasitas masing-masing ban berkurang bersama grip lateral.
+const FRONT_TIRE_GRIP = 16.8;
+const REAR_TIRE_GRIP = 18.8;
 export const RPM_IDLE = 4200;
 export const RPM_LIMIT = 18000;
 export const RPM_MAX = 19000;
@@ -82,16 +89,40 @@ const MOTO3_GEAR_TOP = [0, 80, 108, 135, 155, 170, 181].map((k) => k / 3.6);
 const MOTO2_GEAR_TOP = [0, 105, 146, 190, 235, 278, 326].map((k) => k / 3.6);
 export const TOP_SPEED_KMH = Object.freeze({ motogp: 350, moto2: 308, moto3: 175 });
 const PROFILES = {
-  motogp: { mass: MASS, rearRadius: REAR_RADIUS, gearTop: GEAR_TOP, torque: PEAK_TORQUE, drag: DRAG, maxLean: MAX_LEAN },
+  motogp: { mass: MASS, rearRadius: REAR_RADIUS, gearTop: GEAR_TOP, torque: PEAK_TORQUE, drag: DRAG, maxLean: MAX_LEAN, engineLoss: 1 },
   moto2: {
     mass: 215, rearRadius: 0.32, gearTop: MOTO2_GEAR_TOP,
-    torque: PEAK_TORQUE * (120000 / PEAK_POWER), drag: 0.17, maxLean: (61 * Math.PI) / 180,
+    torque: PEAK_TORQUE * (120000 / PEAK_POWER), drag: 0.17, maxLean: (61 * Math.PI) / 180, engineLoss: 0.75,
   },
   moto3: {
     mass: 160, rearRadius: 0.297, gearTop: MOTO3_GEAR_TOP,
-    torque: PEAK_TORQUE * (32000 / PEAK_POWER), drag: DRAG * 1.22, maxLean: (58 * Math.PI) / 180,
+    torque: PEAK_TORQUE * (32000 / PEAK_POWER), drag: DRAG * 1.22, maxLean: (58 * Math.PI) / 180, engineLoss: 0.38,
   },
 };
+
+/** Hambatan torsi mesin melalui gigi yang sedang terhubung (m/s², gas tertutup).
+ * RPM roda yang terhubung ke mesin, bukan RPM idle ketika kopling slip di grid,
+ * menentukan pumping loss. Rasio gigi = omega mesin / omega roda, jadi gigi
+ * rendah memperbesar gaya pengereman di ban. Kopling melepasnya saat nyaris diam.
+ */
+function engineBrakeFor(profile, gear, v) {
+  if (v <= 0) return 0;
+  const wheelRpm = (v / profile.gearTop[gear]) * RPM_LIMIT;
+  const rpmN = clamp(wheelRpm / RPM_LIMIT, 0, 1);
+  const lossTorque = (9 + 30 * rpmN * rpmN) * profile.engineLoss; // Nm di crankshaft
+  const ratio = (RPM_LIMIT * Math.PI / 30) * profile.rearRadius / profile.gearTop[gear];
+  // Di kecepatan sangat rendah anti-stall/slipper clutch melepas torsi balik
+  // bertahap agar gigi satu tidak mengerem seperti rem depan ketika motor
+  // melintasi area pelan (penting untuk Moto3 dan pit/runoff).
+  const coupling = smooth(wheelRpm, RPM_IDLE * 0.55, RPM_IDLE * 1.1) * smooth(v, 2, 13);
+  return Math.min(3.6, lossTorque * ratio / (profile.rearRadius * profile.mass)) * coupling;
+}
+
+/** Estimasi engine brake untuk perencanaan titik rem AI; traksi, kopling saat
+ * pindah gigi, dan throttle ditangani tersendiri oleh BikePhysics.step(). */
+export function engineBrakeDecel(v, gear = 1, classId = 'motogp') {
+  return engineBrakeFor(PROFILES[classId] ?? PROFILES.motogp, clamp(gear, 1, GEAR_COUNT), v);
+}
 
 // ---- Model ringkas untuk AI (lihat ai.js) -------------------------------------------------
 // AI memakai fisika yang sama dengan pemain, jadi ia perlu tahu kemampuan motornya untuk
@@ -178,6 +209,8 @@ export class BikePhysics {
     this.accel = 0;
     this.latAccel = 0;
     this.yawRate = 0;
+    this.engineDrag = 0; // deselerasi mesin terfilter (m/s²), bukan animasi
+    this.frontLoad = STATIC_FRONT_LOAD; // distribusi beban ban; belakang = 1 - frontLoad
     this.suspF = 0;
     this.suspFv = 0;
     this.suspR = 0;
@@ -239,7 +272,9 @@ export class BikePhysics {
 
   updateThrottle(dt, throttle = 0) {
     const target = clamp(throttle, 0, 1);
-    this.throttle = approach(this.throttle, target, dt * (target > this.throttle ? 4.5 : 9));
+    // Katup menutup lebih cepat dari bukaan: roll-off mengawali engine brake
+    // sebelum titik pengereman, namun torsi mesin masih dibangun bertahap.
+    this.throttle = approach(this.throttle, target, dt * (target > this.throttle ? 4.5 : 12.5));
   }
 
   updateRpm(dt) {
@@ -276,13 +311,6 @@ export class BikePhysics {
     const offLeanTarget = leanCap !== null ? 1 : 0;
     const offLeanRate = offLeanTarget > this.offLean ? 2.1 : 4.5;
     this.offLean += (offLeanTarget - this.offLean) * (1 - Math.exp(-dt * offLeanRate));
-
-    // ---- Selip ban belakang saat hard braking ----
-    // Rem keras di kecepatan tinggi bisa membuat ban belakang mengunci/selip:
-    // buritan oleng sedikit ("geol-geol"). rearSlide 0..1 naik cepat saat rem keras,
-    // turun pelan saat rem dilepas.
-    const slideTarget = clamp((this.brakeF - 0.5) / 0.5, 0, 1) * clamp((v - 14) / 20, 0, 1);
-    this.rearSlide += (slideTarget - this.rearSlide) * (1 - Math.exp(-dt * (slideTarget > this.rearSlide ? 6 : 2.4)));
 
     // ---- Input keyboard (0/1) dihaluskan jadi input analog ----
     this.updateThrottle(dt, input.throttle);
@@ -348,6 +376,10 @@ export class BikePhysics {
       smooth(-this.lean * target, 0, 0.1),
     );
     let wn = (9.4 - 2.5 * speedN) / TURN_RESPONSE_WEIGHT;
+    // Gyroscopic roll inertia: saat cepat, turn-in dari tegak sedikit lebih
+    // bertahap; kecepatan roll dan target apex tetap ditentukan fisika, bukan
+    // lag tambahan pada model 3D. Pick-up/chicane tidak dibuat terlalu lambat.
+    wn *= 1 - 0.075 * (1 - pickup) * smooth(v, 14, 50);
     wn *= 1 - 0.18 * brakeLoad;
     // Gas di exit sedikit menahan pick-up agar bobot motor tidak terasa tersentak;
     // saat masuk tikungan berikutnya pegas kembali ke respons turn-in biasa.
@@ -373,10 +405,15 @@ export class BikePhysics {
     if (this.rearSlide > 0.01) yaw += Math.sin(this.time * 10.5) * 0.06 * this.rearSlide;
     const yawCap = v / MIN_RADIUS;
     yaw = clamp(yaw, -yawCap, yawCap);
-    lat = yaw * v;
+    // Yaw punya inersia tersendiri dari roll: ban membangun gaya lateral dan
+    // massa motor berubah arah dalam puluhan milidetik, bukan berputar seketika
+    // begitu lean bergeser. Nilai inilah yang mengintegrasikan jalur pemain/AI.
+    this.yawRate = v > 0.3
+      ? clamp(this.yawRate + (yaw - this.yawRate) * (1 - Math.exp(-dt * (23 - 4 * speedN))), -yawCap, yawCap)
+      : 0;
+    lat = this.yawRate * v;
     this.latAccel = lat;
-    this.yawRate = yaw;
-    this.course -= yaw * dt;
+    this.course -= this.yawRate * dt;
     const gripUse = clamp(Math.abs(lat) / latMax, 0, 1);
     const gripLeft = Math.sqrt(1 - 0.86 * gripUse * gripUse);
 
@@ -395,24 +432,37 @@ export class BikePhysics {
       const torque = profile.torque * torqueCurve(Math.max(this.rpm, wheelRpm));
       drive = (this.throttle * torque * ratio * 0.95) / profile.rearRadius / profile.mass;
     }
-    // Batas traksi + anti-wheelie; saat rebah, traksi yang tersisa untuk gas berkurang.
-    const traction = 10.4 * mu * gripLeft;
+    // Perpindahan beban dari percepatan tick sebelumnya membagi grip F/R.
+    // Gas memakai ban belakang, rem depan memakai ban depan; engine braking
+    // dan rem belakang BERSAMA-SAMA memakai sisa grip ban belakang. Semakin
+    // miring, semakin kecil anggaran longitudinal pada kedua ban.
+    const frontGrip = FRONT_TIRE_GRIP * mu * this.frontLoad * gripLeft;
+    const rearGrip = REAR_TIRE_GRIP * mu * (1 - this.frontLoad) * gripLeft;
+    const traction = Math.min(10.4 * mu * gripLeft, rearGrip);
     const excess = Math.max(0, drive - traction);
     const spinTarget = clamp(excess / 9, 0, 1) * (0.35 + 0.65 * gripUse);
     this.wheelspin += (spinTarget - this.wheelspin) * (1 - Math.exp(-dt * 8));
     drive = Math.min(drive, traction);
 
-    const closed = 1 - this.throttle;
-    const engineBrake = closed * (0.5 + 2.4 * clamp(wheelRpm / RPM_LIMIT, 0, 1)) * (1.25 - 0.1 * this.gear);
+    // Saat pindah gigi slipper clutch melepas sebagian torsi balik, bukan
+    // memutus engine brake seluruhnya lalu menyentaknya kembali.
+    const clutch = this.shiftTimer > 0 ? 0.8 : 1;
+    // Slipper clutch sedikit melepas torsi balik ketika ban belakang sudah
+    // banyak menahan gaya lateral, supaya lepas gas di apex tidak mengunci ban.
+    const engineTarget = (1 - this.throttle) * clutch * (1 - 0.3 * gripUse * gripUse)
+      * engineBrakeFor(profile, this.gear, v);
+    this.engineDrag += (engineTarget - this.engineDrag)
+      * (1 - Math.exp(-dt * (engineTarget < this.engineDrag ? 12 : 8)));
     const upright = 1 + 0.55 * brakeLoad; // pembalap bangun saat mengerem = rem angin
     const aero = (profile.drag * upright * v * v * (1 - DRAFT_GAIN * this.draft)) / profile.mass;
     const rolling = 0.18 + v * 0.002;
     const scrub = 0.6 * gripUse * gripUse;
-    // Rem depan (tombol rem utama ikut memberi sedikit rem belakang) + rem belakang.
-    const front = this.brakeF * 10.2 * mu * (0.45 + 0.55 * gripLeft);
-    const rear = this.brakeR * 4.3 * mu * (0.4 + 0.6 * gripLeft) * (1 - 0.6 * this.brakeF);
+    const front = Math.min(this.brakeF * 10.2 * mu * (0.45 + 0.55 * gripLeft), frontGrip);
+    const rearBrake = this.brakeR * 4.3 * mu * (0.4 + 0.6 * gripLeft) * (1 - 0.6 * this.brakeF);
+    const rearDemand = this.engineDrag + rearBrake;
+    const rear = Math.min(rearDemand, rearGrip);
     const offDrag = surf.drag * clamp(v / 22, 0, 1.7);
-    const resist = (v > 0.4 ? engineBrake : 0) + aero + rolling + scrub + offDrag + front + rear;
+    const resist = aero + rolling + scrub + offDrag + front + rear;
 
     let nv = v + (drive - resist) * dt;
     if (nv < 0) nv = 0;
@@ -422,6 +472,17 @@ export class BikePhysics {
     const accel = (nv - v) / dt;
     this.v = nv;
     this.accel += (accel - this.accel) * (1 - Math.exp(-dt * 14));
+    // Percepatan memindahkan gaya normal lewat tinggi pusat massa dan wheelbase;
+    // filter percepatan di atas meredam sentakan input dan ganti gigi. Beban yang
+    // sama menggerakkan suspensi SEKARANG dan membatasi grip pada tick berikutnya.
+    this.frontLoad = clamp(STATIC_FRONT_LOAD - this.accel * CG_HEIGHT / (G * WHEELBASE), 0.12, 0.9);
+    // Rear-slide berasal dari ban belakang yang kekurangan grip dan terangkat
+    // saat pengereman keras, bukan sekadar dari tombol rem depan.
+    const rearOver = Math.max(0, rearDemand - rearGrip) / Math.max(0.7, rearGrip);
+    const lift = this.brakeF * clamp((this.frontLoad - 0.65) / 0.25, 0, 1);
+    const slideTarget = clamp(0.35 * lift + 0.7 * rearOver, 0, 1) * clamp((v - 14) / 20, 0, 1);
+    this.rearSlide += (slideTarget - this.rearSlide)
+      * (1 - Math.exp(-dt * (slideTarget > this.rearSlide ? 6 : 2.4)));
 
     // ---- Slip belakang: buritan sedikit melebar saat gas/rem belakang berlebih ----
     const side = Math.sign(this.lean) * clamp(Math.abs(this.lean) * 2, 0, 1);
@@ -637,9 +698,14 @@ export class BikePhysics {
     const bumpR = a * (Math.sin(s2 * 0.9) * 0.45 + Math.sin(s2 * 2.3 + 1.7) * 0.35 + Math.sin(s2 * 0.31) * 0.6);
     const load = Math.hypot(G, lat) / G - 1; // beban tambahan saat menikung
     const acc = this.accel / G;
-    // Kompresi positif (meter): rem menekan depan, gas menekan belakang.
-    const tF = clamp(-acc * 0.052 + load * 0.016 + bumpF * 0.012, -0.045, 0.075);
-    const tR = clamp(acc * 0.034 + load * 0.018 + bumpR * 0.012, -0.045, 0.06);
+    const transfer = this.frontLoad - STATIC_FRONT_LOAD;
+    // Spring F/R merasakan pembagian gaya normal YANG SAMA dengan batas traksi.
+    // Rem menekan fork dan melepas belakang; gas melakukan kebalikannya. Gaya
+    // menikung menekan keduanya menurut beban masing-masing, bukan sama rata.
+    const tF = clamp(transfer * 0.16 + load * 0.016 * this.frontLoad / STATIC_FRONT_LOAD
+      + bumpF * 0.012, -0.045, 0.075);
+    const tR = clamp(-transfer * 0.105 + load * 0.018 * (1 - this.frontLoad) / (1 - STATIC_FRONT_LOAD)
+      + bumpR * 0.012, -0.045, 0.06);
     const kS = 330;
     const cS = 23;
     this.suspFv += (kS * (tF - this.suspF) - cS * this.suspFv) * dt;
