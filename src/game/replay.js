@@ -66,7 +66,7 @@ function clearView(track, cam, s) {
     const height = cam.y + (0.75 - cam.y) * f;
     // Papan pembatas 1,1 m; jauh di luar pembatas ada pepohonan.
     if (beyond > -0.1 && ((side.visible[i] && height < 1.3) || beyond > 4)) return false;
-    if (pit && pit.wall[i] && Math.abs(d + 11.1) < 0.45 && height < 1.3) return false;
+    if (pit && pit.wall[i] && Math.abs(d - pit.wallCenter) < 0.45 && height < 1.3) return false;
   }
   return true;
 }
@@ -132,7 +132,7 @@ function buildTvCameras(track) {
     const iOut = Math.floor(sOut / ds) % N;
     const minOff = 7 + sdOut.kerb[iOut] + Math.min(sdOut.runoff[iOut], 11.5) + 2.4;
     let off = Math.min(sdOut.wall[iOut] - 1.8, Math.max(13.5, minOff));
-    if (pit && outSideIdx === 0 && pit.active[iOut]) {
+    if (pit && sdOut.dir === pit.side && pit.active[iOut]) {
       off = Math.max(off, Math.abs(pit.out[iOut]) + 1.5);
     }
     addCam(sOut, sdOut.dir * off, idx % 3 === 0 ? 4.6 : 3.5, 'TOWER CAM', 0.92);
@@ -160,7 +160,7 @@ function buildTvCameras(track) {
           const high = extras.length % 2 === 1;
           if (pit && pit.wall[k] && q % 2 === 1) {
             // Kamera di atas menara pitwall menghadap trek lurus utama
-            d = -11.1;
+            d = pit.wallCenter;
             y = 3.6;
           } else {
             // Pilih sisi dalam tikungan berikutnya supaya tidak terhalang papan jarak pengereman (50-200m)

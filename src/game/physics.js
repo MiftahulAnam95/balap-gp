@@ -570,21 +570,22 @@ export class BikePhysics {
         }
         const nx = cap.tx * eAlong - cap.tz * eAcross;
         const nz = cap.tz * eAlong + cap.tx * eAcross;
-        this.pushWall(dt, -1, over, null, { nx, nz, heading: Math.atan2(nz, -nx) });
+        this.pushWall(dt, pit.side, over, null, { nx, nz, heading: Math.atan2(nz, -nx) });
       }
     }
 
     // Dinding pemisah (pitwall) antara lintasan utama dan jalan pitlane.
     if (pit && pit.wall[loc.i]) {
-      const wIn = pit.wallIn[loc.i];
-      const wOut = pit.wallOut[loc.i];
-      const wMid = (wIn + wOut) * 0.5;
-      if (this.prevD >= wMid) {
-        const minD = wIn + 0.72;
-        if (loc.d < minD) this.pushWall(dt, -1, minD - loc.d, minD);
+      const wIn = pit.side * pit.wallIn[loc.i];
+      const wOut = pit.side * pit.wallOut[loc.i];
+      // Ukur menjauhi garis tengah, bukan mengasumsikan sisi kiri (d negatif).
+      const lateral = pit.side * loc.d;
+      if (pit.side * this.prevD <= (wIn + wOut) * 0.5) {
+        const limit = wIn - 0.72;
+        if (lateral > limit) this.pushWall(dt, pit.side, lateral - limit, pit.side * limit);
       } else {
-        const maxD = wOut - 0.72;
-        if (loc.d > maxD) this.pushWall(dt, 1, loc.d - maxD, maxD);
+        const limit = wOut + 0.72;
+        if (lateral < limit) this.pushWall(dt, -pit.side, limit - lateral, pit.side * limit);
       }
     }
   }

@@ -30,13 +30,18 @@ test('kamera chase tidak masuk dinding pitwall atau pagar luar ketika motor reba
     // Pagar luar di depan garasi memang sengaja terbuka. Ambil ruas lurus lain
     // yang benar-benar memiliki pagar pada kedua sisi.
     const outerI = Array.from({ length: track.N }, (_, n) => n).find((n) =>
-      !track.pit.active[n] && Math.abs(track.k[n]) < 0.0006 &&
+      !track.pit.active[n] &&
+      !track.pit.active[(n + 20) % track.N] && !track.pit.active[(n + track.N - 20) % track.N] &&
+      Math.abs(track.k[n]) < 0.0006 &&
       track.sides.every((sd) => [n, (n + 1) % track.N, (n + 2) % track.N].every((q) => sd.visible[q])));
     assert.notEqual(outerI, undefined, `${id}: ruas pagar luar tersedia`);
     const outerS = outerI * track.ds;
+    const D = track.pit.side;
     const cases = [
-      ['sisi trek pitwall', s, track.pit.wallIn[i] + 0.77, -1.1, 'min', (loc) => track.pit.wallIn[loc.i]],
-      ['sisi jalan pit', s, track.pit.wallOut[i] - 0.77, 1.1, 'max', (loc) => track.pit.wallOut[loc.i]],
+      ['sisi trek pitwall', s, track.pit.wallIn[i] - D * 0.77, D * 1.1,
+        D < 0 ? 'min' : 'max', (loc) => track.pit.wallIn[loc.i]],
+      ['sisi jalan pit', s, track.pit.wallOut[i] + D * 0.77, -D * 1.1,
+        D < 0 ? 'max' : 'min', (loc) => track.pit.wallOut[loc.i]],
       ['pagar sisi luar kiri', outerS, -track.sides[0].wall[outerI] + 0.77, -1.1, 'min', (loc) => -track.sides[0].wall[loc.i]],
       ['pagar sisi luar kanan', outerS, track.sides[1].wall[outerI] - 0.77, 1.1, 'max', (loc) => track.sides[1].wall[loc.i]],
     ];
@@ -113,9 +118,10 @@ test('kamera tetap mulus saat motor bergerak dan terus bersentuhan dengan pitwal
     const bikePhysics = new BikePhysics(track);
     const s = (track.pit.sGar0 + track.pit.sGar1) / 2;
     const i = Math.floor((s % track.length) / track.ds) % track.N;
-    bikePhysics.placeAt(s, track.pit.wallIn[i] + 0.77);
+    const D = track.pit.side;
+    bikePhysics.placeAt(s, track.pit.wallIn[i] - D * 0.77);
     bikePhysics.v = 18;
-    bikePhysics.lean = -0.65;
+    bikePhysics.lean = D * 0.65;
     const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.12, 4200);
     const rig = new CameraRig(camera);
     rig.setTrack(track, null);
@@ -124,14 +130,14 @@ test('kamera tetap mulus saat motor bergerak dan terus bersentuhan dengan pitwal
     let wallFrames = 0;
     const last = new THREE.Vector3();
     for (let k = 0; k < 600; k++) {
-      bikePhysics.step(1 / 120, { throttle: 0.25, brake: 0, rearBrake: 0, steer: -0.65 });
+      bikePhysics.step(1 / 120, { throttle: 0.25, brake: 0, rearBrake: 0, steer: D * 0.65 });
       if (k % 2 === 0) continue;
       const p = bikePhysics;
       rig.update(dt, { x: p.x, z: p.z, s: p.loc.s, course: p.course, speed: p.v, lean: p.lean,
         brake: p.brakeF, accel: p.accel, yawRate: p.yawRate }, bike);
       const loc = track.locate(camera.position.x, camera.position.z, p.loc.i, {});
       if (track.pit.wall[loc.i]) {
-        minGap = Math.min(minGap, loc.d - track.pit.wallIn[loc.i]);
+        minGap = Math.min(minGap, (track.pit.wallIn[loc.i] - loc.d) * D);
         wallFrames++;
       }
       if (k > 1) maxJump = Math.max(maxJump, camera.position.distanceTo(last));

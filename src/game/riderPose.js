@@ -90,14 +90,77 @@ export function standingWheelieAmount(pitch = 0) {
 }
 
 /**
+ * Filter pegas kritis untuk pulang dari wheelie. Sudut motor sudah halus, tetapi
+ * perpindahan posisi pinggul/bahu/helm dalam ~0,2 dtk setelah roda menyentuh
+ * tanah terasa mendadak. Kecepatan pose ikut disimpan agar tidak patah di titik
+ * balik; rumus analitik stabil pada 30/60/120 fps. Seek replay menyetel pose
+ * persis ke sudut sampel dan menghapus momentum dari detik sebelumnya.
+ */
+export function stepWheelieRecovery(pose, pitch, dt, snap = false) {
+  const target = standingWheelieAmount(pitch);
+  if (snap || pose.stand === undefined) {
+    pose.stand = target;
+    pose.standVelocity = 0;
+  } else if (dt > 0) {
+    const rate = target > pose.stand ? 12 : 9;
+    const delta = pose.stand - target;
+    const v = pose.standVelocity ?? 0;
+    const impulse = v + rate * delta;
+    const decay = Math.exp(-rate * dt);
+    pose.stand = clamp(target + (delta + impulse * dt) * decay, 0, 1);
+    pose.standVelocity = (v - impulse * rate * dt) * decay;
+    if (Math.abs(pose.stand - target) < 0.0001 && Math.abs(pose.standVelocity) < 0.001) {
+      pose.stand = target;
+      pose.standVelocity = 0;
+    }
+  }
+  return pose.stand;
+}
+
+/**
+ * Kepala mengikuti pose badan, tetapi sedikit menahan momentum saat mendarat.
+ * Rotasi saja diredam (bukan posisi head bone), agar helm tetap menempel pada
+ * leher dan solver dagu/tangki dapat bekerja pada tiap frame.
+ */
+export function stepWheelieHead(pose, target, dt, snap = false) {
+  if (snap || pose.headPitch === undefined) {
+    pose.headPitch = target;
+    pose.headPitchVelocity = 0;
+  } else if (dt > 0) {
+    const rate = pose.stand > 0.002 || Math.abs(pose.standVelocity ?? 0) > 0.01 ? 12 : 18;
+    const delta = pose.headPitch - target;
+    const v = pose.headPitchVelocity ?? 0;
+    const impulse = v + rate * delta;
+    const decay = Math.exp(-rate * dt);
+    pose.headPitch = target + (delta + impulse * dt) * decay;
+    pose.headPitchVelocity = (v - impulse * rate * dt) * decay;
+    if (Math.abs(pose.headPitch - target) < 0.0001 && Math.abs(pose.headPitchVelocity) < 0.001) {
+      pose.headPitch = target;
+      pose.headPitchVelocity = 0;
+    }
+  }
+  return pose.headPitch;
+}
+
+/**
+ * Kontak helm dengan tangki/kaca bisa berpindah dari visor ke dagu dalam satu
+ * frame. Jangan langsung melepaskan seluruh koreksi leher ketika titik terendah
+ * berganti; tambahan sudut hanya dipakai jika pemeriksaan kontak tetap aman.
+ * Seek/cut (dt=0) selalu memakai solusi eksak tanpa sisa dari frame sebelumnya.
+ */
+export function helmetContactRelease(previous, required, dt) {
+  return dt > 0 ? Math.max(required, previous - 2.4 * dt) : required;
+}
+
+/**
  * Dada terbuka dan clavicle melebar seiring roda depan naik. Pangkal pinggul
  * sedikit ditahan agar bahu yang terangkat tetap terjangkau oleh kedua tangan;
  * lengan merentang secukupnya tanpa memindahkan target grip/footpeg.
- * Semua komponen mengikuti envelope yang sama supaya landing dan seek replay
- * langsung memulihkan bentuk bahu/tulang belakang, tanpa state animasi tertinggal.
+ * Semua komponen mengikuti envelope yang sama. Saat live, stand yang difilter
+ * stepWheelieRecovery boleh dipakai agar seluruh torso/pinggul/bahu turun serempak;
+ * seek replay tetap memakai sudut wheelie sampel, tanpa state animasi tertinggal.
  */
-export function wheelieStandingPose(pitch = 0, gripReach = 0) {
-  const stand = standingWheelieAmount(pitch);
+export function wheelieStandingPose(pitch = 0, gripReach = 0, stand = standingWheelieAmount(pitch)) {
   return {
     stand,
     spineExtension: 1.3 * stand,
