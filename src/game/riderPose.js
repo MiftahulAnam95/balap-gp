@@ -170,15 +170,18 @@ export function wheelieStance(classId) {
  * Semua komponen mengikuti envelope yang sama. Saat live, stand yang difilter
  * stepWheelieRecovery boleh dipakai agar seluruh torso/pinggul/bahu turun serempak;
  * seek replay tetap memakai sudut wheelie sampel, tanpa state animasi tertinggal.
+ * steerTurn hanya menambah jangkauan saat grip ikut berbelok jauh, bukan saat lurus.
  */
-export function wheelieStandingPose(pitch = 0, gripReach = 0, stand = standingWheelieAmount(pitch)) {
+export function wheelieStandingPose(pitch = 0, gripReach = 0, stand = standingWheelieAmount(pitch), steerTurn = 0) {
   return {
     stand,
     spineExtension: 1.3 * stand,
     shoulderOpen: stand,
-    // Clip-on yang rendah/jauh (Aprilia/KTM/Yamaha) membutuhkan sedikit
-    // jangkauan lengan tambahan; bukan memindahkan target tangan dari grip.
-    armExtension: (0.025 + Math.min(0.009, clamp(gripReach, 0, 0.065) * 0.5)) * stand,
+    // Clip-on rendah/jauh dan koreksi stang besar dapat membuat pergelangan
+    // sisi luar kekurangan jangkauan. Tambahkan < 1,1 cm per ruas lengan hanya
+    // saat grip berbelok; target tangan tetap di socket yang sama.
+    armExtension: (0.025 + Math.min(0.009, clamp(gripReach, 0, 0.065) * 0.5)
+      + 0.011 * smooth(Math.abs(steerTurn), 0.045, 0.15)) * stand,
     hipLiftCompensation: (0.035 + clamp(gripReach, 0, 0.065)) * stand,
   };
 }

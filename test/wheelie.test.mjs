@@ -153,14 +153,20 @@ test('koreksi stang hanya saat wheelie nyata, kecil, dan naik/turun tanpa sentak
   const high = wheelieSteerCorrection(0.38, phase);
   assert.ok(Math.abs(low) < Math.abs(high), 'sudut bertambah mulus saat depan terangkat');
   assert.equal(wheelieSteerCorrection(0.65, phase), high, 'amplitudo tidak terus membesar');
-  assert.ok(wheelieSteerCorrection(0.5, phase, 0.12) < high,
-    'setang melawan kemiringan kecil ketika menyeimbangkan motor');
+  assert.ok(high < -0.12 && wheelieSteerCorrection(0.56, 40) > 0.09,
+    'stang dan ban depan cukup belok ke dua arah agar penyeimbang terlihat');
+  assert.ok(wheelieSteerCorrection(0.5, phase, 0.12) < high - 0.018,
+    'setang aktif melawan kemiringan kecil ketika menyeimbangkan motor');
 
-  const sweep = Array.from({ length: 1000 }, (_, i) => wheelieSteerCorrection(0.65, i * 3.4));
-  assert.ok(Math.max(...sweep) > 0.025 && Math.min(...sweep) < -0.025,
-    'koreksi pelan berganti antara kiri dan kanan');
-  assert.ok(sweep.every((angle) => Math.abs(angle) <= 0.07), 'maksimum sekitar empat derajat');
-  assert.ok(sweep.slice(1).every((angle, i) => Math.abs(angle - sweep[i]) < 0.007),
+  // Ban belakang pada 60 m/dtk berputar ~1,67 rad per tick fisika 120 Hz.
+  const rearWheelPerTick = (60 / 0.3) / 120;
+  const sweep = Array.from({ length: 1000 }, (_, i) => wheelieSteerCorrection(0.65, i * rearWheelPerTick));
+  assert.ok(Math.max(...sweep) > 0.11 && Math.min(...sweep) < -0.13,
+    'koreksi pelan berganti antara kiri dan kanan selama wheelie panjang');
+  assert.ok(sweep.every((angle, i) => Math.abs(angle) < 0.17 &&
+    Math.abs(wheelieSteerCorrection(0.65, i * rearWheelPerTick, 0.5)) < 0.17),
+    'sudut kemudi tetap di bawah ~10° meski ada kemiringan');
+  assert.ok(sweep.slice(1).every((angle, i) => Math.abs(angle - sweep[i]) < 0.008),
     'bahkan pada laju 60 m/detik, beda sudut antar frame tetap halus');
   let last = wheelieSteerCorrection(0.08, phase);
   for (let pitch = 0.081; pitch < 0.45; pitch += 0.001) {

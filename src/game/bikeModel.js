@@ -1310,7 +1310,7 @@ export class BikeModel {
       ? wheelieGripReach(sockets?.rider, sockets?.leftGrip, sockets?.rightGrip)
       : 0;
     const stand = stepWheelieRecovery(pose, s.wheelie, dt, snapPose);
-    const wheeliePose = wheelieStandingPose(s.wheelie, gripReach, stand);
+    const wheeliePose = wheelieStandingPose(s.wheelie, gripReach, stand, st);
     // Di exit/chicane motor bisa tegak sebelum badan kembali ke tengah. Tuck dan
     // helm tidak boleh langsung menunduk selagi pinggul masih menggantung.
     const straight = 1 - Math.max(Math.abs(leanN), Math.abs(pose.hang) * 0.82);

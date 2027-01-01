@@ -115,6 +115,27 @@ test('seek/restart wheelie menyetel helm dan punggung langsung ke sampel tanpa m
     [0, 0, 0.41, 0], 'seek ulang tidak menyimpan sisa animasi landing');
 });
 
+test('koreksi stang wheelie yang lebih lebar menambah jangkauan lengan tanpa melepas grip', () => {
+  const straight = wheelieStandingPose(0.8, 0.02, 1);
+  const mid = wheelieStandingPose(0.8, 0.02, 1, 0.09);
+  const turned = wheelieStandingPose(0.8, 0.02, 1, -0.15);
+  assert.ok(straight.armExtension < mid.armExtension && mid.armExtension < turned.armExtension);
+  assert.ok(turned.armExtension - straight.armExtension <= 0.0111,
+    'tambahan per ruas lengan dibatasi ~1 cm pada stang yang sangat belok');
+  assert.equal(turned.armExtension, wheelieStandingPose(0.8, 0.02, 1, 0.15).armExtension,
+    'koreksi kedua arah simetris');
+  assert.equal(wheelieStandingPose(0, 0.02, 0, 0.15).armExtension, 0,
+    'kemudi normal di tanah tidak mengubah panjang lengan');
+  assert.ok(wheelieStandingPose(0.2, 0.02, 0.4, 0.15).armExtension < turned.armExtension,
+    'perpanjangan menghilang bertahap saat mendarat');
+  let previous = wheelieStandingPose(0.8, 0.02, 1, 0).armExtension;
+  for (let steer = 0.001; steer <= 0.17; steer += 0.001) {
+    const next = wheelieStandingPose(0.8, 0.02, 1, steer).armExtension;
+    assert.ok(next - previous < 0.0002, 'tidak ada sentakan panjang lengan pada setiap sudut setang');
+    previous = next;
+  }
+});
+
 test('reach clip-on kelima motor menjaga tangan di stang tanpa menurunkan motor bergenggam dekat', () => {
   // Socket asli Ducati/Yamaha/Honda/Aprilia/KTM dari ruang chassis pada pose wheelie.
   const sockets = [
