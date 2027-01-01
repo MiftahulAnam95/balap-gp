@@ -3,7 +3,7 @@ import { TAIL_MOUNT } from './gyroCamera.js';
 // Ducati Desmosedici Marc: rangka Ducati, livery asli #93, ban MotoGP shared.
 import modelUrl from '../../bahan 3d/motogp/bikes/ducati/ducati.gltf?url';
 import binaryUrl from '../../bahan 3d/motogp/bikes/ducati/chassis104.bin?url';
-import liveryUrl from '../../bahan 3d/motogp/riders texture/Marc-Marquez/livery001_d.png?url';
+import liveryUrl from '../../bahan 3d/motogp/riders texture/Marc-Marquez/livery004_d.png?url';
 import brakeUrl from '../../bahan 3d/motogp/bikes/ducati/texture/brake001_d.png?url';
 import cockpitUrl from '../../bahan 3d/motogp/bikes/ducati/texture/cockpit001_d.png?url';
 import chainUrl from '../../bahan 3d/motogp/bikes/ducati/texture/chain.png?url';

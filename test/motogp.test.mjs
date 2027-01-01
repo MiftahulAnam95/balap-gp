@@ -32,24 +32,30 @@ test('MotoGP hanya berisi lima rider nyata, masing-masing satu motor pabrikan', 
   assert.deepEqual(ridersForClass('moto3').map((r) => r.id), ['veda']);
 });
 
-test('atlas dan model helm/visor/boots dipilih untuk tiap rider MotoGP, Arai tetap untuk Moto2/Moto3', () => {
+test('setiap rider memakai suit, helm, visor, boots, dan atlas yang sesuai', () => {
   const source = readFileSync(resolve(root, 'src/game/riderAssets.js'), 'utf8');
   const equipment = [
-    ['marquez', 'marc', 'shoei', 'alpinestars', 'helmet078', 'visorClosed078', 'boots024'],
-    ['quartararo', 'fabio', 'hjc', 'alpinestars', 'helmet065_nospoiler', 'visorClosed065_nospoiler01', 'boots024'],
-    ['mir', 'joan', 'kabuto', 'dainese', 'helmet055_spoiler', 'visorClosed055_spoiler', 'boots_047'],
-    ['bezzecchi', 'marco', 'agv', 'dainese', 'helmet031_spoiler', 'visorClosed031_spoiler', 'boots_047'],
-    ['acosta', 'pedro', 'alpinestars', 'alpinestars', 'helmet_003', 'visor_closed', 'boots024'],
+    ['marquez', 'marc', 'alpinestars', 'shoei', 'alpinestars', 'helmet078', 'visorClosed078', 'boots024'],
+    ['quartararo', 'fabio', 'alpinestars', 'hjc', 'alpinestars', 'helmet065_nospoiler', 'visorClosed065_nospoiler', 'boots024'],
+    ['mir', 'joan', 'dainese', 'kabuto', 'dainese', 'helmet055_spoiler', 'visorClosed055_spoiler', 'boots_047'],
+    ['bezzecchi', 'marco', 'dainese', 'agv', 'dainese', 'helmet031_spoiler', 'visorClosed031_spoiler', 'boots_047'],
+    ['acosta', 'pedro', 'alpinestars', 'alpinestars', 'alpinestars', 'helmet_003', 'visor_closed', 'boots024'],
   ];
-  for (const [id, prefix, helmet, boots, helmetFile, visorFile, bootsFile] of equipment) {
+  for (const [id, prefix, suitBrand, helmet, boots, helmetFile, visorFile, bootsFile] of equipment) {
     const rider = findRider(id);
-    assert.deepEqual([rider.helmet, rider.boots], [helmet, boots], `${id}: perlengkapan sesuai merek rider`);
+    assert.deepEqual([rider.suit, rider.helmet, rider.boots], [suitBrand, helmet, boots], `${id}: perlengkapan sesuai merek rider`);
     assert.match(source, new RegExp(`${id}: \\[${prefix}SuitUrl, ${prefix}BootsUrl, ${prefix}HelmetUrl, ${prefix}VisorUrl\\]`),
       `${id}: empat atlas tekstur tetap milik rider sendiri`);
     const part = (path) => JSON.parse(readFileSync(resolve(root, `bahan 3d/shared/${path}.gltf`), 'utf8'));
+    const suitFile = suitBrand === 'dainese' ? 'suit002_male' : 'suit001_male';
+    const suit = part(`suit/${suitBrand}/${suitFile}`);
     const head = part(`helmet/${helmet}/${helmetFile}`);
     const visor = part(`helmet/${helmet}/${visorFile}`);
     const feet = part(`boots/${boots}/${bootsFile}`);
+    assert.equal(suit.meshes[0].name, suitFile, `${id}: mesh suit benar-benar dari ${suitBrand}`);
+    const suitBones = new Set(suit.skins[0].joints.map((node) => suit.nodes[node].name));
+    for (const bone of ['pelvis', 'spine_01', 'spine_03', 'neckRoot', 'neck_01', 'helmet', 'hand_l', 'hand_r', 'foot_l', 'foot_r'])
+      assert.ok(suitBones.has(bone), `${id}: suit ${suitBrand} memiliki bone ${bone} untuk pose dan kontak`);
     assert.equal(head.meshes[0].name, helmetFile, `${id}: mesh helm benar-benar dari ${helmet}`);
     assert.equal(visor.meshes[0].name, visorFile, `${id}: visor cocok dengan model helm`);
     assert.equal(feet.meshes[0].name, bootsFile, `${id}: mesh boots dari ${boots}`);
@@ -59,17 +65,24 @@ test('atlas dan model helm/visor/boots dipilih untuk tiap rider MotoGP, Arai tet
       for (const bone of [`foot_${side}`, `ball_${side}`])
         assert.ok(feet.skins[0].joints.some((node) => feet.nodes[node].name === bone), `${id}: boots ${bone} untuk animasi/kontak aspal`);
   }
+  for (const classId of ['moto2', 'moto3']) {
+    const rider = ridersForClass(classId)[0];
+    assert.equal(rider.suit, 'alpinestars', `${classId}: tetap memakai suit Alpinestars`);
+  }
+  assert.match(source, /const suitBrand = rider\.suit \?\? 'alpinestars'/);
+  assert.match(source, /const suit = SUIT_MODELS\[suitBrand\]/);
+  assert.match(source, /loadModelOnce\(suit\), loadModelOnce\(boots\)/);
   assert.match(source, /const helmetBrand = normalizeClass\(rider\.classId\) === 'motogp' \? rider\.helmet : 'arai'/);
   assert.match(source, /const bootBrand = rider\.boots \?\? 'alpinestars'/);
   assert.match(source, /function preloadRiderAssets\(rider\) \{\s*return Promise\.all\(\[loadShared\(rider\), loadRiderTextures\(rider\)\]\)/);
   assert.match(source, /const \[source, textures\] = await preloadRiderAssets\(rider\)/);
 });
 
-test('Ducati Marc memakai livery 4096px dari riders texture, bukan tekstur motor lain', () => {
+test('Ducati Marc memakai livery004 4096px terbaru dari riders texture', () => {
   const ducati = readFileSync(resolve(root, 'src/game/ducatiModel.js'), 'utf8');
-  assert.match(ducati, /import liveryUrl from '\.\.\/\.\.\/bahan 3d\/motogp\/riders texture\/Marc-Marquez\/livery001_d\.png\?url'/);
+  assert.match(ducati, /import liveryUrl from '\.\.\/\.\.\/bahan 3d\/motogp\/riders texture\/Marc-Marquez\/livery004_d\.png\?url'/);
   assert.match(ducati, /textureUrls: \{ livery: liveryUrl, brake: brakeUrl/);
-  const atlas = readFileSync(resolve(root, 'bahan 3d/motogp/riders texture/Marc-Marquez/livery001_d.png'));
+  const atlas = readFileSync(resolve(root, 'bahan 3d/motogp/riders texture/Marc-Marquez/livery004_d.png'));
   assert.equal(atlas.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.deepEqual([atlas.readUInt32BE(16), atlas.readUInt32BE(20)], [4096, 4096]);
 });

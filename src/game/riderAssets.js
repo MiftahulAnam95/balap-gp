@@ -5,10 +5,12 @@ import { createHelmetArms } from './riderHelmetArms.js';
 import { normalizeClass } from './classes.js';
 import { findRider } from './riders.js';
 import { chestContactMargin } from './riderPose.js';
-// Suit dan atlas dibagi per rider; helm, visor, dan boots glTF dipilih dari
-// perlengkapan rider MotoGP. Moto2/Moto3 tetap memakai Arai/Alpinestars.
-import suitModelUrl from '../../bahan 3d/shared/suit/suit001_male.gltf?url';
-import suitBinaryUrl from '../../bahan 3d/shared/suit/suit001_male.bin?url';
+// Model suit Alpinestars/Dainese mengikuti rider, sementara atlas teksturnya
+// tetap milik masing-masing rider. Moto2/Moto3 memakai suit Alpinestars dan helm Arai.
+import alpinestarsSuitModelUrl from '../../bahan 3d/shared/suit/alpinestars/suit001_male.gltf?url';
+import alpinestarsSuitBinaryUrl from '../../bahan 3d/shared/suit/alpinestars/suit001_male.bin?url';
+import daineseSuitModelUrl from '../../bahan 3d/shared/suit/dainese/suit002_male.gltf?url';
+import daineseSuitBinaryUrl from '../../bahan 3d/shared/suit/dainese/suit002_male.bin?url';
 import marcSuitUrl from '../../bahan 3d/motogp/riders texture/Marc-Marquez/T_Suit_121_BC.png?url';
 import fabioSuitUrl from '../../bahan 3d/motogp/riders texture/Fabio-Quartararo/T_Suit_109_BC.png?url';
 import joanSuitUrl from '../../bahan 3d/motogp/riders texture/Joan-Mir/T_Suit_115_BC.png?url';
@@ -40,8 +42,8 @@ import marcoHelmetUrl from '../../bahan 3d/motogp/riders texture/Marco-Bezzecchi
 import pedroHelmetUrl from '../../bahan 3d/motogp/riders texture/Pedro-Acosta/T_Helmet_126_BC.png?url';
 import shoeiVisorModelUrl from '../../bahan 3d/shared/helmet/shoei/visorClosed078.gltf?url';
 import shoeiVisorBinaryUrl from '../../bahan 3d/shared/helmet/shoei/visorClosed078.bin?url';
-import hjcVisorModelUrl from '../../bahan 3d/shared/helmet/hjc/visorClosed065_nospoiler01.gltf?url';
-import hjcVisorBinaryUrl from '../../bahan 3d/shared/helmet/hjc/visorClosed065_nospoiler01.bin?url';
+import hjcVisorModelUrl from '../../bahan 3d/shared/helmet/hjc/visorClosed065_nospoiler.gltf?url';
+import hjcVisorBinaryUrl from '../../bahan 3d/shared/helmet/hjc/visorClosed065_nospoiler.bin?url';
 import kabutoVisorModelUrl from '../../bahan 3d/shared/helmet/kabuto/visorClosed055_spoiler.gltf?url';
 import kabutoVisorBinaryUrl from '../../bahan 3d/shared/helmet/kabuto/visorClosed055_spoiler.bin?url';
 import agvVisorModelUrl from '../../bahan 3d/shared/helmet/agv/visorClosed031_spoiler.gltf?url';
@@ -81,7 +83,10 @@ const RIDER_TEXTURES = {
 // Setiap glTF membawa buffer relatif sendiri. Vite menamai ulang .bin saat build;
 // nama aslinya disimpan di sini agar LoadingManager memasangkan pasangan tepat.
 const modelSource = (modelUrl, binaryUrl, binaryName) => ({ modelUrl, binaryUrl, binaryName });
-const SUIT_MODEL = modelSource(suitModelUrl, suitBinaryUrl, 'suit001_male.bin');
+const SUIT_MODELS = {
+  alpinestars: modelSource(alpinestarsSuitModelUrl, alpinestarsSuitBinaryUrl, 'suit001_male.bin'),
+  dainese: modelSource(daineseSuitModelUrl, daineseSuitBinaryUrl, 'suit002_male.bin'),
+};
 const BOOTS_MODELS = {
   alpinestars: modelSource(alpinestarsBootsModelUrl, alpinestarsBootsBinaryUrl, 'boots024.bin'),
   dainese: modelSource(daineseBootsModelUrl, daineseBootsBinaryUrl, 'boots_047.bin'),
@@ -93,7 +98,7 @@ const HELMET_MODELS = {
   },
   hjc: {
     helmet: modelSource(hjcHelmetModelUrl, hjcHelmetBinaryUrl, 'helmet065_nospoiler.bin'),
-    visor: modelSource(hjcVisorModelUrl, hjcVisorBinaryUrl, 'visorClosed065_nospoiler01.bin'),
+    visor: modelSource(hjcVisorModelUrl, hjcVisorBinaryUrl, 'visorClosed065_nospoiler.bin'),
   },
   kabuto: {
     helmet: modelSource(kabutoHelmetModelUrl, kabutoHelmetBinaryUrl, 'helmet055_spoiler.bin'),
@@ -386,15 +391,18 @@ function loadModelOnce(source) {
 }
 
 function loadShared(rider) {
+  const suitBrand = rider.suit ?? 'alpinestars';
   const helmetBrand = normalizeClass(rider.classId) === 'motogp' ? rider.helmet : 'arai';
   const bootBrand = rider.boots ?? 'alpinestars';
+  const suit = SUIT_MODELS[suitBrand];
   const head = HELMET_MODELS[helmetBrand];
   const boots = BOOTS_MODELS[bootBrand];
-  if (!head || !boots) throw new Error(`Model perlengkapan tidak dikenal: ${rider.id} (${helmetBrand}/${bootBrand})`);
+  if (!suit || !head || !boots)
+    throw new Error(`Model perlengkapan tidak dikenal: ${rider.id} (${suitBrand}/${helmetBrand}/${bootBrand})`);
   return Promise.all([
-    loadModelOnce(SUIT_MODEL), loadModelOnce(boots),
+    loadModelOnce(suit), loadModelOnce(boots),
     loadModelOnce(head.helmet), loadModelOnce(head.visor),
-  ]).then(([suit, bootsScene, helmet, visor]) => ({ scenes: { suit, boots: bootsScene, helmet, visor } }));
+  ]).then(([suitScene, bootsScene, helmet, visor]) => ({ scenes: { suit: suitScene, boots: bootsScene, helmet, visor } }));
 }
 
 /** Atlas dimuat sekali per rider, termasuk bila rider itu dipakai ulang di replay. */
@@ -506,7 +514,7 @@ export async function loadRiderAssets(rider = findRider()) {
   });
   materials.push(neckMat, collarMat);
 
-  // Penutup rongga kerah suit (duduk pas di dalam bukaan kerah suit001_male)
+  // Penutup rongga kerah suit (pas di bukaan suit Alpinestars/Dainese).
   const collarGeo = new THREE.CylinderGeometry(0.072, 0.088, 0.095, 20);
   collarGeo.scale(1.04, 1, 0.96);
   const collarPlug = new THREE.Mesh(collarGeo, collarMat);
@@ -1014,7 +1022,7 @@ export async function loadRiderAssets(rider = findRider()) {
       }
 
       // Posisikan penutup kerah & batang leher di ruang lokal root agar selalu
-      // menutup penuh celah antara kerah suit001_male dan bagian bawah helm078.
+      // menutup penuh celah antara kerah suit aktif dan bagian bawah helm.
       const invRoot = root.matrixWorld.clone().invert();
       const spineRef = spine03Bone || neckRootBone;
       const neckStartWorld = neckRootBone
