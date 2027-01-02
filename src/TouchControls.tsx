@@ -76,6 +76,7 @@ function HoldButton({
     <button
       type="button"
       aria-label={label}
+      data-pressed={active}
       className={`${BTN} ${className} ${active ? activeClassName : "border-white/25 bg-ink/50 text-paper"}`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={down}
@@ -109,6 +110,7 @@ export function TapButton({
     <button
       type="button"
       aria-label={label}
+      data-pressed={flash}
       className={`${BTN} border-white/20 bg-ink/55 text-paper active:border-hot active:bg-hot active:text-paper ${flash ? "border-hot bg-hot/70 text-paper" : ""} ${className}`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={(e) => {
@@ -204,13 +206,25 @@ function TouchCamera({ game }: { game: Game }) {
   );
 }
 
+/** Satu set aksi belok/wheelie; hanya tata letaknya yang berbeda di ponsel landscape. */
+export function SteeringControls({ game }: { game: Game }) {
+  return (
+    <div className="touch-steering pointer-events-auto flex items-center gap-2">
+      <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+      <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine} iconOnly
+        className="touch-wheelie h-12 w-12 max-[700px]:h-11 max-[700px]:w-11"
+        activeClassName="border-hot bg-hot/50 text-paper" />
+      <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+    </div>
+  );
+}
+
 /**
  * Kontrol sentuh untuk mobile landscape.
- * Atas tengah: kamera dan orbit; bawah kiri: wheelie di antara belok; bawah kanan: rem dan gas.
+ * Atas tengah: kamera dan orbit; bawah kiri: belok/wheelie; bawah kanan: rem dan gas.
  * Gigi manual tetap lewat keyboard.
  */
-export function TouchControls({ game, active }: { game: Game; active: boolean }) {
-  const isTouch = useTouchDevice();
+export function TouchControls({ game, active, isTouch }: { game: Game; active: boolean; isTouch: boolean }) {
   if (!isTouch || !active) return null;
   return (
     <>
@@ -219,14 +233,8 @@ export function TouchControls({ game, active }: { game: Game; active: boolean })
         className="touch-controls pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2"
         onContextMenu={(e) => e.preventDefault()}
       >
-        {/* Kiri: tahan ikon wheelie di antara KIRI/KANAN sambil menekan GAS. */}
-        <div className="pointer-events-auto flex items-center gap-2">
-          <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
-          <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine} iconOnly
-            className="touch-wheelie h-12 w-12 max-[700px]:h-11 max-[700px]:w-11"
-            activeClassName="border-hot bg-hot/50 text-paper" />
-          <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
-        </div>
+        {/* Di portrait tetap seperti semula; landscape memakainya di dalam HUD kiri. */}
+        <SteeringControls game={game} />
 
         {/* Kanan: rem belakang - rem depan - gas */}
         <div className="pointer-events-auto flex items-end gap-2">
