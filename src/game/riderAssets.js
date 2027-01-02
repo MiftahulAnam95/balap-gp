@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneSkinned } from './assetClone.js';
+import { stepTankSafePole, tankSafeArmPole } from './armTankConstraint.js';
 import { fitHelmetPair } from './helmetSizing.js';
 import { createHelmetArms } from './riderHelmetArms.js';
 import { normalizeClass } from './classes.js';
@@ -728,8 +729,9 @@ export async function loadRiderAssets(rider = findRider()) {
   const ID_Q = new THREE.Quaternion();
   const UP_AXIS = new THREE.Vector3(0, 1, 0);
   let previousHelmetLift = 0;
+  const armPoleOffsets = [new THREE.Vector3(), new THREE.Vector3()];
 
-  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, gearKick = null, surface = null, dt = 0 }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, exitPickup = 0, exitCounter = 0, gearKick = null, surface = null, dt = 0 }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -786,10 +788,16 @@ export async function loadRiderAssets(rider = findRider()) {
       setWorldQuaternion(bone, frameDelta.multiply(world), temporary);
     };
     // spineFlex > 0 membulatkan punggung (membungkuk dari pinggang sampai bahu).
-    if (spineFlex !== 0 || Math.abs(hang) > 0.001) {
-      applySpineDelta(spine01Bone, spineFlex * 0.06, hang * 0.035, hang * 0.008);
-      applySpineDelta(spine02Bone, spineFlex * 0.09, hang * 0.04, hang * 0.01);
-      applySpineDelta(spine03Bone, spineFlex * 0.08, hang * 0.045, hang * 0.012);
+    // Saat exit, torsi hanya bertambah bertahap di punggung ATAS: pelvis tetap
+    // hang-off, bahu menyerong, dan helm dapat melihat maju melalui IK leher.
+    // Ini bukan rotasi utuh suit yang akan menyeret tangan dari socket grip.
+    if (spineFlex !== 0 || Math.abs(hang) > 0.001 || Math.abs(exitCounter) > 0.001) {
+      applySpineDelta(spine01Bone, spineFlex * 0.06, hang * 0.035,
+        hang * 0.008 - exitCounter * 0.08);
+      applySpineDelta(spine02Bone, spineFlex * 0.09, hang * 0.04,
+        hang * 0.01 - exitCounter * 0.2);
+      applySpineDelta(spine03Bone, spineFlex * 0.08, hang * 0.045,
+        hang * 0.012 - exitCounter * 0.32);
     }
 
     // ---- Kontak dengan permukaan motor: boleh menempel, tidak boleh menembus ----
@@ -885,11 +893,26 @@ export async function loadRiderAssets(rider = findRider()) {
         aimBone(clavicle, upper, desiredShoulder, temporary);
         shoulder = upper.getWorldPosition(new THREE.Vector3());
       }
+      // Saat bahu menyerong di exit, siku dapat melintasi tangki walaupun
+      // telapak sudah di grip. Uji kedua ruas dan pilih koreksi pole IK terkecil;
+      // pickup mengaktifkan proteksi SEBELUM bahu menyentuh tangki, sedangkan
+      // counter menahannya hingga akhir exit. Entry/apex tetap memakai pole
+      // semula; siku tak meloncat karena offset pole dibatasi per detik.
+      // Target wrist/hand selalu socket asli, bukan dipindahkan.
+      const guard = Math.max(
+        THREE.MathUtils.smoothstep(Math.abs(exitPickup), 0.005, 0.12),
+        THREE.MathUtils.smoothstep(Math.abs(exitCounter), 0.002, 0.08),
+      );
+      const safePole = surface?.rawHeight && guard > 0
+        ? tankSafeArmPole(shoulder, wrist, upperLength, lowerLength, arm.pole, i === 0 ? 1 : -1,
+          frameQuaternion, surface.toLocal, surface.rawHeight)
+        : arm.pole;
+      const armPole = stepTankSafePole(arm.pole, safePole, guard, dt, armPoleOffsets[i]);
       // Aspal berada di y = 0 dunia: siku berhenti di permukaan, tidak menembusnya.
       const elbow = liftAboveGround(
         shoulder,
         wrist,
-        solve(shoulder, wrist, upperLength, lowerLength, directionToWorld(arm.pole), new THREE.Vector3()),
+        solve(shoulder, wrist, upperLength, lowerLength, directionToWorld(armPole), new THREE.Vector3()),
         ELBOW_CLEARANCE,
       );
       contacts.elbows[i] = elbow.clone();
@@ -1132,7 +1155,10 @@ export async function loadRiderAssets(rider = findRider()) {
   return {
     root,
     pose,
-    resetContact() { previousHelmetLift = 0; },
+    resetContact() {
+      previousHelmetLift = 0;
+      for (const offset of armPoleOffsets) offset.set(0, 0, 0);
+    },
     seatContact,
     paintable,
     helmetArms,

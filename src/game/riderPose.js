@@ -143,14 +143,19 @@ export function stepExitCounterRotation(pose, state, dt, snap = false) {
   if (!Number.isFinite(pose.exitPickup)) pose.exitPickup = 0;
   if (!Number.isFinite(pose.exitCounter)) pose.exitCounter = 0;
   followSpring(pose, 'exitPickup', 'exitPickupVelocity', pickupTarget, 17, dt);
-  // Pinggul masih ke dalam (exitHang), tetapi bahu berputar balik menuju
-  // sumbu motor. Setelah pickup memudar, bonus hang dan pegas membawa keduanya
-  // pulang secara kontinu tanpa sakelar fase di titik tegak.
-  // Punggung tetap sejajar garis motor pada foto exit; bahu hanya melawan
-  // pickup beberapa derajat, bukan berputar jauh menjauhi panggul dan grip.
-  const counterTarget = clamp((pose.exitHang ?? 0) * 0.1 + pose.exitPickup * 0.05, -0.14, 0.14)
-    * (1 - reverse);
-  followSpring(pose, 'exitCounter', 'exitCounterVelocity', counterTarget, 14, dt, 0.14);
+  // Bahu tertinggal lebih lama setelah motor pickup: pinggul tetap di sisi
+  // dalam, sementara punggung menyerong ke arah berlawanan. Saat kemudi menuju
+  // tikungan berikutnya atau rem mulai ditekan, lepaskan penundaan ini agar
+  // tidak membawa counter-rotation lama ke entry/chicane.
+  const counterTarget = clamp((pose.exitHang ?? 0) * 0.17 + pose.exitPickup * 0.085, -0.19, 0.19)
+    * (1 - reverse) * (1 - smooth(state.brake ?? 0, 0.05, 0.3));
+  const oldCounter = pose.exitCounter;
+  const clearing = Math.max(reverse, smooth(state.brake ?? 0, 0.05, 0.3),
+    oldCounter * side < 0 ? 1 : 0);
+  const easing = oldCounter * counterTarget >= 0
+    ? smooth(Math.abs(oldCounter) - Math.abs(counterTarget), 0, 0.055) * (1 - clearing) : 0;
+  followSpring(pose, 'exitCounter', 'exitCounterVelocity', counterTarget,
+    16 - 7 * easing + 3 * clearing, dt, 0.19);
 }
 
 /**

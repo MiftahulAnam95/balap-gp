@@ -36,16 +36,20 @@ for (const fps of [30, 60, 120]) {
     const peakCounter = trace.reduce((a, b) => a.counter > b.counter ? a : b);
     assert.ok(peakPickup.pickup > .2 && peakPickup.t < peakCounter.t,
       'motor mulai pickup ketika pinggul masih di dalam sebelum bahu melawan');
-    assert.ok(peakCounter.counter > .025 && peakCounter.counter < .14,
-      'counter-rotation terbaca tetapi tidak memelintir bahu berlebihan');
+    assert.ok(peakCounter.counter > .125 && peakCounter.counter < .18,
+      'counter-rotation lebih besar daripada pose exit lama tetapi tetap dibatasi');
     assert.ok(sample(trace, .8).hip > sample(trace, .8).lean / 1.05,
       'pelvis masih hang-off saat motor hampir tegak');
+    assert.ok(sample(trace, 1.05).counter > .085 && Math.abs(sample(trace, 1.05).pickup) < .07,
+      'bahu masih counter-rotate setelah motor selesai pickup');
+    assert.ok(sample(trace, 1.4).counter > .017 && sample(trace, 1.65).counter < .015,
+      'counter-rotation bertahan sedikit lebih lama lalu lepas tanpa menahan motor');
     assert.ok(Math.abs(sample(trace, 2.4).counter) < .002 && Math.abs(sample(trace, 2.4).pickup) < .002,
       'bahu/kepala stabil kembali di lurus');
     for (let i = 1; i < trace.length; i++) {
       assert.ok(Math.abs(trace[i].counter - trace[i - 1].counter) < .9 / fps,
         'sudut antar-frame dibatasi');
-      assert.ok(Math.abs(trace[i].pickup) <= 1 && Math.abs(trace[i].counter) <= .14);
+      assert.ok(Math.abs(trace[i].pickup) <= 1 && Math.abs(trace[i].counter) <= .19);
     }
     const otherSide = exitTrace(fps, -1);
     for (let i = 0; i < trace.length; i++) {
@@ -55,7 +59,7 @@ for (const fps of [30, 60, 120]) {
   });
 }
 
-test('referensi exit: motor pickup, pinggul di dalam, dada/helm rendah tanpa memutar bahu terlalu jauh', () => {
+test('referensi exit: motor pickup, pinggul tetap di dalam, dada/helm rendah sambil bahu melawan lebih jelas', () => {
   const atMid = [30, 60, 120].map((fps) => {
     const trace = exitTrace(fps);
     const mid = sample(trace, .8);
@@ -65,8 +69,8 @@ test('referensi exit: motor pickup, pinggul di dalam, dada/helm rendah tanpa mem
       `${fps} Hz: motor lebih dulu tegak sementara pinggul masih ke dalam`);
     assert.ok(mid.upper > .4 && mid.tuckFactor > straightOnly + .15,
       `${fps} Hz: torso/helm rendah mengikuti motor walau panggul hang-off`);
-    assert.ok(mid.counter > .05 && mid.counter < .1,
-      `${fps} Hz: counter-rotation lembut, tidak berlebihan`);
+    assert.ok(mid.counter > .115 && mid.counter < .17,
+      `${fps} Hz: perbedaan sudut bahu–motor lebih jelas namun tidak berlebihan`);
     assert.ok(trace.every((frame, i) => i === 0 || Math.abs(frame.tuckFactor - trace[i - 1].tuckFactor) < 5 / fps),
       `${fps} Hz: envelope postur rendah tidak terputus`);
     assert.ok(sample(trace, 2.4).tuckFactor > .99,
