@@ -12,7 +12,7 @@ import { RaceReplayOverlay } from "./RaceReplayOverlay";
 import { ReplayOverlay, type ReplayOverlayHandle } from "./ReplayOverlay";
 import { PhotoOverlay } from "./PhotoOverlay";
 import { FullscreenButton } from "./FullscreenButton";
-import { TouchControls } from "./TouchControls";
+import { TouchControls, useTouchDevice } from "./TouchControls";
 import { MainMenu } from "./menu/MainMenu";
 import { LaunchGate } from "./menu/LaunchGate";
 import { BrandWordmark } from "./menu/ui";
@@ -128,6 +128,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   onFullscreenExit: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const isTouch = useTouchDevice();
   const hud = useRef<HudHandle>(null);
   const replayOverlay = useRef<ReplayOverlayHandle>(null);
   const gameInstance = useRef<Game | null>(null);
@@ -521,7 +522,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
 
   return (
     <>
-    <main className="fixed inset-0" inert={blocked || fullscreenGateVisible} aria-hidden={blocked || fullscreenGateVisible}>
+    <main className={`fixed inset-0 ${isTouch ? "touch-device" : ""}`} inert={blocked || fullscreenGateVisible} aria-hidden={blocked || fullscreenGateVisible}>
       <canvas ref={canvas} className="block h-full w-full touch-none" aria-label="Game balap motor" />
 
       {!game && !error && (
@@ -555,6 +556,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           replaying={phase === "replay"}
           hideReplayHud={game.replay.hideHud}
           hasReplay={hasReplay}
+          touchActive={isTouch && phase === "running" && !blocked && finish === null}
           onReset={() => {
             (document.activeElement as HTMLElement | null)?.blur();
             reset();
@@ -586,7 +588,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
             <ReplayOverlay game={game} ref={replayOverlay} />
       )}
 
-      {game && <TouchControls game={game} active={phase === "running" && !blocked && finish === null} />}
+      {game && <TouchControls game={game} active={phase === "running" && !blocked && finish === null} isTouch={isTouch} />}
 
       {/* Tombol fullscreen selalu ada selama gameplay/replay, kecuali ketika HUD replay sengaja disembunyikan. */}
       {game && !fullscreenGateVisible && (

@@ -4,6 +4,7 @@ import { formatTime } from "./game/lapTimer.js";
 import { classLabel } from "./game/classes.js";
 import { raceModeLabel, raceSessionLabel } from "./game/raceConditions.js";
 import { RaceSignals, RaceTower, type RaceHudHandle } from "./RaceHud";
+import { SteeringControls } from "./TouchControls";
 
 export type HudHandle = { update: (g: Game) => void };
 
@@ -50,14 +51,14 @@ function Minimap({ track, dot, rivals, rivalCount }: { track: Game["track"]; dot
   return (
     <div className="minimap">
       {/* Trek tidak ikut dicat ulang ketika titik bergerak; overlay memakai viewBox identik. */}
-      <svg viewBox={map.box} className="minimap-track" aria-hidden="true">
+      <svg viewBox={map.box} preserveAspectRatio="xMidYMid meet" className="minimap-track" aria-hidden="true">
         {map.pitD && <path d={map.pitD} fill="none" stroke="#0c0e13" strokeOpacity={0.7} strokeWidth={24} strokeLinejoin="round" strokeLinecap="round" />}
         <path d={map.d} fill="none" stroke="#0c0e13" strokeOpacity={0.8} strokeWidth={42} strokeLinejoin="round" />
         {map.pitD && <path d={map.pitD} fill="none" stroke="#a9adb6" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />}
         <path d={map.d} fill="none" stroke="#f4f2ec" strokeWidth={17} strokeLinejoin="round" />
         <path d={`M${track.px[0]} ${track.pz[0] - 34}v68`} stroke="#ff3d14" strokeWidth={14} />
       </svg>
-      <svg viewBox={map.box} className="minimap-dots" aria-hidden="true">
+      <svg viewBox={map.box} preserveAspectRatio="xMidYMid meet" className="minimap-dots" aria-hidden="true">
         {/* Termasuk motor pemain ketika kamera Replay TV mengikuti AI. */}
         <g ref={rivals}>
           {Array.from({ length: rivalCount }, (_, i) => (
@@ -91,6 +92,7 @@ export function Hud({
   replaying,
   hideReplayHud,
   hasReplay,
+  touchActive,
   onReset,
   onPause,
   onReplay,
@@ -102,6 +104,7 @@ export function Hud({
   replaying: boolean;
   hideReplayHud: boolean;
   hasReplay: boolean;
+  touchActive: boolean;
   onReset: () => void;
   onPause: () => void;
   onReplay: () => void;
@@ -224,57 +227,68 @@ export function Hud({
 
   const ticks = Array.from({ length: 10 }, (_, i) => i * 2);
   return (
-    <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${replaying ? "replay-hud" : ""} ${replaying && game.replay.isRaceReplay ? "race-replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
-      {/* Kiri atas: lap */}
-      <div className={`absolute left-[1.8em] top-[1.6em] ${paused || replaying ? "invisible" : ""}`}>
-        <div className="slab w-[13em] px-[1.1em] pb-[0.9em] pt-[0.8em]">
-          <div className="wide text-[1.05em] font-extrabold leading-tight">{racing ? raceSessionLabel(game.condition) : "Time Attack"} · {classLabel(game.classId)}</div>
-          <div className="text-[0.76em] text-mute">
-            {game.track.name.replace("Sirkuit ", "").replace(" International Circuit", "")}
-            {racing && game.race ? (game.race.riders.length === 1 ? " · Solo" : ` · AI ${game.race.difficulty}%`) : game.condition !== "day" ? ` · ${raceModeLabel(game.condition)}` : ""}
+    <div className={`hud pointer-events-none absolute inset-0 p-[1.6em] ${racing ? "hud-race" : ""} ${replaying ? "replay-hud" : ""} ${replaying && game.replay.isRaceReplay ? "race-replay-hud" : ""} ${replaying && hideReplayHud ? "invisible" : ""}`}>
+      {/* Struktur kiri satu flow di ponsel landscape; desktop/portrait memakai posisi asli. */}
+      <div className="hud-left-stack">
+        <div className={`hud-session absolute left-[1.8em] top-[1.6em] ${paused || replaying ? "invisible" : ""}`}>
+          <div className="hud-session-card slab w-[13em] px-[1.1em] pb-[0.9em] pt-[0.8em]">
+            <div className="hud-session-title wide text-[1.05em] font-extrabold leading-tight">{racing ? raceSessionLabel(game.condition) : "Time Attack"} · {classLabel(game.classId)}</div>
+            <div className="hud-session-track text-[0.76em] text-mute">
+              {game.track.name.replace("Sirkuit ", "").replace(" International Circuit", "")}
+              <span className="hud-session-condition">{racing && game.race ? (game.race.riders.length === 1 ? " · Solo" : ` · AI ${game.race.difficulty}%`) : game.condition !== "day" ? ` · ${raceModeLabel(game.condition)}` : ""}</span>
+            </div>
+            <div className="hud-session-rule mt-[0.6em] h-[2px] w-full bg-hot" />
+            {racing ? (
+              <div className="hud-session-lap mt-[0.5em] flex items-end justify-between">
+                <div>
+                  <div className="text-[0.72em] font-semibold text-mute">POSISI</div>
+                  <div className="wide tnum leading-[0.95]">
+                    <span ref={pos} className="hud-lap-number text-[2.9em] font-extrabold">{game.race?.gridPos ?? 1}</span>
+                    <span className="text-[1.1em] font-bold text-mute">/{game.race?.riders.length ?? 1}</span>
+                  </div>
+                </div>
+                <div className="pb-[0.25em] text-right">
+                  <div className="text-[0.72em] font-semibold text-mute">LAP</div>
+                  <div className="wide tnum text-[1.5em] font-extrabold leading-none">
+                    <span ref={lap}>1</span>
+                    <span className="text-[0.7em] text-mute">/{game.race?.laps ?? 0}</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="hud-session-lap mt-[0.5em] flex items-end justify-between">
+                <span className="pb-[0.35em] text-[0.72em] font-semibold text-mute">CURRENT LAP</span>
+                <span ref={lap} className="hud-lap-number wide tnum text-[2.9em] font-extrabold leading-[0.95]">1</span>
+              </div>
+            )}
           </div>
-          <div className="mt-[0.6em] h-[2px] w-full bg-hot" />
-          {racing ? (
-            <div className="mt-[0.5em] flex items-end justify-between">
-              <div>
-                <div className="text-[0.72em] font-semibold text-mute">POSISI</div>
-                <div className="wide tnum leading-[0.95]">
-                  <span ref={pos} className="text-[2.9em] font-extrabold">{game.race?.gridPos ?? 1}</span>
-                  <span className="text-[1.1em] font-bold text-mute">/{game.race?.riders.length ?? 1}</span>
-                </div>
-              </div>
-              <div className="pb-[0.25em] text-right">
-                <div className="text-[0.72em] font-semibold text-mute">LAP</div>
-                <div className="wide tnum text-[1.5em] font-extrabold leading-none">
-                  <span ref={lap}>1</span>
-                  <span className="text-[0.7em] text-mute">/{game.race?.laps ?? 0}</span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-[0.5em] flex items-end justify-between">
-              <span className="pb-[0.35em] text-[0.72em] font-semibold text-mute">CURRENT LAP</span>
-              <span ref={lap} className="wide tnum text-[2.9em] font-extrabold leading-[0.95]">1</span>
-            </div>
-          )}
-        </div>
-        <div className="pointer-events-auto mt-[0.5em] flex flex-wrap gap-[0.4em] text-[0.8em] font-semibold">
-          <button type="button" onClick={onReset} className="rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.5em] font-semibold transition-colors hover:border-hot hover:bg-hot hover:text-paper">
-            {racing ? "Ulangi balapan" : "Reset sesi"}
-          </button>
-          <button type="button" onClick={onPause} className="rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.5em] font-semibold transition-colors hover:border-paper hover:bg-paper hover:text-ink">
-            Jeda
-          </button>
-          {hasReplay && (
-            <button
-              type="button"
-              onClick={onReplay}
-              className="rounded-lg border border-hot bg-hot px-[0.9em] py-[0.5em] font-extrabold text-paper transition-colors hover:border-paper hover:bg-paper hover:text-ink [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:text-xs"
-            >
-              Replay TV<span className="[@media(pointer:coarse)]:hidden"> [V]</span>
+          <div className="hud-session-actions pointer-events-auto mt-[0.5em] flex flex-wrap gap-[0.4em] text-[0.8em] font-semibold">
+            <button type="button" onClick={onReset} className="rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.5em] font-semibold transition-colors hover:border-hot hover:bg-hot hover:text-paper">
+              {racing ? "Ulangi balapan" : "Reset sesi"}
             </button>
-          )}
+            <button type="button" onClick={onPause} className="rounded-lg border border-paper/20 bg-ink/85 px-[0.9em] py-[0.5em] font-semibold transition-colors hover:border-paper hover:bg-paper hover:text-ink">
+              Jeda
+            </button>
+            {/* Slot grid tersedia sejak awal; di desktop/portrait tidak ikut memesan ruang. */}
+            <div className="hud-replay-slot">
+              {hasReplay && (
+                <button
+                  type="button"
+                  onClick={onReplay}
+                  className="rounded-lg border border-hot bg-hot px-[0.9em] py-[0.5em] font-extrabold text-paper transition-colors hover:border-paper hover:bg-paper hover:text-ink [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:text-xs"
+                >
+                  Replay TV<span className="[@media(pointer:coarse)]:hidden"> [V]</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
+
+        {/* Tinggi peta tidak lagi mengikuti rasio trek pada landscape ponsel. */}
+        <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
+          <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ?? 0} />
+        </div>
+        {touchActive && <div className="hud-left-steering"><SteeringControls game={game} /></div>}
       </div>
 
       {/* Kanan atas: waktu */}
@@ -303,11 +317,6 @@ export function Hud({
 
       <div ref={wrong} className="wide absolute left-1/2 top-[30%] -translate-x-1/2 rounded-xl bg-hot px-[1em] py-[0.4em] text-[1.5em] font-extrabold text-paper shadow-xl" style={{ display: "none" }}>
         Salah arah
-      </div>
-
-      {/* Di landscape ponsel, peta berada di atas tombol belok kiri; replay memakai tata letak sendiri. */}
-      <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
-        <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ?? 0} />
       </div>
 
       {/* Kanan bawah: kecepatan, gigi, RPM — di HP digeser ke atas tombol gas/rem & diperkecil */}

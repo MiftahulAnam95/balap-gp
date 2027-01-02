@@ -70,6 +70,9 @@ canvas {
   user-select: none;
 }
 
+.hud-replay-slot { display: contents; }
+.hud-left-steering { display: none; }
+
 /* Trek tetap pada layer statis; titik rider dicat di SVG terpisah yang murah.
    Keduanya berbagi viewBox/ukuran sehingga tidak ada offset saat layar diputar. */
 .minimap { position: relative; width: 14em; contain: paint; }
@@ -175,46 +178,186 @@ canvas {
   }
 }
 
-/* Gameplay landscape: tepi peta sejajar dengan tombol KIRI (padding 12px),
-   5px di atas kontrol belok. Replay memakai posisi petanya sendiri. */
-@media (orientation: landscape) and (pointer: coarse) {
-  .hud:not(.replay-hud) .hud-map {
+/* Hanya gameplay di perangkat sentuh landscape: header, aksi, peta, wheelie,
+   lalu dua tombol belok berbagi satu flow. Replay, desktop, dan portrait tetap
+   memakai HUD lama. Ukuran peta berasal dari viewport, BUKAN rasio viewBox trek. */
+@media (orientation: landscape) {
+  main.touch-device .hud:not(.replay-hud) .hud-left-stack {
+    --map-width: clamp(88px, 32vh, 168px);
+    --turn-width: clamp(52px, 16vh, 80px);
+    --turn-height: clamp(48px, 18vh, 64px);
+    --stack-gap: clamp(3px, 0.8vh, 7px);
+    position: absolute;
+    top: max(8px, env(safe-area-inset-top));
+    bottom: max(0.65rem, env(safe-area-inset-bottom));
     left: max(12px, env(safe-area-inset-left));
-    bottom: calc(max(0.65rem, env(safe-area-inset-bottom)) + 85px);
-    transform-origin: bottom left;
+    display: flex;
+    width: clamp(195px, 31vw, 270px);
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--stack-gap);
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-session {
+    position: static;
+    width: 100%;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-session-card {
+    /* Sisakan ruang untuk kamera tengah bahkan saat sisi kiri punya notch. */
+    width: min(100%, calc(50vw - min(14vw, 4.625rem) - max(12px, env(safe-area-inset-left)) - 12px));
+    padding: 4px 7px 5px;
+    border-color: rgb(244 242 236 / 0.19);
+    background: rgb(12 15 21 / 0.82);
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-session-title {
+    font-size: clamp(8px, 1.9vw, 12px);
+    line-height: 1.15;
+    letter-spacing: -0.04em;
+    white-space: nowrap;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-session-track {
+    font-size: 9px;
+    white-space: nowrap;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-session-condition { display: none; }
+  main.touch-device .hud:not(.replay-hud) .hud-session-rule { margin-top: 3px; }
+  main.touch-device .hud:not(.replay-hud) .hud-session-lap { margin-top: 2px; }
+  main.touch-device .hud:not(.replay-hud) .hud-lap-number { font-size: 2.15em; }
+
+  /* Kolom Replay tetap memesan tempat sebelum dan sesudah lap pertama. */
+  main.touch-device .hud:not(.replay-hud) .hud-session-actions {
+    display: grid;
+    width: max-content;
+    grid-template-columns: max-content max-content 74px;
+    gap: 4px;
+    margin-top: var(--stack-gap);
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-session-actions button {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 7px;
+    font-size: 10px;
+    border-color: rgb(244 242 236 / 0.26);
+    border-radius: 10px;
+    background: rgb(12 15 21 / 0.72);
+    box-shadow: inset 0 1px rgb(255 255 255 / 0.11), 0 5px 12px rgb(0 0 0 / 0.25);
+    backdrop-filter: blur(3px);
+    color: var(--color-paper);
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-replay-slot {
+    display: block;
+    width: 74px;
+    height: 34px;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-replay-slot button {
+    width: 100%;
+    border-color: rgb(255 69 30 / 0.65);
+    background: rgb(75 29 25 / 0.76);
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-map {
+    position: relative;
+    inset: auto;
+    width: var(--map-width);
+    aspect-ratio: 3 / 2;
+    flex: 0 0 auto;
+    padding: 4px;
+    border: 1px solid rgb(244 242 236 / 0.2);
+    border-radius: 10px;
+    background: rgb(12 15 21 / 0.7);
+    box-shadow: inset 0 1px rgb(255 255 255 / 0.08), 0 5px 12px rgb(0 0 0 / 0.24);
+    transform: none;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .minimap { width: 100%; height: 100%; }
+  main.touch-device .hud:not(.replay-hud) .minimap-track {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .hud-left-steering { display: block; }
+  main.touch-device .hud:not(.replay-hud) .touch-steering {
+    display: grid;
+    width: max-content;
+    grid-template-columns: repeat(2, var(--turn-width));
+    grid-template-rows: 44px var(--turn-height);
+    gap: var(--stack-gap);
+  }
+
+  main.touch-device .hud:not(.replay-hud) .touch-steering button[aria-label="KIRI"] {
+    grid-area: 2 / 1;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .touch-steering button[aria-label="KANAN"] {
+    grid-area: 2 / 2;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .touch-steering :is(button[aria-label="KIRI"], button[aria-label="KANAN"]) {
+    width: var(--turn-width);
+    height: var(--turn-height);
+  }
+
+  main.touch-device .hud:not(.replay-hud) .touch-steering .touch-wheelie {
+    grid-area: 1 / 1 / 2 / 3;
+    width: 44px;
+    height: 44px;
+    justify-self: center;
+  }
+
+  /* Kontrol kanan tetap di tempat semula; set belok lama hanya tampak di portrait. */
+  main.touch-device .touch-controls > .touch-steering { display: none; }
+  main.touch-device .touch-controls > :last-child { margin-left: auto; }
+
+  main.touch-device :is(.hud-left-steering, .touch-controls) button {
+    border-radius: 12px;
+    box-shadow: inset 0 1px rgb(255 255 255 / 0.12), 0 6px 14px rgb(0 0 0 / 0.26);
+    backdrop-filter: blur(3px);
+  }
+
+  main.touch-device :is(.hud-left-steering, .touch-controls) button[data-pressed="false"] {
+    border-color: rgb(244 242 236 / 0.27);
+    background: rgb(12 15 21 / 0.72);
+    color: var(--color-paper);
   }
 }
 
-@media (orientation: landscape) and (pointer: coarse) and (max-width: 700px) {
-  .hud:not(.replay-hud) .hud-map {
-    bottom: calc(max(0.65rem, env(safe-area-inset-bottom)) + 69px);
+@media (orientation: landscape) and (max-height: 300px) {
+  main.touch-device .hud:not(.replay-hud) .hud-left-stack {
+    --map-width: clamp(80px, 29vh, 88px);
+    --turn-height: 44px;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .touch-steering :is(button[aria-label="KIRI"], button[aria-label="KANAN"]) svg {
+    width: 26px;
+    height: 26px;
   }
 }
 
-/* Layar pendek: peta diperkecil agar tetap di bawah Reset/Jeda/Replay TV
-   dan tidak menutupi tombol belok. */
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 390px) {
-  .hud:not(.replay-hud) .hud-map { transform: scale(0.52); }
-}
+/* Saat lampu start Quick Race aktif pada HP paling sempit, kedua aksi utama
+   berhenti sebelum lampu di tengah; slot Replay tetap di kolom ketiga. */
+@media (orientation: landscape) and (max-height: 300px) and (max-width: 520px) {
+  main.touch-device .hud.hud-race:not(.replay-hud) .hud-session-actions > button {
+    padding-inline: 4px;
+    font-size: 8.5px;
+  }
 
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 340px) {
-  .hud:not(.replay-hud) .hud-map { transform: scale(0.45); }
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (min-width: 701px) and (max-height: 330px) {
-  .hud:not(.replay-hud) .hud-map { transform: scale(0.38); }
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 315px) {
-  .hud:not(.replay-hud) .hud-map { transform: scale(0.38); }
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (min-width: 701px) and (max-height: 315px) {
-  .hud:not(.replay-hud) .hud-map { transform: scale(0.3); }
-}
-
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 300px) {
-  .hud:not(.replay-hud) .hud-map { transform: scale(0.25); }
+  /* Lampu tetap di tengah; hanya panelnya diringkas agar tidak menutup
+     statistik lap di ujung header pada layar 420–480px. */
+  main.touch-device .hud.hud-race .race-signals > [role="img"] {
+    transform: scale(0.78);
+    transform-origin: top center;
+  }
 }
 
 @keyframes toast-in {
