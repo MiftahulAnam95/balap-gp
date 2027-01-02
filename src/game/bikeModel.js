@@ -7,7 +7,7 @@ import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
+import { classPoseOffset, cornerExitTuckFactor, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
@@ -1345,8 +1345,9 @@ export class BikeModel {
     const stand = stepWheelieRecovery(pose, s.wheelie, dt, snapPose);
     stepWheelieBalance(pose, s, correction, dt, snapPose);
     const wheeliePose = wheelieStandingPose(s.wheelie, gripReach, stand, st);
-    // Di exit/chicane motor bisa tegak sebelum badan kembali ke tengah. Tuck dan
-    // helm tidak boleh langsung menunduk selagi bahu/pinggul masih menggantung.
+    // Di chicane motor bisa tegak sebelum badan kembali ke tengah: tunda tuck
+    // lurus penuh. Khusus exit bergas, dada/helm tetap rendah saat pinggul masih
+    // hang-off; lantai posturnya dihitung oleh cornerExitTuckFactor di bawah.
     const straight = 1 - Math.max(Math.abs(leanN), Math.abs(pose.hang) * 0.82,
       Math.abs(pose.upperHang) * 0.75);
     // Tuck dimulai begitu motor melaju (sejak ~11 km/jam, penuh di ~47 km/jam) agar tangan
@@ -1358,7 +1359,9 @@ export class BikeModel {
       // Sedikit lebih cepat dari transisi pose biasa supaya kaki segera turun.
       pose.offFoot = damp(pose.offFoot, this.offFoot.down ? 1 : 0, 6.5, dt);
     }
-    const tuckT = s.throttle * clamp((s.speed - 3) / 10, 0, 1) * straight ** 1.5 * (this.offFoot.down ? 0 : 1) * (1 - stand);
+    const tuckT = s.throttle * clamp((s.speed - 3) / 10, 0, 1)
+      * cornerExitTuckFactor(leanN, pose.hang, pose.upperHang, pose.exitHang, s.brake)
+      * (this.offFoot.down ? 0 : 1) * (1 - stand);
     const brakeT = s.brake * clamp(s.speed / 20, 0, 1);
     // Kepala menatap arah kemudi berikutnya SEBELUM motor penuh rebah, namun
     // tetap tersambung ke bahu yang sudah mulai bergeser (bukan tombol mentah).
@@ -1396,7 +1399,9 @@ export class BikeModel {
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const exitPosture = clamp(Math.abs(pose.exitHang) / 0.42, 0, 1);
     const hipTarget = V(
-      seatBase.x - hang * (0.14 + 0.018 * exitPosture) - pose.exitPickup * 0.008 + balance * 0.04,
+      // Tahan setengah bokong di sisi dalam ketika motor lebih dulu tegak,
+      // tanpa memindahkan socket jok/footpeg maupun pinggul ke arah luar.
+      seatBase.x - hang * (0.14 + 0.035 * exitPosture) - pose.exitPickup * 0.008 + balance * 0.04,
       seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift
         + stand * wheelieHipLift - wheeliePose.hipLiftCompensation,
       seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward

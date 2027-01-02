@@ -146,9 +146,25 @@ export function stepExitCounterRotation(pose, state, dt, snap = false) {
   // Pinggul masih ke dalam (exitHang), tetapi bahu berputar balik menuju
   // sumbu motor. Setelah pickup memudar, bonus hang dan pegas membawa keduanya
   // pulang secara kontinu tanpa sakelar fase di titik tegak.
-  const counterTarget = clamp((pose.exitHang ?? 0) * 0.15 + pose.exitPickup * 0.075, -0.14, 0.14)
+  // Punggung tetap sejajar garis motor pada foto exit; bahu hanya melawan
+  // pickup beberapa derajat, bukan berputar jauh menjauhi panggul dan grip.
+  const counterTarget = clamp((pose.exitHang ?? 0) * 0.1 + pose.exitPickup * 0.05, -0.14, 0.14)
     * (1 - reverse);
   followSpring(pose, 'exitCounter', 'exitCounterVelocity', counterTarget, 14, dt, 0.14);
+}
+
+/**
+ * Pada dua pose exit dari belakang, pinggul masih di sisi dalam saat motor
+ * pickup, tetapi dada dan helm tetap rendah di atas tangki. Tuck lurus biasa
+ * menunggu pinggul kembali ke tengah, sehingga tambahkan lantai tuck HANYA
+ * selama hang-off exit yang didorong gas. Pengereman dan chicane yang berbalik
+ * sisi membuang exitHang lewat stepCornerHang; tidak ada fase/sakelar baru.
+ */
+export function cornerExitTuckFactor(lean, hang, upperHang, exitHang, brake = 0) {
+  const straight = 1 - Math.max(Math.abs(lean), Math.abs(hang) * 0.82, Math.abs(upperHang) * 0.75);
+  const exitLow = 0.46 * smooth(Math.abs(exitHang), 0.08, 0.38)
+    * (1 - smooth(brake, 0.03, 0.28));
+  return Math.max(clamp(straight, 0, 1) ** 1.5, exitLow);
 }
 
 /** Kaki lama kembali ke pijakan sebelum kaki sisi baru dilepas pada chicane. */
