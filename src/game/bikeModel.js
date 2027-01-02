@@ -444,6 +444,8 @@ export class BikeModel {
       toWorld: this.body.matrixWorld, // ruang peta -> dunia
       /** Dada menggunakan upper envelope agar punggung tidak tersentak di tepi tangki. */
       height: (x, z) => (this.topSurface ? this.topSurface(x, z) : -Infinity),
+      // Peta asli tanpa envelope dada, untuk menentukan jarak siku ke mesh tangki.
+      rawHeight: (x, z) => (this.topSurface?.rawHeight ? this.topSurface.rawHeight(x, z) : -Infinity),
       /** Helm Arai Moto2/Moto3 dan Pedro/KTM memakai peta asli, bukan windscreen semu. */
       helmetHeight: (x, z) => {
         const height = selectHelmetContactHeight(this.classId, this.topSurface, this.riderId);
@@ -1401,7 +1403,8 @@ export class BikeModel {
     const hipTarget = V(
       // Tahan setengah bokong di sisi dalam ketika motor lebih dulu tegak,
       // tanpa memindahkan socket jok/footpeg maupun pinggul ke arah luar.
-      seatBase.x - hang * (0.14 + 0.035 * exitPosture) - pose.exitPickup * 0.008 + balance * 0.04,
+      seatBase.x - hang * (0.14 + 0.035 * exitPosture) - pose.exitPickup * 0.008
+        - pose.exitCounter * 0.04 + balance * 0.04,
       seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift
         + stand * wheelieHipLift - wheeliePose.hipLiftCompensation,
       seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward
@@ -1466,7 +1469,7 @@ export class BikeModel {
     this.head.rotation.set(
       stepWheelieHead(pose, headTarget, dt, snapPose),
       clamp(-upperHang * 0.4 - hang * 0.08 - pose.visualSteer * 0.1 - look * 0.08
-        + pose.exitCounter * 0.4, -0.66, 0.66),
+        + pose.exitCounter * 0.6, -0.66, 0.66),
       -upperHang * 0.46 + balance * 0.18 + pose.exitCounter * 0.38,
     );
 
@@ -1687,6 +1690,8 @@ export class BikeModel {
         // Biarkan clavicle tetap terbuka sambil IK meluruskan lengan ke stang.
         armStretch: Math.max(brake, stand * 0.55),
         hang: upperHang - balance * 0.12,
+        exitPickup: pose.exitPickup,
+        exitCounter: pose.exitCounter,
         gearKick,
         surface: this.topSurface ? this.surfaceProbe : null,
         dt: snapPose ? 0 : dt,
