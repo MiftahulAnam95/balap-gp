@@ -86,14 +86,15 @@ for (const speed of [7, 42, 75]) for (const [name, sign] of [['kiri ke kanan', 1
 test('visual lean pemain tetap dekat lean yang menghasilkan yaw saat chicane pada berbagai FPS', () => {
   for (const speed of [7, 42, 75]) for (const fps of [30, 60, 120]) {
     const p = bike(speed);
-    let visual = 0, worst = 0;
+    const pose = { visualLean: 0, visualLeanVelocity: 0, visualLeanTarget: 0 };
+    let worst = 0;
     for (let i = 0; i < 2.7 * 120; i++) {
       const t = i / 120;
       p.step(DT, control(t < 1 ? 1 : t < 1.55 ? 0 : -1));
       p.v = speed;
       if ((i + 1) % (120 / fps) !== 0) continue;
-      visual = stepVisualLean(visual, p.lean, 1 / fps);
-      worst = Math.max(worst, Math.abs(visual - p.lean));
+      stepVisualLean(pose, p.lean, 1 / fps);
+      worst = Math.max(worst, Math.abs(pose.visualLean - p.lean));
     }
     assert.ok(worst < 0.095, `${speed} m/s ${fps} Hz: pose dan lintasan tidak beda >5° (selisih=${worst.toFixed(3)})`);
   }
