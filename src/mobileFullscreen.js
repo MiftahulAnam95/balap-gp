@@ -19,7 +19,10 @@ export function requestGameFullscreen(doc) {
   const request = doc.fullscreenEnabled !== false && typeof root.requestFullscreen === 'function'
     ? root.requestFullscreen : root.webkitRequestFullscreen;
   try {
-    const result = request.call(root);
+    // Hint agar browser menyembunyikan UI navigasi saat Fullscreen API aktif.
+    // Ini bukan jaminan bilah sistem hilang: keputusan akhir milik browser/OS.
+    const result = request === root.requestFullscreen
+      ? request.call(root, { navigationUI: 'hide' }) : request.call(root);
     // WebKit lama mengembalikan void; browser lain bisa menyelesaikan Promise
     // sebelum fullscreenchange. Keduanya perlu menunggu status aktual, bukan
     // menganggap resolve() sudah berarti tampil penuh.
@@ -75,6 +78,16 @@ export function isIOSDevice(browser) {
   const agent = browser.navigator?.userAgent ?? '';
   return /iPhone|iPad|iPod/i.test(agent)
     || (/Macintosh/i.test(agent) && (browser.navigator?.maxTouchPoints ?? 0) > 1);
+}
+
+/**
+ * Android 'standalone' hanya menyembunyikan toolbar browser: bilah baterai,
+ * sinyal, dan navigasi OS masih dapat terlihat. Jangan menganggapnya setara
+ * Fullscreen API; iOS standalone tetap fallback terbaik tanpa API elemen.
+ */
+export function appProvidesFullscreen(browser) {
+  return Boolean(browser.matchMedia?.('(display-mode: fullscreen)').matches
+    || (isIOSDevice(browser) && installedDisplayMode(browser)));
 }
 
 /** Jangan wajibkan API fullscreen pada browser yang sama sekali tidak menyediakannya. */

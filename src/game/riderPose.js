@@ -120,6 +120,17 @@ export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false, mo
 }
 
 /**
+ * Bahu luar di exit harus kembali mendekati grip sebelum pinggul menyusul.
+ * Koreksi roll dada hanya saat pickup sedang berlangsung; ketika counter-rotation
+ * tertinggal di lintasan yang sudah hampir lurus, lengan tidak ikut terseret
+ * melewati tengah motor. Pada chicane, pickup sisi baru tidak boleh menguatkan
+ * counter sisi lama; tanda counter menjaga exit kiri/kanan simetris.
+ */
+export function exitArmCounterRoll(pickup, counter) {
+  return counter * 1.2 * smooth(Math.max(0, pickup * Math.sign(counter)), 0.1, 0.65);
+}
+
+/**
  * Key tengah klip leaning menaikkan panggul ~2,6 cm saat berganti sisi.
  * Pada posisi lurus yang sudah stabil (atau seek replay) key yang sama harus
  * tetap DUDUK di jok. Gunakan laju lateral pinggul yang sudah dibatasi oleh

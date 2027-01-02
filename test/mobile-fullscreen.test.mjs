@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { activeFullscreenElement, canUseFullscreen, exitGameFullscreen, installedDisplayMode, isIOSDevice, needsMobileFullscreen, requestGameFullscreen } from '../src/mobileFullscreen.js';
+import { activeFullscreenElement, appProvidesFullscreen, canUseFullscreen, exitGameFullscreen, installedDisplayMode, isIOSDevice, needsMobileFullscreen, requestGameFullscreen } from '../src/mobileFullscreen.js';
 
 const session = { mobile: true, landscape: true, immersive: false, phase: 'running' };
 
@@ -20,15 +20,27 @@ test('ponsel landscape wajib layar penuh saat balapan, jeda, dan replay; menu/ha
     'iPhone/browser tanpa API tidak boleh dikunci oleh gate yang mustahil dipenuhi');
 });
 
-test('WebAPK Chrome dan mode standalone iOS dianggap immersive meski fullscreenElement kosong', () => {
-  const browser = (mode, standalone = false) => ({
-    matchMedia: (query) => ({ matches: query.includes(mode) }),
-    navigator: { standalone },
+test('Android standalone tidak sama dengan fullscreen; WebAPK fullscreen dan iOS standalone tetap fallback', () => {
+  const browser = (mode, agent, standalone = false) => ({
+    matchMedia: (query) => ({ matches: query === `(display-mode: ${mode})` }),
+    navigator: { userAgent: agent, maxTouchPoints: 5, standalone },
   });
-  assert.equal(installedDisplayMode(browser('fullscreen')), true);
-  assert.equal(installedDisplayMode(browser('standalone')), true);
-  assert.equal(installedDisplayMode(browser('none', true)), true);
-  assert.equal(installedDisplayMode(browser('none')), false);
+  const android = 'Mozilla/5.0 (Linux; Android 14)';
+  const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)';
+  assert.equal(installedDisplayMode(browser('standalone', android)), true);
+  assert.equal(appProvidesFullscreen(browser('standalone', android)), false,
+    'Chrome Android standalone menyembunyikan toolbar, tetapi bukan bilah OS');
+  assert.equal(needsMobileFullscreen({ ...session, immersive: appProvidesFullscreen(browser('standalone', android)) }), true,
+    'balapan Android standalone tanpa Fullscreen API aktif tetap meminta fullscreen');
+  assert.equal(appProvidesFullscreen(browser('none', android, true)), false,
+    'flag navigator.standalone pada Android bukan alasan melewatkan API fullscreen');
+  assert.equal(appProvidesFullscreen(browser('fullscreen', android)), true);
+  assert.equal(installedDisplayMode(browser('none', ios, true)), true);
+  assert.equal(appProvidesFullscreen(browser('standalone', ios)), true,
+    'iPhone/iPad di layar utama tak mempunyai Fullscreen API elemen');
+  assert.equal(appProvidesFullscreen(browser('none', ios, true)), true);
+  assert.equal(appProvidesFullscreen(browser('none', android)), false);
+  assert.equal(installedDisplayMode(browser('none', android)), false);
 });
 
 test('iPhone dan iPadOS dikenali untuk petunjuk pemasangan, tanpa mengklaim Safari mendukung Fullscreen API', () => {
@@ -43,8 +55,9 @@ test('API fullscreen standar dipanggil langsung saat klik dan tidak mengulang pe
   doc.fullscreenElement = null;
   doc.fullscreenEnabled = true;
   let requests = 0, exits = 0;
-  doc.documentElement = { requestFullscreen() {
+  doc.documentElement = { requestFullscreen(options) {
     requests++;
+    assert.deepEqual(options, { navigationUI: 'hide' }, 'minta UI navigasi disembunyikan bila browser mendukung');
     doc.fullscreenElement = this;
     doc.dispatchEvent(new Event('fullscreenchange'));
     return Promise.resolve();
@@ -71,8 +84,9 @@ test('WebKit mobile tanpa fullscreenEnabled standar masuk/keluar lewat API dan e
   doc.fullscreenEnabled = false;
   doc.webkitFullscreenEnabled = true;
   let requests = 0, exits = 0;
-  doc.documentElement = { webkitRequestFullscreen() {
+  doc.documentElement = { webkitRequestFullscreen(options) {
     requests++;
+    assert.equal(options, undefined, 'WebKit lama tidak diberi opsi navigasi yang mungkin tidak didukung');
     queueMicrotask(() => {
       doc.webkitFullscreenElement = this;
       doc.dispatchEvent(new Event('webkitfullscreenchange'));
@@ -128,8 +142,10 @@ test('tombol fullscreen tidak disembunyikan di desktop, menu detail, atau mode a
   const button = source('FullscreenButton.tsx');
   const floating = app.match(/className="fullscreen-retry[^"]*"/)?.[0];
   assert.ok(floating, 'tombol fullscreen dipasang di gameplay');
-  assert.match(app, /const installed = !fullscreenActive && installedDisplayMode\(window\)/,
-    'Fullscreen API aktif tidak boleh dianggap sebagai mode aplikasi yang menonaktifkan tombol');
+  assert.match(app, /const installed = !fullscreenActive && appProvidesFullscreen\(window\)/,
+    'Android standalone bukan immersive dan API fullscreen aktif tidak boleh menonaktifkan tombol');
+  assert.doesNotMatch(app, /installedDisplayMode\(window\)/,
+    'jangan melewatkan request pada Android standalone dengan menganggapnya fullscreen');
   assert.match(floating, /\bflex\b/, 'tombol harus terlihat juga pada pointer desktop');
   assert.doesNotMatch(floating, /\bhidden\b|pointer:coarse/, 'jangan batasi ke layar sentuh');
   assert.match(menu, /actions=\{fullscreenButton\}/, 'tombol tetap ada saat memilih mode');

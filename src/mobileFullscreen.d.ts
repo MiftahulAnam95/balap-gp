@@ -17,6 +17,10 @@ export function installedDisplayMode(browser: {
 export function isIOSDevice(browser: {
   navigator?: Pick<Navigator, 'userAgent' | 'maxTouchPoints'>;
 }): boolean;
+export function appProvidesFullscreen(browser: {
+  matchMedia?: (query: string) => { matches: boolean };
+  navigator?: Navigator & { standalone?: boolean };
+}): boolean;
 
 export function needsMobileFullscreen(options: {
   mobile: boolean;
