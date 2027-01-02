@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { createLeaningLayer, LEAN_BONES, parseLeaningAnimation, sampleLeaningDelta, sampleLeaningPelvisX } from '../src/game/leaningAnimation.js';
+import { createLeaningLayer, LEAN_BONES, parseLeaningAnimation, sampleLeaningDelta, sampleLeaningPelvisX, sampleLeaningReposition } from '../src/game/leaningAnimation.js';
 
 const source = readFileSync(new URL('../rider animation/leaning.anm', import.meta.url));
 const buffer = source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength);
@@ -64,6 +64,47 @@ test('sampling is bounded, continuous through upright, and does not mutate share
   assert.ok(angle(before, sampleLeaningDelta(clip, 'pelvis', 0.3, new THREE.Quaternion())) < 1e-6);
 });
 
+test('pelvis lift, fore/aft motion, and opposite knee preparation follow the original 41 pose keys', () => {
+  assert.ok(clip.seatRise > 0.025 && clip.seatRise < 0.027, 'pelvis rises ~2.6 cm at upright');
+  const neutral = sampleLeaningReposition(clip, 0, 0);
+  assert.ok(neutral.hipLift > 0.99 && neutral.hipLift <= 1);
+  assert.equal(neutral.hipForeAft, 0);
+  assert.equal(neutral.leftKnee, 0);
+  assert.equal(neutral.rightKnee, 0);
+  for (const amount of [0.05, 0.2, 0.5, 1]) {
+    const left = sampleLeaningReposition(clip, -amount, -amount);
+    const right = sampleLeaningReposition(clip, amount, amount);
+    assert.ok(Math.abs(left.hipLift - right.hipLift) < 1e-5);
+    assert.ok(Math.abs(left.hipForeAft - right.hipForeAft) < 1e-5);
+    assert.ok(Math.abs(left.leftKnee - right.rightKnee) < 0.002,
+      'lutut sisi dalam mengikuti kurva kunci yang dicerminkan');
+    assert.ok(left.rightKnee < 0.02 && right.leftKnee < 0.02,
+      'lutut sisi luar kembali ke target pole normal');
+  }
+  const entering = sampleLeaningReposition(clip, 0.2, 0.2);
+  assert.ok(entering.hipLift > 0.75 && entering.hipLift < 0.82);
+  assert.ok(entering.rightKnee > 0.34 && entering.rightKnee < 0.37,
+    'target PV_leg menyiapkan lutut lebih awal dari interpolasi lean linier 0.2');
+  const apex = sampleLeaningReposition(clip, 1, 1);
+  assert.equal(apex.hipLift, 0);
+  assert.ok(apex.hipForeAft > 0.03 && apex.hipForeAft < 0.035);
+  assert.equal(apex.rightKnee, 1);
+  const outside = sampleLeaningReposition(clip, 8, -8);
+  assert.deepEqual(outside, sampleLeaningReposition(clip, 1, -1),
+    'baik posisi pinggul maupun pole lutut tidak melampaui key sumber');
+  for (let i = -99; i <= 99; i++) {
+    const a = i / 100, b = (i + 1) / 100;
+    const x0 = sampleLeaningPelvisX(clip, a), x1 = sampleLeaningPelvisX(clip, b);
+    const rise0 = sampleLeaningReposition(clip, a, a);
+    const rise1 = sampleLeaningReposition(clip, b, b);
+    assert.ok(Math.abs(x0 - x1) < 0.015 && Math.abs(rise0.hipLift - rise1.hipLift) < 0.08,
+      `pergantian sampel di ${a} tidak memotong lintasan pinggul`);
+    assert.ok(Math.abs(rise0.leftKnee - rise1.leftKnee) < 0.07
+      && Math.abs(rise0.rightKnee - rise1.rightKnee) < 0.07,
+      `pole lutut tidak meloncat pada key ${a}`);
+  }
+});
+
 test('bad/truncated data is rejected instead of animating an inverted skeleton', () => {
   assert.throws(() => parseLeaningAnimation(buffer.slice(0, 2000)), /truncated/);
   const badHeader = buffer.slice(0);
@@ -76,6 +117,15 @@ test('bad/truncated data is rejected instead of animating an inverted skeleton',
   const missingTrack = buffer.slice(0);
   new Uint8Array(missingTrack).fill(0, 116 + 3 * 1252, 116 + 3 * 1252 + 64);
   assert.throws(() => parseLeaningAnimation(missingTrack), /Missing .anm torso track/);
+  const badHeight = buffer.slice(0);
+  new DataView(badHeight).setFloat32(pelvisFrame + 20, NaN, true);
+  assert.throws(() => parseLeaningAnimation(badHeight), /Invalid .anm pelvis position/);
+  const missingPole = buffer.slice(0);
+  new Uint8Array(missingPole).fill(0, 116 + 77 * 1252, 116 + 77 * 1252 + 64);
+  assert.throws(() => parseLeaningAnimation(missingPole), /Missing .anm knee target/);
+  const badPole = buffer.slice(0);
+  new DataView(badPole).setFloat32(116 + 78 * 1252 + 100 + 24, NaN, true);
+  assert.throws(() => parseLeaningAnimation(badPole), /Invalid .anm knee target/);
 });
 
 function makeRig() {

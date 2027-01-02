@@ -38,7 +38,9 @@ export function stepVisualLean(pose, target, dt, snap = false) {
   }
   if (dt <= 0) return pose.visualLean;
 
-  const frequency = 28; // rad/dtk; lebih tenang dari pengejaran lean lama
+  // Sedikit lebih berbobot saat turn-in/pickup/chicane. Fisika/yaw dan setir
+  // tetap responsif; hanya motor, rider, dan kamera pemain memakai pegas ini.
+  const frequency = 27.5; // rad/dtk, tanpa filter kedua atau clamp sudut
   const from = Number.isFinite(pose.visualLeanTarget) ? pose.visualLeanTarget : pose.visualLean;
   const targetVelocity = (target - from) / dt;
   // Fisika membatasi roll pada 3,1 rad/dtk. Jika sampel tiba-tiba melompat

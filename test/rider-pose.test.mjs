@@ -1,6 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chestContactMargin, classPoseOffset, helmetContactRelease, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from '../src/game/riderPose.js';
+import { chestContactMargin, classPoseOffset, cornerSeatGap, cornerSeatTransfer, helmetContactRelease, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from '../src/game/riderPose.js';
+
+test('lift jok klip hanya aktif ketika pinggul bergerak, bukan saat lurus atau wheelie', () => {
+  assert.equal(cornerSeatTransfer(0), 0, 'key tengah .anm tidak membuat rider lurus mengambang');
+  assert.equal(cornerSeatTransfer(0.08), 0);
+  assert.equal(cornerSeatTransfer(0.55, 0, 1), 1);
+  assert.equal(cornerSeatTransfer(-0.55, 0, -1), 1, 'pindah sisi kiri/kanan simetris');
+  assert.equal(cornerSeatTransfer(-0.55, 0, 0), 0.2,
+    'pelurusan setir mendarat di jok lebih awal, tetapi tetap ada perpindahan');
+  const half = cornerSeatTransfer(0.3, 0, 1);
+  assert.ok(half > 0 && half < 1, 'angkat dan turunkan pantat tanpa tombol fase baru');
+  assert.equal(cornerSeatTransfer(0.6, 0.5, 1), 0, 'wheelie ditangani oleh pose berdiri/footpeg');
+  assert.equal(cornerSeatTransfer(0, 0), 0, 'cut/seek membuang momentum dari frame sebelumnya');
+});
+
+test('saat rider kembali tuck di lurus, bokong tidak tenggelam 2,5 cm ke jok', () => {
+  const clearance = 0.004, sink = 0.035 * 0.85;
+  const oldGap = clearance - sink;
+  assert.ok(oldGap < -0.024, 'sink prosedural lama bisa menembus jok');
+  assert.equal(cornerSeatGap(clearance, sink, 0, 0, 0, false), oldGap,
+    'tanpa aset .anm perilaku fallback tidak berubah');
+  assert.ok(Math.abs(cornerSeatGap(clearance, sink, 0, 0, 0, true) + 0.005) < 1e-9,
+    'ketika sudah lurus, vertex bokong hanya menekan jok 5 mm');
+  assert.equal(cornerSeatGap(clearance, sink, 0.14, 0.6, 0, true), oldGap,
+    'jangan menaikkan pinggul terlalu awal ketika visor masih melewati kaca saat pickup');
+  assert.ok(cornerSeatGap(clearance, sink, 0.06, 0.12, 0, true) > oldGap,
+    'turunkan kompresi jok secara halus sebelum selesai lurus');
+  assert.ok(Math.abs(cornerSeatGap(clearance, sink, 0, 0, 0.025, true) - 0.02) < 1e-9,
+    'lift transisi referensi tetap dipertahankan di atas jok');
+  assert.equal(cornerSeatGap(clearance, 0.002, 0, 0, 0, true), clearance - 0.002,
+    'jok tidak menaikkan rider yang sudah cukup tinggi');
+});
 
 test('bahu dan dada wheelie terbuka bertahap lalu pulih saat landing/seek replay', () => {
   const flat = wheelieStandingPose(0);

@@ -1188,6 +1188,7 @@ export async function loadRiderAssets(rider = findRider()) {
     root,
     pose,
     leaningClipLoaded: Boolean(leaningAnimation),
+    leaningClip: leaningAnimation, // kurva pelvis & target lutut untuk IK motor yang sama
     resetContact() {
       previousHelmetLift = 0;
       for (const offset of armPoleOffsets) offset.set(0, 0, 0);
