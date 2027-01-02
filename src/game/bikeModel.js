@@ -1712,6 +1712,10 @@ export class BikeModel {
         armStretch: Math.max(brake, stand * 0.55),
         hang: upperHang - balance * 0.12,
         hipHang: hang,
+        // Baurkan kurva braking/accelerating hanya ketika sesuai postur;
+        // wheelie berdiri tetap memakai IK dan kurva leaning dasar.
+        tuck: tuck * (1 - stand),
+        brake: brake * (1 - stand),
         exitPickup: pose.exitPickup,
         exitCounter: pose.exitCounter,
         gearKick,

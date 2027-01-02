@@ -41,6 +41,52 @@ test('supplied leaning.anm is 41 left/upright/right poses of the existing rig', 
   assert.ok(angle(sampleLeaningDelta(clip, 'spine_03', -1, new THREE.Quaternion()), identity) > 0.15);
 });
 
+test('braking dan accelerating adalah dua kurva pose tersendiri, bukan timeline baru', () => {
+  const files = [
+    ['leaning_braking.anm', 'leaning braking', 41, 0.088],
+    ['leaning_accelerating.anm', 'leaning accelerating', 44, 0.218],
+  ];
+  for (const [file, profile, frames, rightPelvis] of files) {
+    const bytes = readFileSync(new URL(`../rider animation/${file}`, import.meta.url));
+    const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const variant = parseLeaningAnimation(data, profile);
+    assert.equal(variant.frameCount, frames);
+    assert.equal(variant.center, (frames - 1) / 2);
+    assert.equal(variant.deltas.size, LEAN_BONES.length);
+    assert.equal(variant.legPoleZ.length, 2);
+    const trackSize = 104 + frames * 28;
+    const secondHeader = 116 + 79 * trackSize;
+    for (let i = 0; i < 79; i++) {
+      const first = 116 + i * trackSize + 100;
+      const second = secondHeader + 108 + i * trackSize + 100;
+      assert.ok(bytes.subarray(first, first + frames * 28)
+        .equals(bytes.subarray(second, second + frames * 28)),
+      `${file} track ${i}: headlean hanya metadata, pose tetap sama`);
+    }
+    assert.ok(Math.abs(sampleLeaningPelvisX(variant, 1) + rightPelvis) < 0.006);
+    assert.ok(Math.abs(sampleLeaningPelvisX(variant, 0)) < 1e-7);
+    for (const name of LEAN_BONES) {
+      const straight = sampleLeaningDelta(variant, name, 0, new THREE.Quaternion());
+      assert.ok(angle(straight, new THREE.Quaternion()) < 1e-5,
+        `${file} ${name}: key tengah, termasuk 21,5, tidak memindahkan pose lurus`);
+      for (const lean of [-1, -0.6, -0.1, 0.1, 0.6, 1]) {
+        assert.ok(Math.abs(sampleLeaningDelta(variant, name, lean, new THREE.Quaternion()).lengthSq() - 1) < 1e-5);
+      }
+    }
+    for (let i = -99; i < 100; i++) {
+      const a = i / 100, b = (i + 1) / 100;
+      assert.ok(Math.abs(sampleLeaningPelvisX(variant, a) - sampleLeaningPelvisX(variant, b)) < 0.022,
+        `${file}: pelvis menyambung halus antara key ${a} dan ${b}`);
+    }
+    assert.throws(() => parseLeaningAnimation(data), /Unsupported/,
+      'profil tidak boleh dibaca dengan asumsi jumlah frame file leaning dasar');
+    assert.throws(() => parseLeaningAnimation(data.slice(0, -64), profile), /truncated/,
+      'section headlean juga harus utuh');
+    assert.throws(() => parseLeaningAnimation(data, 'rider fall'), /Unsupported/,
+      'klip jatuh tidak boleh diperlakukan sebagai pose tikungan');
+  }
+});
+
 test('sampling is bounded, continuous through upright, and does not mutate shared frames', () => {
   for (const amount of [-1, 1]) {
     const outside = sampleLeaningDelta(clip, 'spine_03', amount * 4, new THREE.Quaternion());
@@ -126,6 +172,10 @@ test('bad/truncated data is rejected instead of animating an inverted skeleton',
   const badPole = buffer.slice(0);
   new DataView(badPole).setFloat32(116 + 78 * 1252 + 100 + 24, NaN, true);
   assert.throws(() => parseLeaningAnimation(badPole), /Invalid .anm knee target/);
+  const divergentHead = buffer.slice(0);
+  new Uint8Array(divergentHead)[116 + 79 * 1252 + 108 + 3 * 1252 + 100 + 7] ^= 1;
+  assert.throws(() => parseLeaningAnimation(divergentHead), /headlean pose differs/,
+    'berhenti bila section kedua kelak menjadi animasi kepala yang berbeda');
 });
 
 function makeRig() {
@@ -183,5 +233,61 @@ test('relative retarget shifts suit into both corners without overriding wrists/
     const initial = rest[nodes.indexOf(bone)];
     assert.ok(angle(bone.quaternion, initial.quat) < 1e-6, `${bone.name}: no previous lean survives reset`);
     assert.ok(bone.position.distanceTo(initial.pos) < 1e-6);
+  }
+});
+
+test('postur rem/gas mengikuti klip sendiri tanpa menggeser grip atau footpeg', () => {
+  const parse = (name, profile) => {
+    const bytes = readFileSync(new URL(`../rider animation/${name}`, import.meta.url));
+    return parseLeaningAnimation(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), profile);
+  };
+  const braking = parse('leaning_braking.anm', 'leaning braking');
+  const accelerating = parse('leaning_accelerating.anm', 'leaning accelerating');
+  const { root, nodes, rest, reset } = makeRig();
+  const layer = createLeaningLayer(clip, root.children[0], root, { braking, accelerating });
+  const bone = (name) => nodes.find((entry) => entry.name === name);
+  const snapshot = (hip, upper, tuck = 0, brake = 0) => {
+    reset();
+    layer(hip, upper, tuck, brake);
+    return { hipX: bone('pelvis').position.x,
+      spine: bone('spine_03').getWorldQuaternion(new THREE.Quaternion()) };
+  };
+  const normal = snapshot(1, 1);
+  const fast = snapshot(1, 1, 1);
+  const slowing = snapshot(1, 1, 0, 1);
+  assert.ok(fast.hipX < normal.hipX - 0.0008,
+    'varian accelerating menggantung sedikit lebih jauh mengikuti pelvis sumber');
+  assert.ok(slowing.hipX > normal.hipX + 0.015,
+    'varian braking menahan panggul lebih dekat jok (8,8 cm vs 21 cm di referensi)');
+  assert.ok(angle(normal.spine, fast.spine) > 0.03);
+  assert.ok(angle(normal.spine, slowing.spine) > 0.03);
+  const nearUpright = snapshot(0.2, 0.03);
+  const acceleratingNearUpright = snapshot(0.2, 0.03, 1);
+  assert.ok(angle(nearUpright.spine, acceleratingNearUpright.spine) < 1e-6
+    && Math.abs(nearUpright.hipX - acceleratingNearUpright.hipX) < 1e-9,
+  'pickup dengan helm hampir tegak tidak memakai varian gas saat melintasi windscreen');
+  for (const [tuck, brake] of [[1, 0], [0, 1], [0.5, 0.5]]) {
+    snapshot(-1, -1, tuck, brake);
+    for (const name of ['hand_l', 'hand_r', 'foot_l', 'foot_r']) {
+      const target = bone(name), initial = rest[nodes.indexOf(target)];
+      assert.ok(angle(target.quaternion, initial.quat) < 1e-6,
+        `${name}: orientasi grip/footpeg tetap diselesaikan IK, bukan klip`);
+    }
+    snapshot(0, 0, tuck, brake);
+    for (const name of LEAN_BONES) {
+      const target = bone(name), initial = rest[nodes.indexOf(target)];
+      assert.ok(angle(target.quaternion, initial.quat) < 1e-6,
+        `${name}: postur lurus tidak mewarisi rem/gas dari frame sebelumnya`);
+    }
+  }
+  for (const profile of ['tuck', 'brake']) {
+    let previous = snapshot(1, 1);
+    for (let step = 1; step <= 20; step++) {
+      const amount = step / 20;
+      const next = profile === 'tuck' ? snapshot(1, 1, amount, 0) : snapshot(1, 1, 0, amount);
+      assert.ok(angle(previous.spine, next.spine) < 0.06);
+      assert.ok(Math.abs(previous.hipX - next.hipX) < 0.003);
+      previous = next;
+    }
   }
 });
