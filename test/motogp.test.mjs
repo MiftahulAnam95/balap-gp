@@ -74,8 +74,9 @@ test('setiap rider memakai suit, helm, visor, boots, dan atlas yang sesuai', () 
   assert.match(source, /loadModelOnce\(suit\), loadModelOnce\(boots\)/);
   assert.match(source, /const helmetBrand = normalizeClass\(rider\.classId\) === 'motogp' \? rider\.helmet : 'arai'/);
   assert.match(source, /const bootBrand = rider\.boots \?\? 'alpinestars'/);
-  assert.match(source, /function preloadRiderAssets\(rider\) \{\s*return Promise\.all\(\[loadShared\(rider\), loadRiderTextures\(rider\)\]\)/);
-  assert.match(source, /const \[source, textures\] = await preloadRiderAssets\(rider\)/);
+  assert.match(source, /import leaningAnimationUrl from '\.\.\/\.\.\/rider animation\/leaning\.anm\?url'/);
+  assert.match(source, /function preloadRiderAssets\(rider\) \{\s*return Promise\.all\(\[loadShared\(rider\), loadRiderTextures\(rider\), loadLeaningAnimation\(\)\]\)/);
+  assert.match(source, /const \[source, textures, leaningAnimation\] = await preloadRiderAssets\(rider\)/);
 });
 
 test('Ducati Marc memakai livery004 4096px terbaru dari riders texture', () => {

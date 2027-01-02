@@ -8,6 +8,8 @@ import { normalizeClass } from './classes.js';
 import { findRider } from './riders.js';
 import { chestContactMargin, helmetContactRelease } from './riderPose.js';
 import { capTexture, textureLimit } from './textureBudget.js';
+import { createLeaningLayer, parseLeaningAnimation } from './leaningAnimation.js';
+import leaningAnimationUrl from '../../rider animation/leaning.anm?url';
 // Model suit Alpinestars/Dainese mengikuti rider, sementara atlas teksturnya
 // tetap milik masing-masing rider. Moto2/Moto3 memakai suit Alpinestars dan helm Arai.
 import alpinestarsSuitModelUrl from '../../bahan 3d/shared/suit/alpinestars/suit001_male.gltf?url';
@@ -375,6 +377,24 @@ function soleProbes(scene, suffix) {
  */
 const sharedModels = new Map();
 const riderTextures = new Map();
+let leaningAnimationPromise;
+
+function loadLeaningAnimation() {
+  if (!leaningAnimationPromise) {
+    leaningAnimationPromise = fetch(leaningAnimationUrl)
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.arrayBuffer();
+      })
+      .then(parseLeaningAnimation)
+      .catch((error) => {
+        // Aset opsional: pose procedural dan IK harus tetap bisa dimainkan.
+        console.warn('Animasi leaning.anm tidak tersedia; memakai pose rider procedural.', error);
+        return null;
+      });
+  }
+  return leaningAnimationPromise;
+}
 
 /** Satu parse per model (suit, boots, helm, visor), lalu skeleton diklon per rider. */
 function loadModelOnce(source) {
@@ -434,11 +454,11 @@ function loadRiderTextures(rider) {
 }
 
 export function preloadRiderAssets(rider) {
-  return Promise.all([loadShared(rider), loadRiderTextures(rider)]);
+  return Promise.all([loadShared(rider), loadRiderTextures(rider), loadLeaningAnimation()]);
 }
 
 export async function loadRiderAssets(rider = findRider()) {
-  const [source, textures] = await preloadRiderAssets(rider);
+  const [source, textures, leaningAnimation] = await preloadRiderAssets(rider);
   const { suitTexture, bootsTexture, helmetTexture, visorTexture } = textures;
   const classId = rider.classId;
   const suit = { scene: cloneSkinned(source.scenes.suit) };
@@ -482,6 +502,7 @@ export async function loadRiderAssets(rider = findRider()) {
   const spine01Bone = suit.scene.getObjectByName('spine_01');
   const spine02Bone = suit.scene.getObjectByName('spine_02');
   const spine03Bone = suit.scene.getObjectByName('spine_03');
+  const applyLeaningLayer = createLeaningLayer(leaningAnimation, suit.scene, root);
   if (helmetAnchor) helmetAnchor.add(helmet.scene, visor.scene);
   else root.add(helmet.scene, visor.scene);
 
@@ -731,7 +752,7 @@ export async function loadRiderAssets(rider = findRider()) {
   let previousHelmetLift = 0;
   const armPoleOffsets = [new THREE.Vector3(), new THREE.Vector3()];
 
-  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, exitPickup = 0, exitCounter = 0, gearKick = null, surface = null, dt = 0 }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, hipHang = 0, exitPickup = 0, exitCounter = 0, gearKick = null, surface = null, dt = 0 }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -800,6 +821,10 @@ export async function loadRiderAssets(rider = findRider()) {
         hang * 0.012 - exitCounter * 0.32);
     }
 
+    // .anm dipakai sebagai lapisan pose relatif, SEBELUM solver tangki dan IK.
+    // Tangan/kaki/helm tetap menyusul grip, footpeg, dan arah pandang procedural.
+    applyLeaningLayer(hipHang, hang);
+
     // ---- Kontak dengan permukaan motor: boleh menempel, tidak boleh menembus ----
     // Bila titik terendah berada di bawah `margin`, putar bone pivot ke belakang (pitch
     // negatif di ruang frame motor) secukupnya. Rotasi kecil di sekitar pivot mengangkat
@@ -809,7 +834,12 @@ export async function loadRiderAssets(rider = findRider()) {
     const resolveContact = (bone, lowest, refine = false, contactMargin = margin) => {
       let clear = lowest(surface, contactMargin);
       let lift = 0;
-      for (let iteration = 0; iteration < 5 && clear < contactMargin; iteration++) {
+      // Saat visor melintasi tepi windscreen, probe dapat berpindah mendadak.
+      // Jangan memutar leher lagi bila sudah aman dan tinggal <2 mm dari margin:
+      // putaran tambahan justru dapat menempatkan probe berikutnya di bawah kaca.
+      const safeMargin = lowest === lowestHelmet && leaningAnimation
+        ? Math.max(0, contactMargin - 0.002) : contactMargin;
+      for (let iteration = 0; iteration < 5 && clear < safeMargin; iteration++) {
         const pivot = bone.getWorldPosition(new THREE.Vector3());
         const forward = worstPoint.clone().sub(pivot).applyQuaternion(inverseFrame).z;
         if (forward < 0.02) break; // titik di belakang pivot tidak bisa diangkat dengan pitch
@@ -1050,7 +1080,9 @@ export async function loadRiderAssets(rider = findRider()) {
       // tangki, dash, maupun windscreen: angkat kepala dari pangkal leher bila perlu.
       const neckPivot = neck01Bone || neckRootBone;
       if (surface && helmetAnchor && neckPivot && helmetProbes.length) {
-        const result = resolveContact(neckPivot, lowestHelmet, classId !== 'motogp');
+        // Clip baru dapat memindah visor melewati tepi windscreen saat wheelie
+        // mendarat. Cari koreksi sudut terkecil yang benar-benar bebas kontak.
+        const result = resolveContact(neckPivot, lowestHelmet, classId !== 'motogp' || Boolean(leaningAnimation));
         const held = helmetContactRelease(previousHelmetLift, result.lift, dt);
         if (held > result.lift + 0.0001) {
           // Saat roda depan mendarat, probe helm bisa berpindah dari visor ke
@@ -1155,6 +1187,7 @@ export async function loadRiderAssets(rider = findRider()) {
   return {
     root,
     pose,
+    leaningClipLoaded: Boolean(leaningAnimation),
     resetContact() {
       previousHelmetLift = 0;
       for (const offset of armPoleOffsets) offset.set(0, 0, 0);

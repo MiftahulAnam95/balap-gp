@@ -1690,6 +1690,7 @@ export class BikeModel {
         // Biarkan clavicle tetap terbuka sambil IK meluruskan lengan ke stang.
         armStretch: Math.max(brake, stand * 0.55),
         hang: upperHang - balance * 0.12,
+        hipHang: hang,
         exitPickup: pose.exitPickup,
         exitCounter: pose.exitCounter,
         gearKick,
