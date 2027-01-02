@@ -95,6 +95,7 @@ test('audio rattle is gated by moving kerb contact and silent during replay tran
   audio.engLP = filter();
   audio.engPeak = filter();
   audio.engGain = gain();
+  audio.rumble = { filter: filter(), gain: gain() };
   audio.grit = noise();
   audio.wind = noise();
   audio.windHi = noise();
@@ -123,6 +124,7 @@ test('audio rattle is gated by moving kerb contact and silent during replay tran
   assert.equal(audio.rough.out.gain.value, 0);
   audio.update(p, { silent: true });
   assert.equal(audio.kerbRattle.out.gain.value, 0, 'silent audio state suppresses rattle');
+  assert.equal(audio.rumble.gain.gain.value, 0, 'silent replay also suppresses engine body');
   p.v = 2;
   audio.update(p);
   assert.equal(audio.kerbRattle.out.gain.value, 0, 'no rattle when nearly stationary');

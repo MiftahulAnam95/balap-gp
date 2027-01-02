@@ -12,19 +12,19 @@ const ENGINES = {
     amps: [0, 0.2, 0.42, 0.26, 1, 0.3, 0.42, 0.22, 0.72, 0.2, 0.26, 0.13, 0.42, 0.1, 0.14, 0.07, 0.24, 0.05, 0.08, 0.04, 0.14],
     phase: 0.7, peak: 6, peakBase: 700, peakRun: 900,
     lpBase: 700, lpRun: 2600, lpThrottle: 3600, body: 1, grit: 1, gritBase: 500,
-    rivalBase: 450, rivalRun: 1700,
+    rumble: 1, rumbleHarmonic: 2, rivalBase: 450, rivalRun: 1700,
   },
   moto2: {
     amps: [0, 0.16, 0.12, 1, 0.31, 0.16, 0.72, 0.16, 0.1, 0.48, 0.12, 0.08, 0.32, 0.08, 0.05, 0.18],
     phase: 0.53, peak: 4.5, peakBase: 1050, peakRun: 1050,
     lpBase: 820, lpRun: 2750, lpThrottle: 3200, body: 0.96, grit: 0.85, gritBase: 680,
-    rivalBase: 560, rivalRun: 1850,
+    rumble: 0.8, rumbleHarmonic: 3, rivalBase: 560, rivalRun: 1850,
   },
   moto3: {
     amps: [0, 0.88, 0.58, 0.76, 0.22, 0.46, 0.28, 0.38, 0.16, 0.22, 0.12, 0.14, 0.08, 0.1, 0.06],
     phase: 0.37, peak: 3.5, peakBase: 1350, peakRun: 950,
     lpBase: 950, lpRun: 3000, lpThrottle: 2900, body: 0.92, grit: 0.7, gritBase: 850,
-    rivalBase: 700, rivalRun: 2100,
+    rumble: 0.58, rumbleHarmonic: 2, rivalBase: 700, rivalRun: 2100,
   },
 };
 
@@ -36,6 +36,16 @@ function engineWave(ctx, sound) {
     im[i] = amp * Math.sin(i * i * sound.phase);
   });
   return ctx.createPeriodicWave(re, im);
+}
+
+// Ambil denyut rendah-menengah dari gelombang mesin yang SAMA, bukan rekaman
+// atau oscillator lepas yang berdengung dengan RPM sendiri. Jaga frekuensi
+// pada rentang yang masih terdengar di speaker ponsel; Q rendah = tanpa siulan.
+function rumbleFrequency(rpm, sound, doppler = 1) {
+  return clamp((rpm / 120) * sound.rumbleHarmonic * doppler, 140, 480);
+}
+function rumbleVolume(r, throttle, sound, gain = 1) {
+  return (0.06 + 0.09 * clamp(throttle, 0, 1)) * (1 - 0.18 * r) * gain * sound.rumble;
 }
 
 /** Semua suara disintesis dengan WebAudio, digerakkan langsung oleh keadaan fisika. */
@@ -133,6 +143,16 @@ export class GameAudio {
     this.engGain.gain.value = 0;
     this.cut = ctx.createGain();
     mix.connect(shaper).connect(this.engPeak).connect(this.engLP).connect(this.engGain).connect(this.cut).connect(this.master);
+    // Cabang mid-bass mengambil pulsa dari shaper mesin yang sama: ritme dan
+    // pitch tetap mengikuti RPM tanpa suara kedua yang detunasi/loop. Sambung
+    // sebelum cut agar quickshifter, mute, dan jeda mengendalikan kedua lapis.
+    const rumbleFilter = ctx.createBiquadFilter();
+    rumbleFilter.type = 'bandpass';
+    rumbleFilter.Q.value = 0.7;
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.value = 0;
+    shaper.connect(rumbleFilter).connect(rumbleGain).connect(this.cut);
+    this.rumble = { filter: rumbleFilter, gain: rumbleGain };
 
     this.wind = this.noise('lowpass', 500, 0.4, this.master);
     this.windHi = this.noise('bandpass', 2600, 0.5, this.master);
@@ -235,6 +255,7 @@ export class GameAudio {
     const set = (param, v, tc = 0.03) => param.setTargetAtTime(v, t, tc);
     if (mod?.silent) {
       set(this.engGain.gain, 0, 0.03);
+      set(this.rumble.gain.gain, 0, 0.03);
       set(this.grit.out.gain, 0, 0.03);
       set(this.wind.out.gain, 0, 0.04);
       set(this.windHi.out.gain, 0, 0.04);
@@ -259,6 +280,8 @@ export class GameAudio {
     set(this.engLP.frequency, (sound.lpBase + r * sound.lpRun + p.throttle * sound.lpThrottle * (0.4 + r)) * clamp(gain + 0.25, 0.55, 1.1), 0.04);
     set(this.engPeak.frequency, (sound.peakBase + r * sound.peakRun) * doppler);
     set(this.engGain.gain, (0.085 + 0.1 * r) * (0.45 + 0.55 * p.throttle) * gain * sound.body, 0.04);
+    set(this.rumble.filter.frequency, rumbleFrequency(p.rpm, sound, doppler), 0.045);
+    set(this.rumble.gain.gain, rumbleVolume(r, p.throttle, sound, gain), 0.055);
     set(this.grit.out.gain, (0.1 + 0.34 * r * p.throttle + 0.2 * p.wheelspin) * gain * sound.grit);
     set(this.grit.f.frequency, sound.gritBase + r * 1500);
 
@@ -318,6 +341,7 @@ export class GameAudio {
     const t = this.ctx.currentTime;
     if (!q) {
       this.rival?.gain.gain.setTargetAtTime(0, t, 0.08);
+      this.rival?.rumble.gain.gain.setTargetAtTime(0, t, 0.08);
       return;
     }
     const classId = normalizeClass(q.classId ?? this.classId);
@@ -338,7 +362,13 @@ export class GameAudio {
         return o;
       });
       lp.connect(gain).connect(this.master);
-      this.rival = { osc, lp, gain, classId };
+      const rumbleFilter = ctx.createBiquadFilter();
+      rumbleFilter.type = 'bandpass';
+      rumbleFilter.Q.value = 0.7;
+      const rumbleGain = ctx.createGain();
+      rumbleGain.gain.value = 0;
+      lp.connect(rumbleFilter).connect(rumbleGain).connect(this.master);
+      this.rival = { osc, lp, gain, classId, rumble: { filter: rumbleFilter, gain: rumbleGain } };
     } else if (this.rival.classId !== classId) {
       for (const o of this.rival.osc) o.setPeriodicWave(this.waves[classId]);
       this.rival.classId = classId;
@@ -350,6 +380,8 @@ export class GameAudio {
     for (const o of osc) o.frequency.setTargetAtTime((q.rpm / 120) * doppler, t, 0.02);
     lp.frequency.setTargetAtTime(sound.rivalBase + r * sound.rivalRun + q.throttle * 1900 * near, t, 0.05);
     gain.gain.setTargetAtTime((0.05 + 0.07 * r) * (0.5 + 0.5 * q.throttle) * near * sound.body, t, 0.06);
+    this.rival.rumble.filter.frequency.setTargetAtTime(rumbleFrequency(q.rpm, sound, doppler), t, 0.05);
+    this.rival.rumble.gain.gain.setTargetAtTime(rumbleVolume(r, q.throttle, sound) * near * 0.6, t, 0.06);
   }
 
   setMuted(m) {
