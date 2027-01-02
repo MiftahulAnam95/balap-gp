@@ -201,12 +201,17 @@ canvas {
 
   main.touch-device .hud:not(.replay-hud) .hud-session {
     position: static;
-    width: 100%;
+    display: flex;
+    width: max-content;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   main.touch-device .hud:not(.replay-hud) .hud-session-card {
-    /* Sisakan ruang untuk kamera tengah bahkan saat sisi kiri punya notch. */
-    width: min(100%, calc(50vw - min(14vw, 4.625rem) - max(12px, env(safe-area-inset-left)) - 12px));
+    /* Lebar mengikuti baris Reset/Jeda/Replay, tanpa melewati kamera tengah. */
+    width: 100%;
+    max-width: calc(50vw - min(14vw, 4.625rem) - max(12px, env(safe-area-inset-left)) - 12px);
+    min-width: 0;
     padding: 4px 7px 5px;
     border-color: rgb(244 242 236 / 0.19);
     background: rgb(12 15 21 / 0.82);

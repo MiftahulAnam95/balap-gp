@@ -31,6 +31,13 @@ test('Replay kondisional memiliki slot tetap tanpa membungkus Reset/Jeda, nama s
   assert.match(css, /\.hud-session-title\s*\{[^}]*white-space: nowrap;/s);
 });
 
+test('card sesi tidak melampaui tepi kanan slot Replay pada landscape sentuh', () => {
+  assert.match(css, /main\.touch-device \.hud:not\(\.replay-hud\) \.hud-session\s*\{[^}]*display: flex;[^}]*width: max-content;[^}]*flex-direction: column;/s,
+    'lebar sesi mengikuti baris tombol, termasuk slot Replay yang selalu ada');
+  assert.match(css, /main\.touch-device \.hud:not\(\.replay-hud\) \.hud-session-card\s*\{[^}]*width: 100%;[^}]*max-width: calc\(50vw[^;]+;[^}]*min-width: 0;/s,
+    'card mengikuti lebar tombol, tetapi tetap menyisakan ruang untuk kamera/notch');
+});
+
 test('Wheelie dan tombol belok sedikit lebih besar tanpa mengubah ukuran kontrol portrait', () => {
   assert.match(css, /--turn-width: clamp\(56px, 17vh, 84px\);/);
   assert.match(css, /--turn-height: clamp\(46px, 18vh, 68px\);/);
