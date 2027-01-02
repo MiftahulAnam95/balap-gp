@@ -5,6 +5,7 @@ import { classLabel } from "./game/classes.js";
 import { raceModeLabel, raceSessionLabel } from "./game/raceConditions.js";
 import { RaceSignals, RaceTower, type RaceHudHandle } from "./RaceHud";
 import { SteeringControls } from "./TouchControls";
+import type { ControlMode } from "./prefs";
 
 export type HudHandle = { update: (g: Game) => void };
 
@@ -93,6 +94,7 @@ export function Hud({
   hideReplayHud,
   hasReplay,
   touchActive,
+  controlMode,
   fullscreenControl,
   onReset,
   onPause,
@@ -106,6 +108,7 @@ export function Hud({
   hideReplayHud: boolean;
   hasReplay: boolean;
   touchActive: boolean;
+  controlMode: ControlMode;
   fullscreenControl?: ReactNode;
   onReset: () => void;
   onPause: () => void;
@@ -290,7 +293,7 @@ export function Hud({
         <div className={`hud-map absolute bottom-[1.6em] left-[1.8em] ${paused ? "invisible" : ""}`}>
           <Minimap key={game.trackId} track={game.track} dot={dot} rivals={rivalDots} rivalCount={game.race?.riders.length ?? 0} />
         </div>
-        {touchActive && <div className="hud-left-steering"><SteeringControls game={game} /></div>}
+        {touchActive && <div className="hud-left-steering"><SteeringControls game={game} mode={controlMode} /></div>}
       </div>
 
       {/* Kanan atas: waktu */}

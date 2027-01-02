@@ -35,6 +35,7 @@ export class Game {
   input: {
     setTouch(action: 'left' | 'right' | 'throttle' | 'brake' | 'rearBrake' | 'wheelie', pressed: boolean): void;
     setTouchAnalog(action: 'throttle' | 'brake', value: number): void;
+    setTouchStick(steer: number, wheelie: number): void;
     setTouchLook(angle: number | null): void;
     tap(action: string): void;
     clear(): void;

@@ -58,6 +58,13 @@ export class Input {
       if (action !== 'throttle' && action !== 'brake') return;
       this.touchAnalog[action] = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
     };
+    // Mode stik memberi arah kontinu; menurunkannya memicu wheelie dengan
+    // ambang fisika yang sama seperti tombol lama (butuh gas dan motor tegak).
+    this.touchStick = { steer: 0, wheelie: 0 };
+    this.setTouchStick = (steer, wheelie) => {
+      this.touchStick.steer = Number.isFinite(steer) ? Math.max(-1, Math.min(1, steer)) : 0;
+      this.touchStick.wheelie = Number.isFinite(wheelie) ? Math.max(0, Math.min(1, wheelie)) : 0;
+    };
     this.setTouch = (action, pressed) => {
       const on = !!pressed;
       if (action === 'left' || action === 'right') {
@@ -130,6 +137,7 @@ export class Input {
       this.updateLook();
       for (const action in this.touch) this.touch[action] = false;
       this.touchAnalog.throttle = this.touchAnalog.brake = 0;
+      this.touchStick.steer = this.touchStick.wheelie = 0;
     };
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
@@ -162,7 +170,7 @@ export class Input {
     s.brake = touchBrake;
     s.rearBrake = Math.max(this.touch.rearBrake ? 1 : 0, touchBrake);
     s.touchBrake = touchBrake > 0;
-    s.wheelie = this.touch.wheelie ? 1 : 0;
+    s.wheelie = Math.max(this.touch.wheelie ? 1 : 0, this.touchStick.wheelie);
     for (const k of this.keys) {
       const a = HOLD[k];
       if (a === 'left') l = true;
@@ -170,8 +178,9 @@ export class Input {
       else if (a === 'lookBack' || a === 'lookLeft' || a === 'lookRight') continue;
       else s[a] = 1;
     }
-    // kiri + kanan ditekan bersamaan: tombol terakhir yang menang
-    s.steer = l && r ? this.lastSteer : r ? 1 : l ? -1 : 0;
+    // Keyboard/tombol lama tetap menang jika sedang ditahan; stik memberi
+    // steering proporsional hanya saat tidak ada tombol arah digital aktif.
+    s.steer = l && r ? this.lastSteer : r ? 1 : l ? -1 : this.touchStick.steer;
     this.updateLook();
     return s;
   }

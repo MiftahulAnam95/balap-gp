@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type T
 import { ArrowUpFromLine, Camera, ChevronLeft, ChevronRight, Disc, Zap, type LucideIcon } from "lucide-react";
 import type { Game } from "./game/game.js";
 import type { ControlMode } from "./prefs";
-import { sliderValueFromY } from "./game/analogControl.js";
+import { sliderValueFromY, stickValueFromPoint } from "./game/analogControl.js";
 
 type HoldAction = "left" | "right" | "throttle" | "brake" | "rearBrake" | "wheelie";
 
@@ -316,22 +316,130 @@ function TouchCamera({ game }: { game: Game }) {
   );
 }
 
-/** Satu set aksi belok/wheelie; hanya tata letaknya yang berbeda di ponsel landscape. */
-export function SteeringControls({ game }: { game: Game }) {
+/** Stik virtual spring-center: horizontal untuk arah proporsional, tarik ke bawah untuk wheelie. */
+function AnalogStick({ game }: { game: Game }) {
+  const pointer = useRef<number | null>(null);
+  const touch = useRef<number | null>(null);
+  const base = useRef<HTMLButtonElement>(null);
+
+  const reset = () => {
+    pointer.current = null;
+    touch.current = null;
+    game.input.setTouchStick(0, 0);
+    if (base.current) {
+      base.current.style.setProperty("--stick-x", "0px");
+      base.current.style.setProperty("--stick-y", "0px");
+      base.current.dataset.pressed = "false";
+      base.current.dataset.wheelie = "false";
+    }
+  };
+  // Jeda, pergantian mode, hilang fokus tab, atau lepas di luar pad selalu
+  // mengembalikan stik ke tengah. Jangan tinggalkan input belok/wheelie aktif.
+  useEffect(() => {
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("blur", reset);
+      game.input.setTouchStick(0, 0);
+    };
+  }, [game]);
+
+  const moveTo = (clientX: number, clientY: number, button: HTMLButtonElement) => {
+    const rect = button.getBoundingClientRect();
+    // Thumb 45% dari diameter; pusatnya bisa bergeser hingga menyentuh ring.
+    const travel = Math.min(rect.width, rect.height) * 0.275;
+    const point = stickValueFromPoint(clientX, clientY,
+      rect.left + rect.width / 2, rect.top + rect.height / 2, travel);
+    game.input.setTouchStick(point.steer, point.wheelie);
+    button.style.setProperty("--stick-x", `${point.x.toFixed(1)}px`);
+    button.style.setProperty("--stick-y", `${point.y.toFixed(1)}px`);
+    button.dataset.pressed = "true";
+    button.dataset.wheelie = point.wheelie > 0.5 ? "true" : "false";
+  };
+  const release = (e: RPointerEvent<HTMLButtonElement>) => {
+    if (pointer.current === e.pointerId) reset();
+  };
+  const lostCapture = (e: RPointerEvent<HTMLButtonElement>) => {
+    if (pointer.current !== e.pointerId) return;
+    if (touch.current !== null) pointer.current = null; // touchmove masih aktif di iOS
+    else reset();
+  };
+  const touchStart = (e: RTouchEvent<HTMLButtonElement>) => {
+    if (touch.current !== null) return;
+    const first = e.changedTouches[0];
+    if (!first) return;
+    touch.current = first.identifier;
+    moveTo(first.clientX, first.clientY, e.currentTarget);
+  };
+  const touchMove = (e: RTouchEvent<HTMLButtonElement>) => {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const finger = e.changedTouches[i];
+      if (finger.identifier === touch.current) moveTo(finger.clientX, finger.clientY, e.currentTarget);
+    }
+  };
+  const touchEnd = (e: RTouchEvent<HTMLButtonElement>) => {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === touch.current) reset();
+    }
+  };
+
   return (
-    <div className="touch-steering pointer-events-auto flex items-center gap-2">
-      <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
-      <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine} iconOnly
-        className="touch-wheelie h-12 w-12 max-[700px]:h-11 max-[700px]:w-11"
-        activeClassName="border-hot bg-hot/50 text-paper" />
-      <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+    <button
+      ref={base}
+      type="button"
+      aria-label="Stik analog: geser kiri kanan untuk belok, tarik ke bawah untuk wheelie"
+      data-control="stick"
+      data-pressed="false"
+      data-wheelie="false"
+      className="touch-analog"
+      style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (pointer.current !== null || touch.current !== null) return;
+        pointer.current = e.pointerId;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* touchmove tetap tersedia */ }
+        moveTo(e.clientX, e.clientY, e.currentTarget);
+        navigator.vibrate?.(8);
+      }}
+      onPointerMove={(e) => { if (pointer.current === e.pointerId) moveTo(e.clientX, e.clientY, e.currentTarget); }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={lostCapture}
+      onPointerLeave={(e) => { if (touch.current === null && !e.currentTarget.hasPointerCapture(e.pointerId)) release(e); }}
+      onTouchStart={touchStart}
+      onTouchMove={touchMove}
+      onTouchEnd={touchEnd}
+      onTouchCancel={touchEnd}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+    >
+      <span className="touch-analog-ring" aria-hidden="true" />
+      <span className="touch-analog-hint touch-analog-hint--top" aria-hidden="true">BELOK ↔</span>
+      <span className="touch-analog-hint touch-analog-hint--bottom" aria-hidden="true">↓ WHEELIE</span>
+      <span className="touch-analog-thumb" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** Dua tombol belok + wheelie, atau satu stik analog pada pilihan ketiga. */
+export function SteeringControls({ game, mode = "current" }: { game: Game; mode?: ControlMode }) {
+  return (
+    <div className="touch-steering pointer-events-auto flex items-center gap-2" data-steering={mode === "analog" ? "analog" : "buttons"}>
+      {mode === "analog" ? <AnalogStick game={game} /> : (
+        <>
+          <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+          <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine} iconOnly
+            className="touch-wheelie h-12 w-12 max-[700px]:h-11 max-[700px]:w-11"
+            activeClassName="border-hot bg-hot/50 text-paper" />
+          <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+        </>
+      )}
     </div>
   );
 }
 
 /**
  * Kontrol sentuh untuk mobile landscape.
- * Atas tengah: kamera dan orbit; bawah kiri: belok/wheelie; bawah kanan: rem dan gas.
+ * Atas tengah: kamera dan orbit; bawah kiri: tombol atau stik; bawah kanan: rem dan gas.
  * Gigi manual tetap lewat keyboard.
  */
 export function TouchControls({ game, active, isTouch, mode = "current" }: {
@@ -346,9 +454,9 @@ export function TouchControls({ game, active, isTouch, mode = "current" }: {
         onContextMenu={(e) => e.preventDefault()}
       >
         {/* Di portrait tetap seperti semula; landscape memakainya di dalam HUD kiri. */}
-        <SteeringControls game={game} />
+        <SteeringControls game={game} mode={mode} />
 
-        {/* Kanan: satu rem untuk kedua roda, lalu gas. Keyboard tetap terpisah. */}
+        {/* Kanan: satu rem untuk kedua roda, lalu gas. Mode analog tetap memakai tombol ini. */}
         <div className="pointer-events-auto flex items-end gap-2">
           {mode === "slider" ? (
             <>
