@@ -24,6 +24,18 @@ test('photo download retries fullscreen once if Android exits it', () => {
   recovery.cancel();
 });
 
+test('download foto dengan API WebKit juga mengembalikan fullscreen sesudah keluar sendiri', () => {
+  const doc = { fullscreenElement: null, webkitFullscreenElement: {}, hidden: false };
+  let requests = 0;
+  const recovery = createPhotoFullscreenRecovery({ doc, isLandscape: () => true,
+    requestFullscreen: async () => { requests++; return true; } });
+  recovery.markDownload();
+  doc.webkitFullscreenElement = null;
+  recovery.onChange();
+  assert.equal(requests, 1);
+  recovery.cancel();
+});
+
 test('a deliberate fullscreen exit does not trigger photo recovery', () => {
   const { doc, recovery, requests } = setup();
   recovery.markDownload();

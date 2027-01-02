@@ -1,5 +1,5 @@
 export function createPhotoFullscreenRecovery(options: {
-  doc: Pick<Document, 'fullscreenElement' | 'hidden'>;
+  doc: Pick<Document, 'fullscreenElement' | 'hidden'> & { webkitFullscreenElement?: Element | null };
   requestFullscreen: () => Promise<boolean>;
   isLandscape: () => boolean;
 }): {

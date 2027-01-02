@@ -38,10 +38,10 @@ test('card sesi tidak melampaui tepi kanan slot Replay pada landscape sentuh', (
     'card mengikuti lebar tombol, tetapi tetap menyisakan ruang untuk kamera/notch');
 });
 
-test('Wheelie dan tombol belok lebih besar dengan jarak 8px seperti gas/rem, portrait tetap', () => {
+test('Wheelie dan tombol belok lebih besar dengan jarak 10px (+2px), portrait tetap', () => {
   assert.match(css, /--turn-width: clamp\(62px, 18\.5vh, 90px\);/);
   assert.match(css, /--turn-height: clamp\(50px, 19\.5vh, 72px\);/);
-  assert.match(css, /\.touch-steering\s*\{[^}]*grid-template-rows: 48px var\(--turn-height\);[^}]*column-gap: 8px;[^}]*row-gap: var\(--stack-gap\);/s);
+  assert.match(css, /\.touch-steering\s*\{[^}]*grid-template-rows: 48px var\(--turn-height\);[^}]*column-gap: 10px;[^}]*row-gap: var\(--stack-gap\);/s);
   assert.match(css, /main\.touch-device \.hud:not\(\.replay-hud\) \.touch-steering \.touch-wheelie\s*\{[^}]*width: 48px;[^}]*height: 48px;/s);
   assert.match(css, /@media \(orientation: landscape\) and \(max-height: 300px\)\s*\{[^}]*--turn-height: 50px;/s);
   assert.match(controls, /action="left" label="KIRI"[^\n]*className="h-20 w-20 max-\[700px\]:h-16 max-\[700px\]:w-16"/);
@@ -65,17 +65,40 @@ test('kontrol gas, rem, belok, wheelie, dan slider memakai kaca transparan pada 
     'slider aktif tidak menjadi panel gelap');
 });
 
-test('satu tombol REM mobile dan minimap memakai kaca transparan, tidak menjadi panel gelap', () => {
+test('satu tombol REM mobile tetap berkaca, mini-map saja tanpa card/background', () => {
   assert.doesNotMatch(controls, /<HoldButton\s+game=\{game\}\s+action="rearBrake"/);
   assert.doesNotMatch(controls, /label="REM (?:DPN|BLK)"/);
   assert.match(controls, /<HoldButton\s+game=\{game\}\s+action="brake"\s+label="REM"/);
   assert.match(controls, /<AnalogSlider game=\{game\} action="brake" label="REM"/);
   const glass = css.match(/main\.touch-device \.hud:not\(\.replay-hud\) \.hud-map\s*\{([^}]+)\}/)?.[1];
   assert.ok(glass);
-  assert.match(glass, /background: linear-gradient\(155deg,[^;]+;/s);
-  assert.match(glass, /border: 1px solid rgb\(255 255 255 \/ 0\.55\);/);
-  assert.match(glass, /backdrop-filter: blur\(3px\) saturate\(1\.25\);/);
-  assert.doesNotMatch(glass, /background: rgb\(12 15 21/);
+  assert.match(glass, /padding: 0;[^}]*border: 0;[^}]*background: none;[^}]*box-shadow: none;/s);
+  assert.match(glass, /backdrop-filter: none;[^}]*pointer-events: none;/s,
+    'slot map tak menangkap sentuhan yang ditujukan ke tombol belok');
+  assert.doesNotMatch(glass, /linear-gradient|blur\(3px\)/,
+    'trek SVG saja yang terlihat, bukan panel kaca di sekelilingnya');
+});
+
+test('belok kiri/kanan langsung membaca touchstart sekalipun pointerdown lambat dan tidak tersangkut setelah clear', () => {
+  const hold = controls.slice(controls.indexOf('function HoldButton('), controls.indexOf('/** Slider analog'));
+  assert.match(hold, /const down = [\s\S]*?pointers\.current\.add\(e\.pointerId\);[\s\S]*?set\(true\);/);
+  assert.doesNotMatch(hold, /if \(!active\) set\(true\)/,
+    'status React yang tertinggal tidak boleh menunda pembaruan input game');
+  assert.match(hold, /onTouchStart=\{steering \? touchStart : undefined\}/);
+  assert.match(hold, /onTouchEnd=\{steering \? touchEnd : undefined\}/);
+  assert.match(hold, /onTouchCancel=\{steering \? touchEnd : undefined\}/);
+  assert.match(css, /\.touch-steering\s*\{[^}]*column-gap: 10px;[^}]*padding-inline-start: 12px;[^}]*touch-action: none;/s,
+    'tombol kiri menjauhi gesture Back tepi layar tanpa mengubah jarak antartombol');
+});
+
+test('tombol fullscreen gameplay setinggi tombol KAMERA/PUTAR namun area sentuh tetap 44px', () => {
+  const app = source('App.tsx');
+  assert.match(app, /className="fullscreen-retry[^\"]*size-11/);
+  assert.match(css, /\.touch-camera > button \{ height: 34px;[^}]*\}/);
+  assert.match(css, /\.fullscreen-retry\s*\{[^}]*height: 34px;/s);
+  assert.match(css, /\.fullscreen-retry::before \{[^}]*inset: -5px 0;/);
+  assert.match(css, /\.touch-camera > button \{ height: 32px;[^}]*\}/);
+  assert.match(css, /\.fullscreen-retry \{ height: 32px; \}/);
 });
 
 test('ukuran mini map tidak bergantung rasio trek; kedua SVG diskalakan uniform dengan viewBox sama', () => {

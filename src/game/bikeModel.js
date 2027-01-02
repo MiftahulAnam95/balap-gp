@@ -8,7 +8,7 @@ import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { sampleLeaningReposition } from './leaningAnimation.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, cornerExitTuckFactor, cornerSeatGap, cornerSeatTransfer, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
+import { classPoseOffset, cornerExitTuckFactor, cornerSeatGap, cornerSeatTransfer, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, uprightBrakeWeight, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
@@ -1366,7 +1366,10 @@ export class BikeModel {
     const tuckT = s.throttle * clamp((s.speed - 3) / 10, 0, 1)
       * cornerExitTuckFactor(leanN, pose.hang, pose.upperHang, pose.exitHang, s.brake)
       * (this.offFoot.down ? 0 : 1) * (1 - stand);
-    const brakeT = s.brake * clamp(s.speed / 20, 0, 1);
+    // brakeT hanya envelope POSTUR tegak, bukan rem fisika. Di apex lanjutkan
+    // lean/hang-off bahkan ketika rem penuh; jangan bangunkan dada, helm, dan
+    // pinggul sampai motor dan bahu selesai mendekati lintasan lurus.
+    const brakeT = s.brake * clamp(s.speed / 20, 0, 1) * uprightBrakeWeight(straight);
     // Kepala menatap arah kemudi berikutnya SEBELUM motor penuh rebah, namun
     // tetap tersambung ke bahu yang sudah mulai bergeser (bukan tombol mentah).
     const lookTarget = pose.upperHang * 0.65 + pose.visualSteer * 0.18

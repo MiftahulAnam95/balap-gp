@@ -9,6 +9,16 @@ const smooth = (x, a, b) => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * Pose rem lurus menegakkan dada/helm dan menggeser pinggul ke depan. Jangan
+ * pakai pose itu saat motor/rider masih hang-off di apex: rem fisika tetap
+ * penuh, sementara postur rem tegak baru masuk mulus setelah motor dan bahu
+ * pulih mendekati tengah. Input dan klip lean dasar tidak berubah.
+ */
+export function uprightBrakeWeight(straight) {
+  return smooth(straight, 0.35, 0.85);
+}
+
 /** Pegas teredam kritis analitik: posisi dan laju tetap kontinu pada 30–120 Hz. */
 function followSpring(pose, key, velocityKey, target, rate, dt, limit = 1) {
   if (!Number.isFinite(pose[key])) pose[key] = target;
