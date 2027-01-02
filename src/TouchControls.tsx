@@ -413,8 +413,6 @@ function AnalogStick({ game }: { game: Game }) {
       onDragStart={(e) => e.preventDefault()}
     >
       <span className="touch-analog-ring" aria-hidden="true" />
-      <span className="touch-analog-hint touch-analog-hint--top" aria-hidden="true">BELOK ↔</span>
-      <span className="touch-analog-hint touch-analog-hint--bottom" aria-hidden="true">↓ WHEELIE</span>
       <span className="touch-analog-thumb" aria-hidden="true" />
     </button>
   );

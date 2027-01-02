@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cornerExitTuckFactor, stepCornerHang, stepExitCounterRotation } from '../src/game/riderPose.js';
+import { cornerExitTuckFactor, exitArmCounterRoll, stepCornerHang, stepExitCounterRotation } from '../src/game/riderPose.js';
 
 const smooth = (t, a, b) => {
   const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
@@ -58,6 +58,30 @@ for (const fps of [30, 60, 120]) {
     }
   });
 }
+
+test('bahu tangan luar pulih saat pickup kedua arah, lalu melepas koreksi sebelum lurus/chicane', () => {
+  for (const fps of [30, 60, 120]) {
+    const right = exitTrace(fps, 1), left = exitTrace(fps, -1);
+    const mid = sample(right, .8), late = sample(right, 1.05);
+    assert.ok(mid.pickup > .65 && exitArmCounterRoll(mid.pickup, mid.counter) > .14,
+      `${fps} Hz: bahu luar maju menuju grip ketika motor mulai pickup`);
+    assert.ok(Math.abs(late.pickup) < .1 && late.counter > .085
+      && exitArmCounterRoll(late.pickup, late.counter) === 0,
+    `${fps} Hz: tubuh tidak terus terguling ketika counter masih tertinggal di lurus`);
+    for (let i = 0; i < right.length; i++) {
+      const a = exitArmCounterRoll(right[i].pickup, right[i].counter);
+      const b = exitArmCounterRoll(left[i].pickup, left[i].counter);
+      assert.ok(Math.abs(a + b) < 1e-8, 'koreksi kanan/kiri sama besar dan berlawanan tanda');
+      assert.ok(Math.abs(a) <= Math.abs(right[i].counter) * 1.2 + 1e-9,
+        'tidak menambah roll bila tak ada counter rotation');
+      if (i) assert.ok(Math.abs(a - exitArmCounterRoll(right[i - 1].pickup, right[i - 1].counter)) < 1.8 / fps,
+        'koreksi bahu berlangsung kontinu antar frame');
+    }
+  }
+  assert.ok(exitArmCounterRoll(-.8, .1) === 0, 'pickup kiri tidak meneruskan koreksi bahu kanan');
+  assert.ok(exitArmCounterRoll(.8, -.1) === 0, 'pickup kanan tidak meneruskan koreksi bahu kiri');
+  assert.equal(exitArmCounterRoll(0, 0), 0, 'pose lurus tidak berubah');
+});
 
 test('referensi exit: motor pickup, pinggul tetap di dalam, dada/helm rendah sambil bahu melawan lebih jelas', () => {
   const atMid = [30, 60, 120].map((fps) => {

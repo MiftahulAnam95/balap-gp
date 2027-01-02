@@ -99,6 +99,15 @@ test('mode Analog PS hanya mengganti belok/wheelie, gas/rem lama dan mode slider
   assert.match(hud, /<SteeringControls game=\{game\} mode=\{controlMode\}/);
   assert.match(controls, /mode === "analog" \? <AnalogStick game=\{game\} \/> : \(/,
     'mode analog tidak merender tiga tombol lama');
+  const stick = controls.match(/function AnalogStick\([\s\S]*?(?=\/\*\* Dua tombol belok)/)?.[0];
+  assert.ok(stick, 'komponen stik tetap ada');
+  assert.match(stick, /aria-label="Stik analog: geser kiri kanan untuk belok, tarik ke bawah untuk wheelie"/,
+    'instruksi aksesibilitas tetap tersedia walau tulisan pada stik hilang');
+  assert.match(stick, /<span className="touch-analog-ring"[\s\S]*<span className="touch-analog-thumb"/,
+    'ring dan thumb visual tidak dihapus');
+  assert.doesNotMatch(stick, /touch-analog-hint|>BELOK|>↓ WHEELIE/,
+    'tidak ada lagi tulisan belok/wheelie pada pad stik');
+  assert.doesNotMatch(css, /\.touch-analog-hint/, 'CSS petunjuk visual yang tidak dipakai dibuang');
   assert.match(controls, /mode === "slider" \? \([\s\S]*?<AnalogSlider game=\{game\} action="throttle"[\s\S]*?\) : \([\s\S]*?action="brake"[\s\S]*?action="throttle"/,
     'hanya mode slider mengubah pedal; analog memakai dua tombol yang sama');
   assert.match(css, /\.touch-steering\[data-steering="analog"\]\s*\{[^}]*display: flex;[^}]*grid-template-rows: none;/s);

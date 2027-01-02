@@ -8,7 +8,7 @@ import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { sampleLeaningReposition } from './leaningAnimation.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, cornerExitTuckFactor, cornerSeatGap, cornerSeatTransfer, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, uprightBrakeWeight, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
+import { classPoseOffset, cornerExitTuckFactor, cornerSeatGap, cornerSeatTransfer, exitArmCounterRoll, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, uprightBrakeWeight, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
@@ -1469,13 +1469,15 @@ export class BikeModel {
     torso.position.copy(hipTarget);
     torso.rotation.order = 'YXZ';
     // Pickup motor memindah pinggul sedikit lebih ke dalam, lalu bahu berputar
-    // melawan pinggul saat keluar tikungan. Tulang lengan/IK tetap menuju grip
-    // motor yang asli, bukan target baru; solver jok/tangki bekerja sesudahnya.
+    // melawan pinggul saat keluar tikungan. Saat bahu luar tertinggal di sisi
+    // dalam motor, dada pulih lebih cepat HANYA selama pickup agar lengan luar
+    // tidak mendatar menyilang tangki. Pinggul, socket grip, dan IK tak digeser.
+    const armCounter = exitArmCounterRoll(pose.exitPickup, pose.exitCounter);
     torso.rotation.set(
       torsoPitch + brace * 0.4,
       upperHang * 0.016 + balance * 0.05 - pose.exitCounter * 0.72,
       hang * (0.1 + 0.018 * exitPosture) + upperHang * (0.08 + 0.018 * exitPosture)
-        - pose.exitCounter * 0.38 - balance * 0.22,
+        - pose.exitCounter * 0.38 - armCounter - balance * 0.22,
     );
     torso.updateMatrix();
 

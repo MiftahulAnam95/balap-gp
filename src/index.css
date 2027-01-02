@@ -180,20 +180,6 @@ main.touch-device .touch-analog {
 }
 .touch-analog-ring::before { top: 50%; right: 3px; left: 3px; height: 1px; }
 .touch-analog-ring::after { top: 3px; bottom: 3px; left: 50%; width: 1px; }
-.touch-analog-hint {
-  position: absolute;
-  right: 0;
-  left: 0;
-  color: var(--color-paper);
-  font-size: 8px;
-  font-weight: 850;
-  letter-spacing: 0.07em;
-  text-align: center;
-  text-shadow: 0 1px 3px rgb(4 10 18 / 0.9);
-  pointer-events: none;
-}
-.touch-analog-hint--top { top: 7px; }
-.touch-analog-hint--bottom { bottom: 7px; }
 .touch-analog-thumb {
   position: absolute;
   top: 50%;
