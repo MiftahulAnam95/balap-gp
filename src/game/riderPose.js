@@ -110,6 +110,36 @@ export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false, mo
 }
 
 /**
+ * Key tengah klip leaning menaikkan panggul ~2,6 cm saat berganti sisi.
+ * Pada posisi lurus yang sudah stabil (atau seek replay) key yang sama harus
+ * tetap DUDUK di jok. Gunakan laju lateral pinggul yang sudah dibatasi oleh
+ * stepCornerHang; jangan beri waktu/damping kedua yang bisa membuat chicane
+ * terlambat. Wheelie memakai gerak berdiri dan kontak joknya sendiri.
+ */
+export function cornerSeatTransfer(hangVelocity, stand = 0, steer = 0) {
+  // Pergantian arah aktif perlu lift penuh. Saat hanya meluruskan setir,
+  // pantat turun lebih awal di atas jok (visor tidak melewati tepi kaca),
+  // namun masih sedikit terangkat selama pinggul selesai bergeser.
+  const intent = 0.2 + 0.8 * smooth(Math.abs(steer), 0.05, 0.45);
+  return smooth(Math.abs(hangVelocity ?? 0), 0.08, 0.55)
+    * (1 - smooth(stand, 0.05, 0.4)) * intent;
+}
+
+/**
+ * Trim jok animasi: seatSink lama bisa membuat vertex bokong ~2,5 cm di bawah
+ * jok saat kembali tuck di lurus. Biarkan perpindahan sisi selesai sebelum
+ * membatasi kompresi jok menjadi 5 mm; jika dilakukan lebih awal, visor dapat
+ * menyentuh kaca depan saat pickup. Pose tanpa klip tidak berubah.
+ */
+export function cornerSeatGap(clearance, sink, hang, hangVelocity, hipLift = 0, hasClip = false) {
+  const settled = hasClip
+    ? (1 - smooth(Math.abs(hang), 0.04, 0.12))
+      * (1 - smooth(Math.abs(hangVelocity ?? 0), 0.08, 0.45)) : 0;
+  const boundedSink = sink + (Math.min(sink, clearance + 0.005) - sink) * settled;
+  return clearance - boundedSink + hipLift;
+}
+
+/**
  * Corner exit dalam tiga envelope kontinu: motor mulai pickup, bahu berputar
  * melawan pinggul yang masih hang-off, lalu keduanya stabil kembali di tengah.
  * Tidak mengubah sudut motor/handling: hanya offset kecil pose rider relatif

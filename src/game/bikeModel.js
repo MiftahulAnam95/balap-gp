@@ -6,8 +6,9 @@ import { loadMotoGPAsset } from './motogpModels.js';
 import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
+import { sampleLeaningReposition } from './leaningAnimation.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, cornerExitTuckFactor, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
+import { classPoseOffset, cornerExitTuckFactor, cornerSeatGap, cornerSeatTransfer, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
@@ -488,6 +489,7 @@ export class BikeModel {
       visualLean: undefined, visualLeanVelocity: 0, visualLeanTarget: undefined,
       legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0,
       headPitch: undefined, headPitchVelocity: 0 };
+    this.reposition = { hipLift: 0, hipForeAft: 0, leftKnee: 0, rightKnee: 0 };
     this.presenting = false;
     this.presentClock = 0;
     this.standScratch = {
@@ -1384,6 +1386,18 @@ export class BikeModel {
     stepLegWavePose(pose, s.legWave, s.legSide, dt, snapPose);
     const { hang, upperHang, kneeHang, tuck, brake, look, balance, brace } = pose;
     const ah = Math.abs(hang);
+    // Pelvis Y/Z dan pole target lutut memakai key sumber yang SAMA dengan
+    // lapisan rotasi torso (bukan timeline buatan). Saat beralih sisi pinggul
+    // naik dari jok; ketika sudah lurus/seek, key tengah kembali duduk. Paha
+    // masih di-IK ke footpeg, hanya arah tekuk lutut mengikuti kurva sumber.
+    // Z sumber dibalik dan dibobot 15% seperti residu X di lapisan suit: pose
+    // procedural tetap menentukan jangkauan grip dan letak jok motor aktif.
+    const leaningClip = this.assetRider?.leaningClip;
+    const reference = leaningClip
+      ? sampleLeaningReposition(leaningClip, hang, kneeHang, this.reposition) : null;
+    const hipLift = reference
+      ? leaningClip.seatRise * reference.hipLift * cornerSeatTransfer(pose.hangVelocity, stand, s.steer) : 0;
+    const kneeSide = reference ? reference.rightKnee - reference.leftKnee : kneeHang;
 
     const torso = this.torso;
     // Posisi pinggul: geser jauh keluar jok ke sisi dalam tikungan (hang-off MotoGP),
@@ -1406,9 +1420,9 @@ export class BikeModel {
       seatBase.x - hang * (0.14 + 0.035 * exitPosture) - pose.exitPickup * 0.008
         - pose.exitCounter * 0.04 + balance * 0.04,
       seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift
-        + stand * wheelieHipLift - wheeliePose.hipLiftCompensation,
+        + stand * wheelieHipLift - wheeliePose.hipLiftCompensation + hipLift,
       seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward
-        + stand * wheelieHipForward + brace,
+        + stand * wheelieHipForward + brace - (reference?.hipForeAft ?? 0) * 0.15,
     );
     // Kontak bokong-jok diselesaikan dua lapis supaya tidak mengambang:
     // 1) Feed-forward analitik: tinggi permukaan jok pada peta motor aktif tepat di
@@ -1418,7 +1432,14 @@ export class BikeModel {
     //    berlaku untuk semua pose (tuck, braking, hang-off) sejak frame pertama.
     // 2) Trim integral kecil dari celah vertex panggul terukur (seatContact)
     //    untuk menyerap selisih mesh aset vs model numerik di atas.
-    const seatGap = TUCK_POSE.seatClearance - TUCK_POSE.seatSink * Math.max(tuck, brake);
+    // Solver jok tidak boleh menghapus lift yang memang ditunjukkan klip.
+    // Pada rig baru, seatSink prosedural 3,5 cm dapat menaruh vertex panggul
+    // jauh DI BAWAH jok saat kembali tuck di lintasan lurus. Bantalan jok boleh
+    // tertekan beberapa mm, bukan sampai menelan bokong; fallback prosedural
+    // tetap memakai sink lamanya. Lift sementara tetap di atas target ini.
+    const seatGap = cornerSeatGap(TUCK_POSE.seatClearance,
+      TUCK_POSE.seatSink * Math.max(tuck, brake), hang, pose.hangVelocity,
+      hipLift, Boolean(leaningClip));
     // Saat berdiri panggul memang tidak menyentuh jok. Jangan biarkan solver jok
     // menariknya turun atau menyimpan trim negatif hingga wheelie berikutnya.
     const seatBlend = 1 - THREE.MathUtils.smoothstep(stand, 0.05, 0.4);
@@ -1501,8 +1522,8 @@ export class BikeModel {
       const side = i === 0 ? 1 : -1; // +x kiri, -x kanan
       const innerArm = Math.max(0, -side * upperHang);
       const outerArm = Math.max(0, side * upperHang);
-      const innerLeg = Math.max(0, -side * kneeHang);
-      const outerLeg = Math.max(0, side * kneeHang);
+      const innerLeg = Math.max(0, -side * kneeSide);
+      const outerLeg = Math.max(0, side * kneeSide);
       // tangan
       const g = this.grip[i];
       const handSocket = i === 0 ? sockets?.leftGrip : sockets?.rightGrip;
@@ -1691,6 +1712,10 @@ export class BikeModel {
         armStretch: Math.max(brake, stand * 0.55),
         hang: upperHang - balance * 0.12,
         hipHang: hang,
+        // Baurkan kurva braking/accelerating hanya ketika sesuai postur;
+        // wheelie berdiri tetap memakai IK dan kurva leaning dasar.
+        tuck: tuck * (1 - stand),
+        brake: brake * (1 - stand),
         exitPickup: pose.exitPickup,
         exitCounter: pose.exitCounter,
         gearKick,

@@ -10,6 +10,8 @@ import { chestContactMargin, helmetContactRelease } from './riderPose.js';
 import { capTexture, textureLimit } from './textureBudget.js';
 import { createLeaningLayer, parseLeaningAnimation } from './leaningAnimation.js';
 import leaningAnimationUrl from '../../rider animation/leaning.anm?url';
+import leaningBrakingUrl from '../../rider animation/leaning_braking.anm?url';
+import leaningAcceleratingUrl from '../../rider animation/leaning_accelerating.anm?url';
 // Model suit Alpinestars/Dainese mengikuti rider, sementara atlas teksturnya
 // tetap milik masing-masing rider. Moto2/Moto3 memakai suit Alpinestars dan helm Arai.
 import alpinestarsSuitModelUrl from '../../bahan 3d/shared/suit/alpinestars/suit001_male.gltf?url';
@@ -377,23 +379,30 @@ function soleProbes(scene, suffix) {
  */
 const sharedModels = new Map();
 const riderTextures = new Map();
-let leaningAnimationPromise;
+const leaningProfiles = {
+  leaning: [leaningAnimationUrl, 'leaning.anm'],
+  'leaning braking': [leaningBrakingUrl, 'leaning_braking.anm'],
+  'leaning accelerating': [leaningAcceleratingUrl, 'leaning_accelerating.anm'],
+};
+const leaningAnimationPromises = new Map();
 
-function loadLeaningAnimation() {
-  if (!leaningAnimationPromise) {
-    leaningAnimationPromise = fetch(leaningAnimationUrl)
+function loadLeaningAnimation(profile = 'leaning') {
+  const [url, file] = leaningProfiles[profile];
+  if (!leaningAnimationPromises.has(profile)) {
+    leaningAnimationPromises.set(profile, fetch(url)
       .then((response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.arrayBuffer();
       })
-      .then(parseLeaningAnimation)
+      .then((buffer) => parseLeaningAnimation(buffer, profile))
       .catch((error) => {
-        // Aset opsional: pose procedural dan IK harus tetap bisa dimainkan.
-        console.warn('Animasi leaning.anm tidak tersedia; memakai pose rider procedural.', error);
+        // Aset opsional: bila salah satu profil gagal, tetap pakai leaning
+        // dasar (atau pose procedural) tanpa mengubah grip, peg, dan handling.
+        console.warn(`Animasi ${file} tidak tersedia; memakai pose rider yang tersedia.`, error);
         return null;
-      });
+      }));
   }
-  return leaningAnimationPromise;
+  return leaningAnimationPromises.get(profile);
 }
 
 /** Satu parse per model (suit, boots, helm, visor), lalu skeleton diklon per rider. */
@@ -454,11 +463,12 @@ function loadRiderTextures(rider) {
 }
 
 export function preloadRiderAssets(rider) {
-  return Promise.all([loadShared(rider), loadRiderTextures(rider), loadLeaningAnimation()]);
+  return Promise.all([loadShared(rider), loadRiderTextures(rider), loadLeaningAnimation(),
+    loadLeaningAnimation('leaning braking'), loadLeaningAnimation('leaning accelerating')]);
 }
 
 export async function loadRiderAssets(rider = findRider()) {
-  const [source, textures, leaningAnimation] = await preloadRiderAssets(rider);
+  const [source, textures, leaningAnimation, brakingAnimation, acceleratingAnimation] = await preloadRiderAssets(rider);
   const { suitTexture, bootsTexture, helmetTexture, visorTexture } = textures;
   const classId = rider.classId;
   const suit = { scene: cloneSkinned(source.scenes.suit) };
@@ -502,7 +512,9 @@ export async function loadRiderAssets(rider = findRider()) {
   const spine01Bone = suit.scene.getObjectByName('spine_01');
   const spine02Bone = suit.scene.getObjectByName('spine_02');
   const spine03Bone = suit.scene.getObjectByName('spine_03');
-  const applyLeaningLayer = createLeaningLayer(leaningAnimation, suit.scene, root);
+  const applyLeaningLayer = createLeaningLayer(leaningAnimation, suit.scene, root, {
+    braking: brakingAnimation, accelerating: acceleratingAnimation,
+  });
   if (helmetAnchor) helmetAnchor.add(helmet.scene, visor.scene);
   else root.add(helmet.scene, visor.scene);
 
@@ -752,7 +764,7 @@ export async function loadRiderAssets(rider = findRider()) {
   let previousHelmetLift = 0;
   const armPoleOffsets = [new THREE.Vector3(), new THREE.Vector3()];
 
-  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, hipHang = 0, exitPickup = 0, exitCounter = 0, gearKick = null, surface = null, dt = 0 }) => {
+  const pose = ({ torsoPosition, torsoQuaternion, hipPosition, arms, legs, lengths, headQuaternion, spineFlex = 0, shoulderOpen = 0, armStretch = 0, hang = 0, hipHang = 0, tuck = 0, brake = 0, exitPickup = 0, exitCounter = 0, gearKick = null, surface = null, dt = 0 }) => {
     if (!torsoPosition || !torsoQuaternion || arms.length < 2 || legs.length < 2) return;
 
     // Reset ke bind pose agar tidak ada rotasi dari frame sebelumnya yang tersisa.
@@ -821,9 +833,10 @@ export async function loadRiderAssets(rider = findRider()) {
         hang * 0.012 - exitCounter * 0.32);
     }
 
-    // .anm dipakai sebagai lapisan pose relatif, SEBELUM solver tangki dan IK.
-    // Tangan/kaki/helm tetap menyusul grip, footpeg, dan arah pandang procedural.
-    applyLeaningLayer(hipHang, hang);
+    // Pilih kurva leaning normal / pengereman / akselerasi menurut envelope
+    // postur yang sudah ada, SEBELUM solver tangki dan IK. Kepala, grip, dan
+    // footpeg tetap mengikuti kontrol motor; klip ini bukan timeline baru.
+    applyLeaningLayer(hipHang, hang, tuck, brake);
 
     // ---- Kontak dengan permukaan motor: boleh menempel, tidak boleh menembus ----
     // Bila titik terendah berada di bawah `margin`, putar bone pivot ke belakang (pitch
@@ -1188,6 +1201,8 @@ export async function loadRiderAssets(rider = findRider()) {
     root,
     pose,
     leaningClipLoaded: Boolean(leaningAnimation),
+    leaningClip: leaningAnimation, // kurva pelvis & target lutut untuk IK motor yang sama
+    leaningPosturesLoaded: { braking: Boolean(brakingAnimation), accelerating: Boolean(acceleratingAnimation) },
     resetContact() {
       previousHelmetLift = 0;
       for (const offset of armPoleOffsets) offset.set(0, 0, 0);
