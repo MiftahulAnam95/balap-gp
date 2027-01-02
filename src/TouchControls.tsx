@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type T
 import { ArrowUpFromLine, Camera, ChevronLeft, ChevronRight, Disc, Zap, type LucideIcon } from "lucide-react";
 import type { Game } from "./game/game.js";
 import type { ControlMode } from "./prefs";
-import { sliderValueFromY, stickValueFromPoint } from "./game/analogControl.js";
+import { driveSliderValueFromY, steeringSliderValueFromX, stickValueFromPoint } from "./game/analogControl.js";
 
 type HoldAction = "left" | "right" | "throttle" | "brake" | "rearBrake" | "wheelie";
 
@@ -54,7 +54,7 @@ function HoldButton({
   const pointers = useRef(new Set<number>());
   const touchPointers = useRef(new Set<number>());
   const touches = useRef(new Set<number>());
-  const steering = action === "left" || action === "right";
+  const needsTouchFallback = action === "left" || action === "right" || action === "wheelie";
   // Melepas mode kontrol/jeda saat jari masih ditahan tidak boleh meninggalkan
   // gas/rem boolean aktif ketika tombolnya sudah tidak ada di layar.
   useEffect(() => () => {
@@ -90,8 +90,8 @@ function HoldButton({
     touchPointers.current.delete(e.pointerId);
     sync();
   };
-  // Beberapa HP mengirim pointerdown terlambat/kehilangan pointer capture
-  // di area gesture tepi kiri. Touchstart memberi belok kiri/kanan jalur
+  // Beberapa HP mengirim pointerdown terlambat/kehilangan pointer capture,
+  // terutama di area gesture tepi kiri. Touchstart memberi belok/wheelie jalur
   // langsung; touchend membersihkan pointer sentuh yang tidak sempat selesai.
   const touchStart = (e: RTouchEvent<HTMLButtonElement>) => {
     for (let i = 0; i < e.changedTouches.length; i++) touches.current.add(e.changedTouches[i].identifier);
@@ -119,9 +119,9 @@ function HoldButton({
       onPointerCancel={release}
       onLostPointerCapture={release}
       onPointerLeave={(e) => { if (!e.currentTarget.hasPointerCapture(e.pointerId)) release(e); }}
-      onTouchStart={steering ? touchStart : undefined}
-      onTouchEnd={steering ? touchEnd : undefined}
-      onTouchCancel={steering ? touchEnd : undefined}
+      onTouchStart={needsTouchFallback ? touchStart : undefined}
+      onTouchEnd={needsTouchFallback ? touchEnd : undefined}
+      onTouchCancel={needsTouchFallback ? touchEnd : undefined}
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >
@@ -131,73 +131,138 @@ function HoldButton({
   );
 }
 
-/** Slider analog yang kembali ke nol saat jari terangkat, seperti pedal lama. */
-function AnalogSlider({ game, action, label, Icon, className = "" }: {
-  game: Game;
-  action: "throttle" | "brake";
-  label: string;
-  Icon: LucideIcon;
-  className?: string;
-}) {
+/** Dua slider berpusat: belok horizontal, dan satu pedal gas/rem vertikal. */
+function AxisSlider({ game, axis }: { game: Game; axis: "steer" | "drive" }) {
   const [value, setValue] = useState(0);
   const pointer = useRef<number | null>(null);
-  const set = (amount: number) => {
-    game.input.setTouchAnalog(action, amount);
+  const touch = useRef<number | null>(null);
+  const track = useRef<HTMLSpanElement>(null);
+  const apply = (amount: number) => {
+    if (axis === "steer") game.input.setTouchStick(amount, 0);
+    else {
+      // Dua kanal input diperbarui bersamaan sebelum frame fisika berikutnya:
+      // satu jari tidak bisa memberi gas dan rem sekaligus.
+      game.input.setTouchAnalog("throttle", Math.max(0, amount));
+      game.input.setTouchAnalog("brake", Math.max(0, -amount));
+    }
     setValue(amount);
   };
-  useEffect(() => () => game.input.setTouchAnalog(action, 0), [game, action]);
-  const moveTo = (e: RPointerEvent<HTMLButtonElement>) => {
-    const { top, height } = e.currentTarget.getBoundingClientRect();
-    set(sliderValueFromY(e.clientY, top, height));
+  const reset = () => {
+    pointer.current = null;
+    touch.current = null;
+    apply(0);
+  };
+  useEffect(() => {
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("blur", reset);
+      // Jeda, ganti mode, atau keluar trek ketika jari masih ditahan.
+      if (axis === "steer") game.input.setTouchStick(0, 0);
+      else {
+        game.input.setTouchAnalog("throttle", 0);
+        game.input.setTouchAnalog("brake", 0);
+      }
+    };
+  }, [game, axis]);
+  const moveTo = (x: number, y: number) => {
+    const rect = track.current?.getBoundingClientRect();
+    if (!rect) return;
+    apply(axis === "steer"
+      ? steeringSliderValueFromX(x, rect.left, rect.width)
+      : driveSliderValueFromY(y, rect.top, rect.height));
   };
   const release = (e: RPointerEvent<HTMLButtonElement>) => {
-    if (pointer.current !== e.pointerId) return;
-    pointer.current = null;
-    set(0);
+    if (pointer.current === e.pointerId) reset();
   };
-  const percent = Math.round(value * 100);
+  const lostCapture = (e: RPointerEvent<HTMLButtonElement>) => {
+    if (pointer.current !== e.pointerId) return;
+    if (touch.current !== null) pointer.current = null; // iOS masih punya touchmove
+    else reset();
+  };
+  const touchEnd = (e: RTouchEvent<HTMLButtonElement>) => {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === touch.current) reset();
+    }
+  };
+  const percent = Math.round(Math.abs(value) * 100);
+  const text = value === 0 ? "Netral"
+    : `${value > 0 ? axis === "steer" ? "Kanan" : "Gas" : axis === "steer" ? "Kiri" : "Rem"} ${percent} persen`;
   return (
     <button
       type="button"
       role="slider"
-      aria-label={label}
-      aria-valuemin={0}
+      aria-label={axis === "steer" ? "Belok" : "Gas dan rem"}
+      aria-orientation={axis === "steer" ? "horizontal" : "vertical"}
+      aria-valuemin={-100}
       aria-valuemax={100}
-      aria-valuenow={percent}
-      aria-valuetext={`${percent} persen`}
-      data-pressed={value > 0}
-      data-control={action}
-      className={`${BTN} touch-drive-control touch-slider ${className} border-white/25 text-paper`}
+      aria-valuenow={Math.round(value * 100)}
+      aria-valuetext={text}
+      data-control={axis}
+      data-direction={value > 0 ? axis === "steer" ? "right" : "gas" : value < 0 ? axis === "steer" ? "left" : "brake" : "neutral"}
+      data-pressed={value !== 0}
+      className={`${BTN} touch-drive-control touch-axis-slider ${axis === "steer" ? "touch-steer-slider" : "touch-drive-slider"} border-white/25 text-paper`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={(e) => {
         e.preventDefault();
-        if (pointer.current !== null) return;
+        if (pointer.current !== null || touch.current !== null) return;
         pointer.current = e.pointerId;
-        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* lepas di pointerleave */ }
-        moveTo(e);
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* touchmove tetap tersedia */ }
+        moveTo(e.clientX, e.clientY);
       }}
-      onPointerMove={(e) => { if (pointer.current === e.pointerId) { e.preventDefault(); moveTo(e); } }}
+      onPointerMove={(e) => { if (pointer.current === e.pointerId) { e.preventDefault(); moveTo(e.clientX, e.clientY); } }}
       onPointerUp={release}
       onPointerCancel={release}
-      onLostPointerCapture={release}
-      onPointerLeave={(e) => { if (!e.currentTarget.hasPointerCapture(e.pointerId)) release(e); }}
-      onKeyDown={(e) => {
-        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
-        e.preventDefault();
-        set(e.key === "Home" ? 0 : e.key === "End" ? 1 : Math.max(0, Math.min(1, value + (e.key === "ArrowUp" ? 0.1 : -0.1))));
+      onLostPointerCapture={lostCapture}
+      onPointerLeave={(e) => { if (touch.current === null && !e.currentTarget.hasPointerCapture(e.pointerId)) release(e); }}
+      onTouchStart={(e) => {
+        if (touch.current !== null) return;
+        const finger = e.changedTouches[0];
+        if (!finger) return;
+        touch.current = finger.identifier;
+        moveTo(finger.clientX, finger.clientY);
       }}
-      onKeyUp={(e) => { if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) set(0); }}
-      onBlur={() => set(0)}
+      onTouchMove={(e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const finger = e.changedTouches[i];
+          if (finger.identifier === touch.current) moveTo(finger.clientX, finger.clientY);
+        }
+      }}
+      onTouchEnd={touchEnd}
+      onTouchCancel={touchEnd}
+      onKeyDown={(e) => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+        e.preventDefault();
+        if (e.key === "Home") apply(0);
+        else if (e.key === "End") apply(1);
+        else if (axis === "steer" && (e.key === "ArrowLeft" || e.key === "ArrowRight"))
+          apply(Math.max(-1, Math.min(1, value + (e.key === "ArrowRight" ? 0.1 : -0.1))));
+        else if (axis === "drive" && (e.key === "ArrowUp" || e.key === "ArrowDown"))
+          apply(Math.max(-1, Math.min(1, value + (e.key === "ArrowUp" ? 0.1 : -0.1))));
+      }}
+      onKeyUp={(e) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "End"].includes(e.key)) reset(); }}
+      onBlur={reset}
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >
-      <Icon className="touch-slider-icon" strokeWidth={2.4} aria-hidden="true" />
-      <span className="touch-slider-meter" aria-hidden="true">
-        <span className="touch-slider-fill" style={{ height: `${percent}%` }} />
-        <span className="touch-slider-thumb" style={{ bottom: `clamp(0px, calc(${percent}% - 4px), calc(100% - 8px))` }} />
-      </span>
-      <span className="touch-slider-label">{label}</span>
-      <span className="touch-slider-value" aria-hidden="true">{percent}%</span>
+      {axis === "steer" ? (
+        <span className="touch-steer-guide" aria-hidden="true">
+          <span>KIRI</span>
+          <span ref={track} className="touch-axis-track touch-axis-track--horizontal">
+            <span className="touch-axis-center" />
+            <span className="touch-axis-thumb" style={{ left: `${50 + value * 42}%` }} />
+          </span>
+          <span>KANAN</span>
+        </span>
+      ) : (
+        <span className="touch-drive-guide" aria-hidden="true">
+          <span className="touch-drive-guide-gas">GAS</span>
+          <span ref={track} className="touch-axis-track touch-axis-track--vertical">
+            <span className="touch-axis-center" />
+            <span className="touch-axis-thumb" style={{ top: `${50 - value * 42}%` }} />
+          </span>
+          <span className="touch-drive-guide-brake">REM</span>
+        </span>
+      )}
     </button>
   );
 }
@@ -418,17 +483,18 @@ function AnalogStick({ game }: { game: Game }) {
   );
 }
 
-/** Dua tombol belok + wheelie, atau satu stik analog pada pilihan ketiga. */
+/** Dua tombol belok, slider horizontal + wheelie, atau satu stik Analog PS. */
 export function SteeringControls({ game, mode = "current" }: { game: Game; mode?: ControlMode }) {
   return (
-    <div className="touch-steering pointer-events-auto flex items-center gap-2" data-steering={mode === "analog" ? "analog" : "buttons"}>
+    <div className="touch-steering pointer-events-auto flex items-center gap-2" data-steering={mode === "analog" ? "analog" : mode === "slider" ? "slider" : "buttons"}>
       {mode === "analog" ? <AnalogStick game={game} /> : (
         <>
-          <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+          {mode !== "slider" && <HoldButton game={game} action="left" label="KIRI" Icon={ChevronLeft} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />}
           <HoldButton game={game} action="wheelie" label="WHEELIE" Icon={ArrowUpFromLine} iconOnly
             className="touch-wheelie h-12 w-12 max-[700px]:h-11 max-[700px]:w-11"
             activeClassName="border-hot bg-hot/50 text-paper" />
-          <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />
+          {mode === "slider" ? <AxisSlider game={game} axis="steer" /> :
+            <HoldButton game={game} action="right" label="KANAN" Icon={ChevronRight} className="h-20 w-20 max-[700px]:h-16 max-[700px]:w-16" />}
         </>
       )}
     </div>
@@ -437,7 +503,7 @@ export function SteeringControls({ game, mode = "current" }: { game: Game; mode?
 
 /**
  * Kontrol sentuh untuk mobile landscape.
- * Atas tengah: kamera dan orbit; bawah kiri: tombol atau stik; bawah kanan: rem dan gas.
+ * Atas tengah: kamera dan orbit; kiri: tombol/stik/slider; kanan: rem dan gas atau satu slider gabungan.
  * Gigi manual tetap lewat keyboard.
  */
 export function TouchControls({ game, active, isTouch, mode = "current" }: {
@@ -454,15 +520,10 @@ export function TouchControls({ game, active, isTouch, mode = "current" }: {
         {/* Di portrait tetap seperti semula; landscape memakainya di dalam HUD kiri. */}
         <SteeringControls game={game} mode={mode} />
 
-        {/* Kanan: satu rem untuk kedua roda, lalu gas. Mode analog tetap memakai tombol ini. */}
+        {/* Slider: satu pedal atas gas / bawah rem. Mode current & Analog PS tetap dua tombol. */}
         <div className="pointer-events-auto flex items-end gap-2">
           {mode === "slider" ? (
-            <>
-              <AnalogSlider game={game} action="brake" label="REM" Icon={Disc}
-                className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14" />
-              <AnalogSlider game={game} action="throttle" label="GAS" Icon={Zap}
-                className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16" />
-            </>
+            <AxisSlider game={game} axis="drive" />
           ) : (
             <>
               <HoldButton

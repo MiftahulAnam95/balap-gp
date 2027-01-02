@@ -30,7 +30,7 @@ test('satu rem sentuh menggerakkan kedua roda; S dan Spasi di keyboard tetap ter
     input.setTouchAnalog('brake', 0);
     input.setTouchAnalog('throttle', 0.65);
     assert.deepEqual([input.read().brake, input.read().rearBrake, input.read().throttle],
-      [0, 0, 0.65], 'melepas slider rem tidak mengubah gas');
+      [0, 0, 0.65], 'peralihan pedal ke gas membersihkan rem tanpa menimpa gas');
 
     const key = (type, code) => {
       const e = new Event(type, { cancelable: true });

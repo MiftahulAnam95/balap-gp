@@ -12,19 +12,19 @@ const ENGINES = {
     amps: [0, 0.2, 0.42, 0.26, 1, 0.3, 0.42, 0.22, 0.72, 0.2, 0.26, 0.13, 0.42, 0.1, 0.14, 0.07, 0.24, 0.05, 0.08, 0.04, 0.14],
     phase: 0.7, peak: 6, peakBase: 700, peakRun: 900,
     lpBase: 700, lpRun: 2600, lpThrottle: 3600, body: 1, grit: 1, gritBase: 500,
-    rumble: 1, rumbleHarmonic: 2, rivalBase: 450, rivalRun: 1700,
+    rumble: 1, rumbleHarmonic: 2, rumbleIdle: 140, rivalBase: 450, rivalRun: 1700,
   },
   moto2: {
     amps: [0, 0.16, 0.12, 1, 0.31, 0.16, 0.72, 0.16, 0.1, 0.48, 0.12, 0.08, 0.32, 0.08, 0.05, 0.18],
     phase: 0.53, peak: 4.5, peakBase: 1050, peakRun: 1050,
     lpBase: 820, lpRun: 2750, lpThrottle: 3200, body: 0.96, grit: 0.85, gritBase: 680,
-    rumble: 0.8, rumbleHarmonic: 3, rivalBase: 560, rivalRun: 1850,
+    rumble: 0.8, rumbleHarmonic: 3, rumbleIdle: 110, rivalBase: 560, rivalRun: 1850,
   },
   moto3: {
     amps: [0, 0.88, 0.58, 0.76, 0.22, 0.46, 0.28, 0.38, 0.16, 0.22, 0.12, 0.14, 0.08, 0.1, 0.06],
     phase: 0.37, peak: 3.5, peakBase: 1350, peakRun: 950,
     lpBase: 950, lpRun: 3000, lpThrottle: 2900, body: 0.92, grit: 0.7, gritBase: 850,
-    rumble: 0.58, rumbleHarmonic: 2, rivalBase: 700, rivalRun: 2100,
+    rumble: 0.58, rumbleHarmonic: 2, rumbleIdle: 110, rivalBase: 700, rivalRun: 2100,
   },
 };
 
@@ -39,13 +39,13 @@ function engineWave(ctx, sound) {
 }
 
 // Ambil denyut rendah-menengah dari gelombang mesin yang SAMA, bukan rekaman
-// atau oscillator lepas yang berdengung dengan RPM sendiri. Jaga frekuensi
-// pada rentang yang masih terdengar di speaker ponsel; Q rendah = tanpa siulan.
+// atau oscillator lepas. MotoGP menjaga pukulan harmoni keempat di idle;
+// triple dan single butuh titik lebih rendah. Jangan kirim sub-bass ke HP.
 function rumbleFrequency(rpm, sound, doppler = 1) {
-  return clamp((rpm / 120) * sound.rumbleHarmonic * doppler, 140, 480);
+  return clamp((rpm / 120) * sound.rumbleHarmonic * doppler, sound.rumbleIdle, 480);
 }
 function rumbleVolume(r, throttle, sound, gain = 1) {
-  return (0.06 + 0.09 * clamp(throttle, 0, 1)) * (1 - 0.18 * r) * gain * sound.rumble;
+  return (0.09 + 0.11 * clamp(throttle, 0, 1)) * (1 - 0.18 * r) * gain * sound.rumble;
 }
 
 /** Semua suara disintesis dengan WebAudio, digerakkan langsung oleh keadaan fisika. */
@@ -125,7 +125,11 @@ export class GameAudio {
     const mix = ctx.createGain();
     mix.gain.value = 0.5;
     this.osc.forEach((o) => o.connect(mix));
-    // kasar karena pembakaran: noise dimodulasi mesin
+    // Gas dan RPM mendorong gelombang pengapian lebih keras ke shaper yang
+    // sudah ada: serak saat melaju, tanpa oscillator/loop baru di idle.
+    this.engDrive = ctx.createGain();
+    this.engDrive.gain.value = 1;
+    // Lapisan serak dari noise yang menyatu dalam shaper mesin.
     this.grit = this.noise('bandpass', 900, 0.7);
     this.grit.out.connect(mix);
     const shaper = ctx.createWaveShaper();
@@ -142,7 +146,7 @@ export class GameAudio {
     this.engGain = ctx.createGain();
     this.engGain.gain.value = 0;
     this.cut = ctx.createGain();
-    mix.connect(shaper).connect(this.engPeak).connect(this.engLP).connect(this.engGain).connect(this.cut).connect(this.master);
+    mix.connect(this.engDrive).connect(shaper).connect(this.engPeak).connect(this.engLP).connect(this.engGain).connect(this.cut).connect(this.master);
     // Cabang mid-bass mengambil pulsa dari shaper mesin yang sama: ritme dan
     // pitch tetap mengikuti RPM tanpa suara kedua yang detunasi/loop. Sambung
     // sebelum cut agar quickshifter, mute, dan jeda mengendalikan kedua lapis.
@@ -277,12 +281,17 @@ export class GameAudio {
     const r = clamp(p.rpm / RPM_LIMIT, 0, 1.05);
     const sound = ENGINES[this.classId];
     for (const o of this.osc) set(o.frequency, (p.rpm / 120) * doppler, 0.014);
+    const load = r * clamp(p.throttle, 0, 1);
+    set(this.engDrive.gain, 1 + 0.32 * load, 0.045);
     set(this.engLP.frequency, (sound.lpBase + r * sound.lpRun + p.throttle * sound.lpThrottle * (0.4 + r)) * clamp(gain + 0.25, 0.55, 1.1), 0.04);
     set(this.engPeak.frequency, (sound.peakBase + r * sound.peakRun) * doppler);
+    set(this.engPeak.gain, sound.peak + 2.2 * load * sound.grit, 0.055);
     set(this.engGain.gain, (0.085 + 0.1 * r) * (0.45 + 0.55 * p.throttle) * gain * sound.body, 0.04);
     set(this.rumble.filter.frequency, rumbleFrequency(p.rpm, sound, doppler), 0.045);
     set(this.rumble.gain.gain, rumbleVolume(r, p.throttle, sound, gain), 0.055);
-    set(this.grit.out.gain, (0.1 + 0.34 * r * p.throttle + 0.2 * p.wheelspin) * gain * sound.grit);
+    // Kurangi hiss konstan di grid agar denyut idle lebih terbaca; tambah
+    // grit hanya ketika mesin memikul beban (bukan saat diam).
+    set(this.grit.out.gain, (0.07 + 0.42 * load + 0.18 * p.wheelspin) * gain * sound.grit);
     set(this.grit.f.frequency, sound.gritBase + r * 1500);
 
     const vn = clamp(p.v / 92, 0, 1.05);

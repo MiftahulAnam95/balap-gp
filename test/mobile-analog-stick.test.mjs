@@ -108,8 +108,10 @@ test('mode Analog PS hanya mengganti belok/wheelie, gas/rem lama dan mode slider
   assert.doesNotMatch(stick, /touch-analog-hint|>BELOK|>↓ WHEELIE/,
     'tidak ada lagi tulisan belok/wheelie pada pad stik');
   assert.doesNotMatch(css, /\.touch-analog-hint/, 'CSS petunjuk visual yang tidak dipakai dibuang');
-  assert.match(controls, /mode === "slider" \? \([\s\S]*?<AnalogSlider game=\{game\} action="throttle"[\s\S]*?\) : \([\s\S]*?action="brake"[\s\S]*?action="throttle"/,
-    'hanya mode slider mengubah pedal; analog memakai dua tombol yang sama');
+  assert.match(controls, /mode === "slider" \? \(\s*<AxisSlider game=\{game\} axis="drive" \/>\s*\) : \([\s\S]*?action="brake"[\s\S]*?action="throttle"/,
+    'slider punya satu pedal, sedangkan Analog PS masih memakai dua tombol gas/rem');
+  assert.match(controls, /mode === "slider" \? <AxisSlider game=\{game\} axis="steer" \/>/,
+    'slider belok hanya hidup pada mode kedua, bukan Analog PS');
   assert.match(css, /\.touch-steering\[data-steering="analog"\]\s*\{[^}]*display: flex;[^}]*grid-template-rows: none;/s);
   assert.match(controls, /onPointerCancel=\{release\}[\s\S]*onLostPointerCapture=\{lostCapture\}[\s\S]*onTouchCancel=\{touchEnd\}/,
     'stik dibersihkan ketika gestur dibatalkan');
