@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { graphicsQuality, normalizeGraphicsQuality, renderQuality } from '../src/game/renderQuality.js';
 
-test('High tetap hasil lama; Low/Medium mengubah DPR dan budget piksel tanpa menyentuh HUD', () => {
+test('High paling tajam; Low/Medium mengubah DPR dan budget piksel tanpa menyentuh HUD', () => {
   for (const [w, h, dpr, mobile] of [[844, 390, 3, true], [1920, 1080, 2, false], [1366, 1024, 3, true]]) {
     const args = [w, h, dpr, mobile, false];
     const high = renderQuality(...args, 'high');

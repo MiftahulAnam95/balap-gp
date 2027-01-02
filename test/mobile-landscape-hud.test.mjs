@@ -38,12 +38,12 @@ test('card sesi tidak melampaui tepi kanan slot Replay pada landscape sentuh', (
     'card mengikuti lebar tombol, tetapi tetap menyisakan ruang untuk kamera/notch');
 });
 
-test('Wheelie dan tombol belok sedikit lebih besar tanpa mengubah ukuran kontrol portrait', () => {
-  assert.match(css, /--turn-width: clamp\(56px, 17vh, 84px\);/);
-  assert.match(css, /--turn-height: clamp\(46px, 18vh, 68px\);/);
-  assert.match(css, /\.touch-steering\s*\{[^}]*grid-template-rows: 48px var\(--turn-height\);/s);
+test('Wheelie dan tombol belok lebih besar dengan jarak 8px seperti gas/rem, portrait tetap', () => {
+  assert.match(css, /--turn-width: clamp\(62px, 18\.5vh, 90px\);/);
+  assert.match(css, /--turn-height: clamp\(50px, 19\.5vh, 72px\);/);
+  assert.match(css, /\.touch-steering\s*\{[^}]*grid-template-rows: 48px var\(--turn-height\);[^}]*column-gap: 8px;[^}]*row-gap: var\(--stack-gap\);/s);
   assert.match(css, /main\.touch-device \.hud:not\(\.replay-hud\) \.touch-steering \.touch-wheelie\s*\{[^}]*width: 48px;[^}]*height: 48px;/s);
-  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 300px\)\s*\{[^}]*--turn-height: 46px;/s);
+  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 300px\)\s*\{[^}]*--turn-height: 50px;/s);
   assert.match(controls, /action="left" label="KIRI"[^\n]*className="h-20 w-20 max-\[700px\]:h-16 max-\[700px\]:w-16"/);
   assert.match(controls, /action="wheelie" label="WHEELIE"[^\n]*iconOnly\s*className="touch-wheelie h-12 w-12 max-\[700px\]:h-11 max-\[700px\]:w-11"/);
 });
@@ -59,10 +59,23 @@ test('kontrol gas, rem, belok, wheelie, dan slider memakai kaca transparan pada 
   assert.match(glass, /background: linear-gradient\(155deg,[^;]+;/s);
   assert.match(glass, /backdrop-filter: blur\(3px\) saturate\(1\.25\);/);
   assert.match(css, /\.touch-drive-control\[data-control="throttle"\]\[data-pressed="true"\]/);
-  assert.match(css, /\.touch-drive-control:is\(\[data-control="brake"\], \[data-control="rearBrake"\], \[data-control="wheelie"\]\)\[data-pressed="true"\]/);
+  assert.match(css, /\.touch-drive-control:is\(\[data-control="brake"\], \[data-control="wheelie"\]\)\[data-pressed="true"\]/);
   assert.match(css, /\.touch-slider-meter\s*\{[^}]*background: linear-gradient\(/s);
   assert.doesNotMatch(css, /\.touch-slider\[data-pressed="true"\][^}]*background: rgb\(12 15 21/s,
     'slider aktif tidak menjadi panel gelap');
+});
+
+test('satu tombol REM mobile dan minimap memakai kaca transparan, tidak menjadi panel gelap', () => {
+  assert.doesNotMatch(controls, /<HoldButton\s+game=\{game\}\s+action="rearBrake"/);
+  assert.doesNotMatch(controls, /label="REM (?:DPN|BLK)"/);
+  assert.match(controls, /<HoldButton\s+game=\{game\}\s+action="brake"\s+label="REM"/);
+  assert.match(controls, /<AnalogSlider game=\{game\} action="brake" label="REM"/);
+  const glass = css.match(/main\.touch-device \.hud:not\(\.replay-hud\) \.hud-map\s*\{([^}]+)\}/)?.[1];
+  assert.ok(glass);
+  assert.match(glass, /background: linear-gradient\(155deg,[^;]+;/s);
+  assert.match(glass, /border: 1px solid rgb\(255 255 255 \/ 0\.55\);/);
+  assert.match(glass, /backdrop-filter: blur\(3px\) saturate\(1\.25\);/);
+  assert.doesNotMatch(glass, /background: rgb\(12 15 21/);
 });
 
 test('ukuran mini map tidak bergantung rasio trek; kedua SVG diskalakan uniform dengan viewBox sama', () => {

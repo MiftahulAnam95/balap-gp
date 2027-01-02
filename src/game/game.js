@@ -1392,8 +1392,8 @@ export class Game {
     const next = nextFrameQuality(change, this.post.scale, this.minScale, this.qualityTier, this.mobileLandscape);
     if (next.scale !== this.post.scale) this.post.setScale(next.scale);
     if (next.tier !== this.qualityTier) {
-      // Resolusi sudah 1x CSS: hemat MSAA/bayangan; di level terakhir,
-      // pantulan juga dilewati. Hujan, AI, dan input tetap aktif.
+      // Setelah batas resolusi tercapai (High ponsel minimal 1,5x CSS),
+      // hemat MSAA/bayangan lalu pantulan. Hujan, AI, dan input tetap aktif.
       this.qualityTier = next.tier;
       this.applyGraphicsQuality();
     }

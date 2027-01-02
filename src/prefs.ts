@@ -22,7 +22,7 @@ const int = (v: unknown, min: number, max: number, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
 
 /** Validasi pilihan lama: ID rider kloning yang sudah dihapus kembali ke Marc, ID kelas lain tetap terpisah. */
-export function loadPrefs(): Prefs {
+export function loadPrefs(mobile = false): Prefs {
   let saved: Partial<Prefs> & { riderId?: string } = {};
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {};
@@ -39,9 +39,11 @@ export function loadPrefs(): Prefs {
     trackId: TRACK_IDS.includes(saved.trackId ?? "") ? saved.trackId! : TRACK_IDS[0],
     auto: saved.auto !== false,
     muted: saved.muted === true,
-    trajectoryAssist: saved.trajectoryAssist === true, // default OFF, termasuk preferensi lama
+    // Preferensi lama yang belum menyimpan pilihan mengikuti perangkat; pilihan
+    // eksplisit false/true selalu menang, termasuk sesudah membuka di desktop.
+    trajectoryAssist: typeof saved.trajectoryAssist === "boolean" ? saved.trajectoryAssist : mobile,
     graphicsQuality: saved.graphicsQuality === "low" || saved.graphicsQuality === "medium"
-      ? saved.graphicsQuality : "high", // High = jalur rendering adaptif proyek lama
+      ? saved.graphicsQuality : "high", // High = adaptif, dengan batas ketajaman minimum di ponsel
     controlMode: saved.controlMode === "slider" ? "slider" : "current",
     race: {
       difficulty: int(saved.race?.difficulty, 0, 100, DEFAULT_RACE.difficulty),

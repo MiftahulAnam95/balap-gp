@@ -20,6 +20,10 @@ const STATIC_FRONT_LOAD = 0.52; // bagian berat yang ditopang ban depan saat teg
 // menikung, sisa kapasitas masing-masing ban berkurang bersama grip lateral.
 const FRONT_TIRE_GRIP = 16.8;
 const REAR_TIRE_GRIP = 18.8;
+// Rem sentuh gabungan perlu bantuan daya depan: menyalakan rem belakang saja
+// hanya memangkas jarak berhenti ~1% karena transfer beban. Daya ekstra tetap
+// dibatasi grip ban; AI dan keyboard memakai daya depan 10.2 yang lama.
+const TOUCH_FRONT_BRAKE_FORCE = 12.5;
 export const RPM_IDLE = 4200;
 export const RPM_LIMIT = 18000;
 export const RPM_MAX = 19000;
@@ -293,7 +297,7 @@ export class BikePhysics {
   }
 
   /**
-   * @param input { throttle:0..1, brake:0..1, rearBrake:0|1, wheelie?:0|1, steer:-1..1 (kanan positif) }
+   * @param input { throttle:0..1, brake:0..1, rearBrake:0..1, touchBrake?:boolean, wheelie?:0|1, steer:-1..1 (kanan positif) }
    */
   step(dt, input) {
     this.time += dt;
@@ -314,7 +318,7 @@ export class BikePhysics {
 
     // ---- Input keyboard (0/1) dihaluskan jadi input analog ----
     this.updateThrottle(dt, input.throttle);
-    this.brakeF = approach(this.brakeF, input.brake, dt * (input.brake > this.brakeF ? 6 : 10));
+    this.brakeF = approach(this.brakeF, input.brake, dt * (input.brake > this.brakeF ? (input.touchBrake ? 8 : 6) : 10));
     this.brakeR = approach(this.brakeR, input.rearBrake, dt * (input.rearBrake > this.brakeR ? 7 : 9));
     let sr = 3.6;
     if (input.steer === 0) sr = 4.6;
@@ -464,7 +468,8 @@ export class BikePhysics {
     const aero = (profile.drag * upright * v * v * (1 - DRAFT_GAIN * this.draft)) / profile.mass;
     const rolling = 0.18 + v * 0.002;
     const scrub = 0.6 * gripUse * gripUse;
-    const front = Math.min(this.brakeF * 10.2 * mu * (0.45 + 0.55 * gripLeft), frontGrip);
+    const front = Math.min(this.brakeF * (input.touchBrake ? TOUCH_FRONT_BRAKE_FORCE : 10.2)
+      * mu * (0.45 + 0.55 * gripLeft), frontGrip);
     const rearBrake = this.brakeR * 4.3 * mu * (0.4 + 0.6 * gripLeft) * (1 - 0.6 * this.brakeF);
     const rearDemand = this.engineDrag + rearBrake;
     const rear = Math.min(rearDemand, rearGrip);

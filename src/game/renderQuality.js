@@ -4,26 +4,31 @@ export const normalizeGraphicsQuality = (value) =>
 /**
  * Batas resolusi 3D (berbeda dari HUD browser yang tetap memakai DPR layar).
  * GPU mobile tidak boleh dialokasikan target besar hanya karena DPR tinggi;
- * saat frame lambat, render 3D boleh turun sampai satu piksel per CSS pixel.
+ * pada High, ponsel mempertahankan minimal 1,5 piksel 3D per CSS pixel
+ * (atau batas DPR/budget jika lebih rendah), bahkan setelah frame melambat.
  */
 export function renderQuality(width, height, devicePixelRatio, mobileLandscape, closeUp, preset = 'high') {
   const area = Math.max(1, width * height);
   const dpr = devicePixelRatio || 1;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  // High di ponsel tidak lagi turun sampai 1x CSS: upscaling post-FX dari
+  // 1x adalah sumber blur saat frame pacer mengurangi kualitas. Tablet/desktop
+  // dan preset Medium/Low tetap boleh menghemat piksel seperti sebelumnya.
+  const sharpFloor = mobileLandscape && Math.min(width, height) < 600 &&
+    normalizeGraphicsQuality(preset) === 'high' ? 1.5 : 1;
   let base;
   if (closeUp) {
-    // Replay mulai tajam, namun perangkat yang kewalahan boleh menurunkan
-    // resolusi bertahap. Mode foto tetap merender ulang dengan resolusi ekspor.
+    // Replay memakai budget tersendiri; foto tetap dirender ulang saat ekspor.
     const pixelRatio = Math.min(dpr, clamp(Math.sqrt(1_250_000 / area), 1, 2));
-    base = { pixelRatio, minScale: Math.min(1, 1 / pixelRatio) };
+    base = { pixelRatio, minScale: Math.min(1, sharpFloor / pixelRatio) };
   } else if (!mobileLandscape) base = { pixelRatio: Math.min(dpr, 1.5), minScale: 0.55 };
   else {
     // Maksimal ~1,6 juta piksel saat kualitas penuh, termasuk tablet landscape.
     // Ponsel kecil dapat mencapai 2x CSS jika GPU sanggup; HUD tidak terpengaruh.
     const pixelRatio = Math.min(dpr, clamp(Math.sqrt(1_600_000 / area), 1, 2));
-    base = { pixelRatio, minScale: Math.min(1, 1 / pixelRatio) };
+    base = { pixelRatio, minScale: Math.min(1, sharpFloor / pixelRatio) };
   }
-  if (normalizeGraphicsQuality(preset) === 'high') return base; // default identik dengan proyek lama
+  if (normalizeGraphicsQuality(preset) === 'high') return base;
   const low = preset === 'low';
   const pixelRatio = Math.min(base.pixelRatio, low ? 1 : 1.25, Math.sqrt((low ? 800_000 : 1_200_000) / area));
   return { pixelRatio, minScale: mobileLandscape

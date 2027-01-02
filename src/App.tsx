@@ -135,7 +135,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const toastTimer = useRef(0);
   const [game, setGame] = useState<Game | null>(null);
   const [phase, setPhase] = useState<Phase>("menu");
-  const [prefs] = useState(loadPrefs);
+  const [prefs] = useState(() => loadPrefs(isMobileDevice()));
   const [auto, setAuto] = useState(prefs.auto);
   const [muted, setMuted] = useState(prefs.muted);
   const [trajectoryAssist, setTrajectoryAssist] = useState(prefs.trajectoryAssist);
@@ -510,7 +510,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
         <Segmented label="Trajectory Assist" options={[["Mati", false], ["Nyala", true]]} value={trajectoryAssist} onChange={setTrajectoryAssist} />
         <Segmented label="Kontrol gas/rem" options={[["Current Controls", "current"], ["Slider Controls", "slider"]]}
           value={controlMode} onChange={setControlMode} />
-        <p>Slider sentuh mengatur gas dan rem depan secara bertahap; kontrol keyboard dan rem belakang tetap tersedia.</p>
+        <p>Slider sentuh mengatur gas dan rem kedua roda secara bertahap; tombol REM juga mengerem keduanya. Keyboard S (depan) dan Spasi (belakang) tetap terpisah.</p>
       </div>
       <div className="gp-settings-control-group">
         <span className="gp-settings-group-label">GRAPHICS</span>
