@@ -82,7 +82,8 @@ function HoldButton({
       type="button"
       aria-label={label}
       data-pressed={active}
-      className={`${BTN} ${className} ${active ? activeClassName : "border-white/25 bg-ink/50 text-paper"}`}
+      data-control={action}
+      className={`${BTN} touch-drive-control ${className} ${active ? activeClassName : "border-white/25 text-paper"}`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={down}
       onPointerUp={release}
@@ -132,7 +133,8 @@ function AnalogSlider({ game, action, label, Icon, className = "" }: {
       aria-valuenow={percent}
       aria-valuetext={`${percent} persen`}
       data-pressed={value > 0}
-      className={`${BTN} touch-slider ${className} border-white/25 bg-ink/65 text-paper`}
+      data-control={action}
+      className={`${BTN} touch-drive-control touch-slider ${className} border-white/25 text-paper`}
       style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
       onPointerDown={(e) => {
         e.preventDefault();

@@ -107,6 +107,43 @@ canvas {
 /* Ikon wheelie di tengah belok: target sentuh 44–48 px, tetap lebih kecil dari tombol belok. */
 .touch-wheelie svg { width: 23px; height: 23px; }
 
+/* Gas, kedua rem, belok, dan wheelie: kaca tembus pandang di atas lintasan,
+   bukan panel hitam. Blur ringan (3px) agar WebGL mobile tidak perlu
+   mengomposisi area besar tiap frame; garis terang & bayangan menjaga ikon
+   terbaca di atas aspal gelap maupun kerb/langit yang terang. */
+main.touch-device .touch-drive-control {
+  border-radius: 12px;
+  border-color: rgb(255 255 255 / 0.55);
+  background: linear-gradient(155deg,
+    rgb(250 252 255 / 0.30), rgb(214 229 244 / 0.16) 55%, rgb(174 200 226 / 0.13));
+  color: var(--color-paper);
+  text-shadow: 0 1px 3px rgb(4 10 18 / 0.9);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.58), inset 0 -1px rgb(255 255 255 / 0.1),
+    0 6px 14px rgb(4 14 30 / 0.2);
+  -webkit-backdrop-filter: blur(3px) saturate(1.25);
+  backdrop-filter: blur(3px) saturate(1.25);
+}
+
+main.touch-device .touch-drive-control svg {
+  filter: drop-shadow(0 1px 2px rgb(2 8 16 / 0.8));
+}
+
+main.touch-device .touch-drive-control[data-pressed="true"] {
+  border-color: rgb(255 255 255 / 0.82);
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.48), rgb(190 213 237 / 0.28));
+  color: var(--color-paper);
+}
+
+main.touch-device .touch-drive-control[data-control="throttle"][data-pressed="true"] {
+  border-color: rgb(112 239 157 / 0.9);
+  background: linear-gradient(150deg, rgb(124 255 175 / 0.48), rgb(53 199 118 / 0.26));
+}
+
+main.touch-device .touch-drive-control:is([data-control="brake"], [data-control="rearBrake"], [data-control="wheelie"])[data-pressed="true"] {
+  border-color: rgb(255 137 102 / 0.9);
+  background: linear-gradient(150deg, rgb(255 151 118 / 0.5), rgb(255 69 30 / 0.27));
+}
+
 /* Alternatif slider hanya mengambil slot gas/rem depan yang sudah ada;
    tombol lama dan stack minimap/HUD kiri tidak berubah ketika mode current. */
 .touch-slider { position: relative; gap: 1px; padding: 4px 6px 3px; }
@@ -121,7 +158,8 @@ canvas {
   overflow: visible;
   border: 1px solid rgb(244 242 236 / 0.36);
   border-radius: 7px;
-  background: rgb(0 0 0 / 0.62);
+  background: linear-gradient(180deg, rgb(224 237 248 / 0.24), rgb(119 150 178 / 0.16));
+  box-shadow: inset 0 1px 4px rgb(14 29 45 / 0.24);
 }
 .touch-slider-fill { position: absolute; inset-inline: 0; bottom: 0; border-radius: 5px; background: #ff451e; }
 .touch-slider[aria-label="GAS"] .touch-slider-fill { background: #35c776; }
@@ -137,7 +175,7 @@ canvas {
 }
 .touch-slider-label { font-size: 9px; font-weight: 850; line-height: 1; white-space: nowrap; }
 .touch-slider-value { position: absolute; top: 4px; right: 4px; font-size: 7px; font-weight: 800; }
-.touch-slider[data-pressed="true"] { border-color: var(--color-paper); background: rgb(12 15 21 / 0.88); }
+.touch-slider[data-pressed="true"] { border-color: var(--color-paper); }
 
 @media (orientation: landscape) and (pointer: coarse) {
   /* Kontrol PUTAR/KAMERA ringkas khusus ponsel landscape; orientasi lain tetap.
@@ -360,18 +398,6 @@ canvas {
   /* Kontrol kanan tetap di tempat semula; set belok lama hanya tampak di portrait. */
   main.touch-device .touch-controls > .touch-steering { display: none; }
   main.touch-device .touch-controls > :last-child { margin-left: auto; }
-
-  main.touch-device :is(.hud-left-steering, .touch-controls) button {
-    border-radius: 12px;
-    box-shadow: inset 0 1px rgb(255 255 255 / 0.12), 0 6px 14px rgb(0 0 0 / 0.26);
-    backdrop-filter: blur(3px);
-  }
-
-  main.touch-device :is(.hud-left-steering, .touch-controls) button[data-pressed="false"] {
-    border-color: rgb(244 242 236 / 0.27);
-    background: rgb(12 15 21 / 0.72);
-    color: var(--color-paper);
-  }
 }
 
 /* Ruang vertikal 420×280 rapat: sisakan jarak nyata tanpa mengecilkan peta,
