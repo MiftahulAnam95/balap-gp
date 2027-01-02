@@ -18,22 +18,41 @@ export function stepVisualSteer(current, target, dt, snap = false) {
 }
 
 /**
- * Sudut kemudi bukan satu-satunya yang terlihat: ketukan pendek juga mengayun
- * seluruh motor, tubuh pembalap, dan chase cam lewat lean fisika. Redam pose
- * rebah pemain pada amplitudo kecil; sudut fisika (termasuk yaw/posisi) tetap
- * utuh. Saat roll fisika sedang cepat, kejar state itu lebih erat agar model dan
- * kamera tidak tertinggal jauh dari lean yang sungguh-sungguh membelokkan motor.
- * Motor, rider, dan kamera memakai nilai yang SAMA. Tidak diterapkan pada AI.
+ * Pegas lean visual pemain: sudut dan kecepatan sudut memiliki momentum sendiri,
+ * sehingga turn-in, pickup, dan chicane tidak mengejar target dengan lonjakan
+ * laju seperti filter orde pertama. Fisika lean/yaw/jalur dan visual steer tetap
+ * terpisah. `pose` berisi angka primitif supaya snapshot replay bisa disalin
+ * tanpa berbagi state dengan balapan yang sedang dipause.
+ *
+ * Solusi eksak pegas teredam kritis untuk target u yang bergerak linier selama
+ * satu frame: x'' + 2ωx' + ω²(x-u) = 2ω f u'. Sebagian laju target fisika (f)
+ * diteruskan agar motor/rider/kamera tidak tertinggal jauh dari yaw di tengah
+ * chicane; sisanya dihaluskan. Tidak ada clamp sudut/laju yang menghentak di apex.
+ * @param {{visualLean?:number, visualLeanVelocity?:number, visualLeanTarget?:number}} pose
  */
-export function stepVisualLean(current, target, dt, snap = false) {
-  if (snap || !Number.isFinite(current)) return target;
-  if (dt <= 0) return current;
-  const magnitude = Math.max(Math.abs(current), Math.abs(target));
-  const t = Math.max(0, Math.min(1, (magnitude - 0.09) / 0.24));
-  // Selisih yang membesar berarti roll fisika masih bergerak cepat. Selama
-  // pergantian sisi di sekitar tegak, amplitudo kecil saja tidak cukup sebagai
-  // indikator: pengejaran adaptif mencegah pose 3D tertinggal 10° dari yaw.
-  const gap = Math.max(0, Math.min(1, (Math.abs(target - current) - 0.04) / 0.12));
-  const rate = 6 + 16 * t * t * (3 - 2 * t) + 40 * gap * gap * (3 - 2 * gap);
-  return target + (current - target) * Math.exp(-rate * dt);
+export function stepVisualLean(pose, target, dt, snap = false) {
+  if (snap || !Number.isFinite(pose.visualLean)) {
+    pose.visualLean = pose.visualLeanTarget = target;
+    pose.visualLeanVelocity = 0;
+    return target;
+  }
+  if (dt <= 0) return pose.visualLean;
+
+  const frequency = 28; // rad/dtk; lebih tenang dari pengejaran lean lama
+  const from = Number.isFinite(pose.visualLeanTarget) ? pose.visualLeanTarget : pose.visualLean;
+  const targetVelocity = (target - from) / dt;
+  // Fisika membatasi roll pada 3,1 rad/dtk. Jika sampel tiba-tiba melompat
+  // (mis. cut tanpa flag snap), jangan jadikan selisih itu kecepatan fiktif
+  // yang mendorong pose melewati target. Saat berkendara, faktor ini tetap 0,58.
+  const feedForward = 0.58 * Math.min(1, 3.1 / Math.max(3.1, Math.abs(targetVelocity)));
+  const lag = 2 * (1 - feedForward) * targetVelocity / frequency;
+  const offset = pose.visualLean - from + lag;
+  const velocity = Number.isFinite(pose.visualLeanVelocity) ? pose.visualLeanVelocity : 0;
+  const impulse = velocity - targetVelocity + frequency * offset;
+  const decay = Math.exp(-frequency * dt);
+  const remainder = (offset + impulse * dt) * decay;
+  pose.visualLean = target - lag + remainder;
+  pose.visualLeanVelocity = targetVelocity + (impulse - frequency * (offset + impulse * dt)) * decay;
+  pose.visualLeanTarget = target;
+  return pose.visualLean;
 }

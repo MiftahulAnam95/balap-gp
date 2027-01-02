@@ -480,7 +480,8 @@ export class BikeModel {
       kneeHang: 0, kneeVelocity: 0, kneeHangTarget: 0,
       balance: 0, balanceVelocity: 0, balanceTarget: 0,
       brace: 0, braceVelocity: 0, braceTarget: 0, lastWheelie: 0,
-      tuck: 0, brake: 0, look: 0, visualSteer: 0, visualLean: undefined,
+      tuck: 0, brake: 0, look: 0, visualSteer: 0,
+      visualLean: undefined, visualLeanVelocity: 0, visualLeanTarget: undefined,
       legWave: 0, legSide: 0, offFoot: 0, stand: 0, standVelocity: 0,
       headPitch: undefined, headPitchVelocity: 0 };
     this.presenting = false;
@@ -1191,7 +1192,9 @@ export class BikeModel {
       kneeHang: 0, kneeVelocity: 0, kneeHangTarget: 0,
       balance: 0, balanceVelocity: 0, balanceTarget: 0,
       brace: 0, braceVelocity: 0, braceTarget: 0, lastWheelie: 0,
-      tuck: 0, brake: 0, look: 0, visualSteer: 0, visualLean: undefined, legWave: 0, legSide: 0, offFoot: 0,
+      tuck: 0, brake: 0, look: 0, visualSteer: 0,
+      visualLean: undefined, visualLeanVelocity: 0, visualLeanTarget: undefined,
+      legWave: 0, legSide: 0, offFoot: 0,
       stand: 0, standVelocity: 0, headPitch: undefined, headPitchVelocity: 0,
     });
     this.footClock = this.gearKickT = this.seatOffset = this.torsoRelief = 0;
@@ -1213,7 +1216,7 @@ export class BikeModel {
       // Pemain yang bukan fokus Quick Race replay juga bisa terkena LOD.
       // Redam lean setiap refresh seperti saat IK penuh, bukan gonta-ganti
       // antara sudut fisika mentah dan sudut presentasi di frame yang dilewati.
-      this.pose.visualLean = stepVisualLean(this.pose.visualLean, s.lean, dt);
+      stepVisualLean(this.pose, s.lean, dt);
       this.presentationState = { ...s, lean: this.pose.visualLean };
       syncRollPose(this, this.presentationState, WHEELBASE, TYRE_CROWN);
     } else syncRollPose(this, s, WHEELBASE, TYRE_CROWN);
@@ -1232,7 +1235,7 @@ export class BikeModel {
     // Untuk pemain saja, gunakan lean presentasi yang sama di semua socket dan
     // kamera. Jangan mutasi state fisika/rekaman yang diterima dari Game.
     if (this.smoothPlayerPose) {
-      pose.visualLean = stepVisualLean(pose.visualLean, s.lean, dt, snapPose);
+      stepVisualLean(pose, s.lean, dt, snapPose);
       s = { ...s, lean: pose.visualLean };
     }
     this.presentationState = s;
