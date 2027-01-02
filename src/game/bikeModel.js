@@ -7,7 +7,7 @@ import { loadKalexAsset } from './kalexModel.js';
 import { loadHondaAsset } from './hondaModel.js';
 import { loadRiderAssets as loadRiderAssetModels } from './riderAssets.js';
 import { RiderPaint, findRider } from './riders.js';
-import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
+import { classPoseOffset, legWavePhases, offTrackFootStep, seatButtDrop, seatHipCorrection, startRightFootLift, stepCornerHang, stepExitCounterRotation, stepLegWavePose, stepWheelieBalance, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from './riderPose.js';
 import { applyRiderVisibility } from './riderVisibility.js';
 import { wheelieSteerCorrection } from './wheelieSteer.js';
 import { stepVisualLean, stepVisualSteer } from './steerPresentation.js';
@@ -476,6 +476,8 @@ export class BikeModel {
       ...this.chassis.children.filter((o) => o !== this.rider),
     ];
     this.pose = { hang: 0, hangVelocity: 0, hangTarget: 0, hangLean: 0, exitHang: 0,
+      exitPickup: 0, exitPickupVelocity: 0, exitPickupTarget: 0,
+      exitCounter: 0, exitCounterVelocity: 0, exitCounterTarget: 0, exitRotationLean: 0,
       upperHang: 0, upperVelocity: 0, upperHangTarget: 0,
       kneeHang: 0, kneeVelocity: 0, kneeHangTarget: 0,
       balance: 0, balanceVelocity: 0, balanceTarget: 0,
@@ -1188,6 +1190,8 @@ export class BikeModel {
   resetAnimation() {
     Object.assign(this.pose, {
       hang: 0, hangVelocity: 0, hangTarget: 0, hangLean: 0, exitHang: 0,
+      exitPickup: 0, exitPickupVelocity: 0, exitPickupTarget: 0,
+      exitCounter: 0, exitCounterVelocity: 0, exitCounterTarget: 0, exitRotationLean: 0,
       upperHang: 0, upperVelocity: 0, upperHangTarget: 0,
       kneeHang: 0, kneeVelocity: 0, kneeHangTarget: 0,
       balance: 0, balanceVelocity: 0, balanceTarget: 0,
@@ -1330,6 +1334,7 @@ export class BikeModel {
     // siku dalam turun ke arah aspal dan lutut dalam keluar melewati fairing.
     const leanN = clamp(s.lean / 1.05, -1, 1);
     stepCornerHang(pose, s.lean, s.throttle, s.brake, dt, snapPose, s);
+    stepExitCounterRotation(pose, s, dt, snapPose);
     // Sudut dari fisika/rekaman sudah teredam: berdiri mengikuti roda depan,
     // bukan tombol mentah. Kedua boot tetap bertumpu pada footpeg lewat IK.
     // Kelima motor MotoGP punya tinggi/maju clip-on berbeda; yang lebih jauh
@@ -1391,7 +1396,7 @@ export class BikeModel {
     // Saat tuck, pinggul mundur ke belakang jok (mendekati punuk jok) seperti referensi MotoGP.
     const exitPosture = clamp(Math.abs(pose.exitHang) / 0.42, 0, 1);
     const hipTarget = V(
-      seatBase.x - hang * (0.14 + 0.018 * exitPosture) + balance * 0.04,
+      seatBase.x - hang * (0.14 + 0.018 * exitPosture) - pose.exitPickup * 0.008 + balance * 0.04,
       seatBase.y + 0.058 + brake * BRAKE_POSE.hipLift - ah * 0.02 + tuck * TUCK_POSE.hipLift
         + stand * wheelieHipLift - wheeliePose.hipLiftCompensation,
       seatBase.z - 0.06 - ah * 0.01 - tuck * TUCK_POSE.hipBack + brake * BRAKE_POSE.hipForward
@@ -1431,14 +1436,14 @@ export class BikeModel {
     hipTarget.y += this.seatOffset;
     torso.position.copy(hipTarget);
     torso.rotation.order = 'YXZ';
-    // Satu rangkaian gerak: pelvis bergeser, bahu sedikit mendahului di chicane
-    // dan tertinggal di exit; koreksi wheelie melawan yaw tanpa mengangkat jok.
-    // Pergelangan dan boots tetap dijepit ke socket motor melalui IK yang sama.
+    // Pickup motor memindah pinggul sedikit lebih ke dalam, lalu bahu berputar
+    // melawan pinggul saat keluar tikungan. Tulang lengan/IK tetap menuju grip
+    // motor yang asli, bukan target baru; solver jok/tangki bekerja sesudahnya.
     torso.rotation.set(
       torsoPitch + brace * 0.4,
-      upperHang * 0.016 + balance * 0.05,
+      upperHang * 0.016 + balance * 0.05 - pose.exitCounter * 0.72,
       hang * (0.1 + 0.018 * exitPosture) + upperHang * (0.08 + 0.018 * exitPosture)
-        - balance * 0.22,
+        - pose.exitCounter * 0.38 - balance * 0.22,
     );
     torso.updateMatrix();
 
@@ -1455,8 +1460,9 @@ export class BikeModel {
       - brake * BRAKE_POSE.headPitch + straight * 0.11 + stand * 0.45;
     this.head.rotation.set(
       stepWheelieHead(pose, headTarget, dt, snapPose),
-      clamp(-upperHang * 0.4 - hang * 0.08 - pose.visualSteer * 0.1 - look * 0.08, -0.66, 0.66),
-      -upperHang * 0.46 + balance * 0.18,
+      clamp(-upperHang * 0.4 - hang * 0.08 - pose.visualSteer * 0.1 - look * 0.08
+        + pose.exitCounter * 0.4, -0.66, 0.66),
+      -upperHang * 0.46 + balance * 0.18 + pose.exitCounter * 0.38,
     );
 
     const cb = Math.cos(st);

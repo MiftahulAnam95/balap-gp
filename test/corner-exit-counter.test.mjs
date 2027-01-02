@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { stepCornerHang, stepExitCounterRotation } from '../src/game/riderPose.js';
+
+const smooth = (t, a, b) => {
+  const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return x * x * (3 - 2 * x);
+};
+const sample = (trace, t) => trace.find((s) => s.t >= t - 1e-7);
+function exitTrace(fps, side = 1, speed = 40, throttle = .95, brake = 0, accel = 4, yaw = .3) {
+  const dt = 1 / fps;
+  const pose = { hang: 0, hangVelocity: 0, hangLean: 0, exitHang: 0,
+    upperHang: 0, upperVelocity: 0, kneeHang: 0, kneeVelocity: 0 };
+  stepCornerHang(pose, side * .88, throttle, brake, 0, true);
+  stepExitCounterRotation(pose, { lean: side * .88 }, 0, true);
+  const trace = [];
+  for (let i = 1; i <= 2.4 * fps; i++) {
+    const t = i * dt;
+    const lean = side * .88 * (1 - smooth(t, .18, 1.05));
+    const previous = side * .88 * (1 - smooth(t - dt, .18, 1.05));
+    const state = { lean, leanRate: (lean - previous) / dt,
+      speed, steer: 0, throttle, brake, accel, yawRate: side * yaw * Math.abs(lean) / .88 };
+    stepCornerHang(pose, state.lean, throttle, brake, dt, false, state);
+    stepExitCounterRotation(pose, state, dt);
+    trace.push({ t, lean, hip: pose.hang, pickup: pose.exitPickup, counter: pose.exitCounter });
+  }
+  return trace;
+}
+
+for (const fps of [30, 60, 120]) {
+  test(`exit ${fps} Hz: pickup → rotasi berlawanan → stabil tanpa snap / over-rotation`, () => {
+    const trace = exitTrace(fps);
+    const peakPickup = trace.reduce((a, b) => a.pickup > b.pickup ? a : b);
+    const peakCounter = trace.reduce((a, b) => a.counter > b.counter ? a : b);
+    assert.ok(peakPickup.pickup > .2 && peakPickup.t < peakCounter.t,
+      'motor mulai pickup ketika pinggul masih di dalam sebelum bahu melawan');
+    assert.ok(peakCounter.counter > .025 && peakCounter.counter < .14,
+      'counter-rotation terbaca tetapi tidak memelintir bahu berlebihan');
+    assert.ok(sample(trace, .8).hip > sample(trace, .8).lean / 1.05,
+      'pelvis masih hang-off saat motor hampir tegak');
+    assert.ok(Math.abs(sample(trace, 2.4).counter) < .002 && Math.abs(sample(trace, 2.4).pickup) < .002,
+      'bahu/kepala stabil kembali di lurus');
+    for (let i = 1; i < trace.length; i++) {
+      assert.ok(Math.abs(trace[i].counter - trace[i - 1].counter) < .9 / fps,
+        'sudut antar-frame dibatasi');
+      assert.ok(Math.abs(trace[i].pickup) <= 1 && Math.abs(trace[i].counter) <= .14);
+    }
+    const otherSide = exitTrace(fps, -1);
+    for (let i = 0; i < trace.length; i++) {
+      assert.ok(Math.abs(trace[i].counter + otherSide[i].counter) < 1e-7,
+        'corner exit kiri/kanan simetris');
+    }
+  });
+}
+
+test('kecepatan, yaw, akselerasi, gas/rem, dan perpindahan arah mengontrol intensitas', () => {
+  const fast = exitTrace(60);
+  const slow = exitTrace(60, 1, 5);
+  const braking = exitTrace(60, 1, 40, 0, .8);
+  const coasting = exitTrace(60, 1, 40, .95, 0, -4, 0);
+  const middle = Math.round(.8 * 60) - 1;
+  assert.ok(fast[middle].counter > slow[middle].counter + .02);
+  assert.ok(fast[middle].counter > braking[middle].counter + .02);
+  assert.ok(fast[middle].counter > coasting[middle].counter,
+    'akselerasi dan yaw nyata menambah counter relatif coast tanpa injeksi fase');
+  const pose = { exitPickup: .7, exitPickupVelocity: -1, exitCounter: .09,
+    exitCounterVelocity: 2, exitHang: .2, exitRotationLean: .4 };
+  stepExitCounterRotation(pose, { lean: -.3, leanRate: -1.5, speed: 45,
+    steer: -1, throttle: 1, brake: 0, accel: 5, yawRate: -.4 }, 0, true);
+  assert.deepEqual([pose.exitPickup, pose.exitPickupVelocity, pose.exitCounter,
+    pose.exitCounterVelocity, pose.exitRotationLean], [0, 0, 0, 0, -.3],
+  'seek/cut replay menghapus momentum tikungan sebelumnya');
+});
+
+test('chicane cepat tidak melompat ke sisi seberang saat setir berbalik', () => {
+  const pose = { hang: .8, hangTarget: .8, hangLean: .8, hangVelocity: 0, exitHang: 0,
+    upperHang: .8, upperVelocity: 0, kneeHang: .8, kneeVelocity: 0 };
+  stepExitCounterRotation(pose, { lean: .84 }, 0, true);
+  let previous = 0;
+  for (let i = 1; i <= 120; i++) {
+    const t = i / 60;
+    const lean = .84 - 1.68 * smooth(t, .25, 1.05);
+    const oldLean = .84 - 1.68 * smooth(t - 1 / 60, .25, 1.05);
+    const state = { lean, leanRate: (lean - oldLean) * 60, speed: 50,
+      steer: t > .33 ? -.7 : .2, throttle: .9, brake: 0, accel: 4, yawRate: lean * .4 };
+    stepCornerHang(pose, lean, state.throttle, 0, 1 / 60, false, state);
+    stepExitCounterRotation(pose, state, 1 / 60);
+    assert.ok(Math.abs(pose.exitCounter - previous) < .018, 'counter mengikuti, bukan melompat');
+    assert.ok(Math.abs(pose.exitCounter) < .14);
+    previous = pose.exitCounter;
+  }
+});

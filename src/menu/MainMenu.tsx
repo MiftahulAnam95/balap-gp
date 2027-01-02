@@ -178,7 +178,7 @@ export function MainMenu({
                       PREFERENSI
                     </span>
                     <strong className="wide">Pengaturan</strong>
-                    <span className="gp-mode-desc">Transmisi, suara, layar, dan kontrol.</span>
+                    <span className="gp-mode-desc">Assist, kualitas grafis, audio, dan kontrol.</span>
                   </span>
                   <span className="gp-mode-arrow" aria-hidden="true"><ArrowRight size={19} strokeWidth={2.4} /></span>
                 </button>
@@ -271,7 +271,7 @@ export function MainMenu({
             <PanelHeader
               eyebrow="PREFERENSI"
               title="Pengaturan"
-              description="Sesuaikan transmisi, audio, tampilan, dan kontrol."
+              description="Atur gameplay, trajectory assist, kualitas grafis, audio, dan kontrol."
               onBack={() => open("home")}
               actions={fullscreenButton}
             />

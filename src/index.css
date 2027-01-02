@@ -107,6 +107,38 @@ canvas {
 /* Ikon wheelie di tengah belok: target sentuh 44–48 px, tetap lebih kecil dari tombol belok. */
 .touch-wheelie svg { width: 23px; height: 23px; }
 
+/* Alternatif slider hanya mengambil slot gas/rem depan yang sudah ada;
+   tombol lama dan stack minimap/HUD kiri tidak berubah ketika mode current. */
+.touch-slider { position: relative; gap: 1px; padding: 4px 6px 3px; }
+.touch-slider-icon { width: 17px; height: 17px; flex: none; }
+.touch-slider-meter {
+  position: relative;
+  display: block;
+  width: 68%;
+  min-height: 20px;
+  max-width: 38px;
+  flex: 1;
+  overflow: visible;
+  border: 1px solid rgb(244 242 236 / 0.36);
+  border-radius: 7px;
+  background: rgb(0 0 0 / 0.62);
+}
+.touch-slider-fill { position: absolute; inset-inline: 0; bottom: 0; border-radius: 5px; background: #ff451e; }
+.touch-slider[aria-label="GAS"] .touch-slider-fill { background: #35c776; }
+.touch-slider-thumb {
+  position: absolute;
+  left: -4px;
+  width: calc(100% + 8px);
+  height: 8px;
+  border: 1px solid #fff;
+  border-radius: 5px;
+  background: var(--color-paper);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
+}
+.touch-slider-label { font-size: 9px; font-weight: 850; line-height: 1; white-space: nowrap; }
+.touch-slider-value { position: absolute; top: 4px; right: 4px; font-size: 7px; font-weight: 800; }
+.touch-slider[data-pressed="true"] { border-color: var(--color-paper); background: rgb(12 15 21 / 0.88); }
+
 @media (orientation: landscape) and (pointer: coarse) {
   /* Kontrol PUTAR/KAMERA ringkas khusus ponsel landscape; orientasi lain tetap.
      Retry fullscreen dan sinyal start mengikuti ukuran bar yang baru. */
