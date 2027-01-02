@@ -51,8 +51,8 @@ export class Input {
     // Status tombol virtual sentuh (mobile). Struktur sama seperti keyboard
     // sehingga gas + rem + belok bisa ditahan bersamaan (multi-touch).
     this.touch = { throttle: false, brake: false, rearBrake: false, wheelie: false, left: false, right: false };
-    // Alternatif slider hanya untuk gas/rem depan. Keyboard, rem belakang,
-    // belok, dan tombol sentuh lama tetap memakai jalur input yang sama.
+    // Slider sentuh mengatur gas dan rem gabungan bertahap. S/Spasi di keyboard
+    // tetap memisahkan rem depan/belakang; input AI tidak memakai jalur sentuh.
     this.touchAnalog = { throttle: 0, brake: 0 };
     this.setTouchAnalog = (action, value) => {
       if (action !== 'throttle' && action !== 'brake') return;
@@ -134,7 +134,7 @@ export class Input {
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
     window.addEventListener('blur', this.clear);
-    this.state = { throttle: 0, brake: 0, rearBrake: 0, wheelie: 0, steer: 0, look: null };
+    this.state = { throttle: 0, brake: 0, rearBrake: 0, touchBrake: false, wheelie: 0, steer: 0, look: null };
   }
 
   /** Tombol pandang terakhir yang ditahan menentukan arah; melepasnya mengaktifkan tombol lain. */
@@ -151,14 +151,17 @@ export class Input {
   }
 
   read() {
-    // Keyboard/tombol lama tetap biner. Slider independen memberi pecahan 0..1
-    // langsung ke physics; input lain tidak pernah menurunkan gas/rem yang aktif.
+    // Tombol/slider REM sentuh menyalurkan tekanan yang sama ke dua poros;
+    // keyboard S/Spasi tetap independen. Penanda touchBrake hanya untuk profil
+    // daya rem pemain sentuh, tidak bocor ke keyboard ataupun AI.
     let l = this.touch.left;
     let r = this.touch.right;
     const s = this.state;
+    const touchBrake = Math.max(this.touch.brake ? 1 : 0, this.touchAnalog.brake);
     s.throttle = Math.max(this.touch.throttle ? 1 : 0, this.touchAnalog.throttle);
-    s.brake = Math.max(this.touch.brake ? 1 : 0, this.touchAnalog.brake);
-    s.rearBrake = this.touch.rearBrake ? 1 : 0;
+    s.brake = touchBrake;
+    s.rearBrake = Math.max(this.touch.rearBrake ? 1 : 0, touchBrake);
+    s.touchBrake = touchBrake > 0;
     s.wheelie = this.touch.wheelie ? 1 : 0;
     for (const k of this.keys) {
       const a = HOLD[k];

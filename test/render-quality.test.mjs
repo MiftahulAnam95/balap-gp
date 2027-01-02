@@ -5,12 +5,16 @@ import { FramePacer } from '../src/game/framePacer.js';
 import { PostFX } from '../src/game/postfx.js';
 import { textureLimit, capTexture } from '../src/game/textureBudget.js';
 
-test('ponsel DPR tinggi mulai tajam, tetapi boleh turun sampai 1x CSS saat benar-benar lambat', () => {
+test('High di ponsel DPR tinggi tidak turun di bawah 1,5x CSS saat frame lambat', () => {
   const { pixelRatio, minScale } = renderQuality(844, 390, 3, true, false);
   assert.equal(pixelRatio, 2, 'pada perangkat cepat target penuh 2x CSS');
-  assert.equal(minScale, 0.5, 'render 3D bisa turun sampai 1x CSS tanpa membuat HUD kabur');
-  assert.equal(Math.round(844 * pixelRatio * minScale), 844);
-  assert.equal(Math.round(390 * pixelRatio * minScale), 390);
+  assert.equal(minScale, 0.75, 'upscale maksimal 2x → 1,5x, bukan menjadi 1x yang buram');
+  assert.equal(Math.round(844 * pixelRatio * minScale), 1266);
+  assert.equal(Math.round(390 * pixelRatio * minScale), 585);
+  const medium = renderQuality(844, 390, 3, true, false, 'medium');
+  assert.equal(medium.pixelRatio * medium.minScale, 1, 'Medium masih boleh turun sampai 1x');
+  const low = renderQuality(844, 390, 3, true, false, 'low');
+  assert.equal(low.pixelRatio * low.minScale, 0.8, 'Low tetap menyediakan jalur ringan');
 });
 
 test('target penuh mobile dibatasi luas piksel layar termasuk tablet landscape', () => {
@@ -20,15 +24,21 @@ test('target penuh mobile dibatasi luas piksel layar termasuk tablet landscape',
   assert.ok(tablet.pixelRatio * tablet.minScale >= 1, 'batas minimum satu piksel per CSS pixel');
   const lowDpr = renderQuality(844, 390, 1.25, true, false);
   assert.equal(lowDpr.pixelRatio, 1.25);
-  assert.equal(lowDpr.minScale, 0.8);
+  assert.equal(lowDpr.minScale, 1, 'tidak memaksa render melebihi DPR perangkat');
   assert.deepEqual(renderQuality(844, 390, 1, true, false), { pixelRatio: 1, minScale: 1 });
+  const widePhone = renderQuality(1280, 540, 3, true, false);
+  assert.ok(widePhone.pixelRatio * widePhone.minScale >= 1.5, 'ponsel lebar tetap tajam dalam budget 1,6 MP');
+  assert.ok(1280 * 540 * widePhone.pixelRatio ** 2 <= 1_600_001);
 });
 
-test('desktop tetap tajam, replay mobile tetap boleh turun dan foto tetap terpisah', () => {
+test('desktop dan tablet tetap memakai budget lama, replay mobile juga mempertahankan High yang tajam', () => {
   assert.deepEqual(renderQuality(844, 390, 3, false, false), { pixelRatio: 1.5, minScale: 0.55 });
   const replay = renderQuality(844, 390, 3, true, true);
   assert.ok(replay.pixelRatio > 1.9 && replay.pixelRatio < 2);
-  assert.ok(Math.abs(replay.pixelRatio * replay.minScale - 1) < 1e-9);
+  assert.ok(Math.abs(replay.pixelRatio * replay.minScale - 1.5) < 1e-9);
+  const tabletReplay = renderQuality(1366, 1024, 3, true, true);
+  assert.equal(tabletReplay.minScale, 1);
+  assert.ok(tabletReplay.pixelRatio * tabletReplay.minScale <= 1.2);
   assert.deepEqual(renderQuality(1920, 1080, 1, false, false), { pixelRatio: 1, minScale: 0.55 });
 });
 
@@ -45,6 +55,11 @@ test('penurunan kualitas mendahulukan piksel, baru MSAA/bayangan; naik dalam uru
   assert.equal(tier, 0);
   assert.equal(scale, 0.59);
   assert.deepEqual(nextFrameQuality('down', 0.55, 0.55, 0, false), { scale: 0.55, tier: 0 });
+  const high = renderQuality(844, 390, 3, true, false);
+  let phone = { scale: 1, tier: 0 };
+  for (let i = 0; i < 10; i++) phone = nextFrameQuality('down', phone.scale, high.minScale, phone.tier, true);
+  assert.equal(phone.scale * high.pixelRatio, 1.5, 'berulang kali turun tidak pernah mengaburkan High');
+  assert.equal(phone.tier, 2, 'efek lain boleh turun setelah batas piksel');
 });
 
 test('hanya mobile yang kewalahan mengurangi efek; foto selalu memulihkan detail dan genangan', () => {

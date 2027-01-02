@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { ArrowUpFromLine, Camera, ChevronLeft, ChevronRight, Disc, Disc2, Zap, type LucideIcon } from "lucide-react";
+import { ArrowUpFromLine, Camera, ChevronLeft, ChevronRight, Disc, Zap, type LucideIcon } from "lucide-react";
 import type { Game } from "./game/game.js";
 import type { ControlMode } from "./prefs";
 import { sliderValueFromY } from "./game/analogControl.js";
@@ -315,19 +315,11 @@ export function TouchControls({ game, active, isTouch, mode = "current" }: {
         {/* Di portrait tetap seperti semula; landscape memakainya di dalam HUD kiri. */}
         <SteeringControls game={game} />
 
-        {/* Kanan: rem belakang - rem depan - gas */}
+        {/* Kanan: satu rem untuk kedua roda, lalu gas. Keyboard tetap terpisah. */}
         <div className="pointer-events-auto flex items-end gap-2">
-          <HoldButton
-            game={game}
-            action="rearBrake"
-            label="REM BLK"
-            Icon={Disc2}
-            className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-            activeClassName="border-[#ff451e] bg-[#ff451e]/50 text-paper"
-          />
           {mode === "slider" ? (
             <>
-              <AnalogSlider game={game} action="brake" label="REM DPN" Icon={Disc}
+              <AnalogSlider game={game} action="brake" label="REM" Icon={Disc}
                 className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14" />
               <AnalogSlider game={game} action="throttle" label="GAS" Icon={Zap}
                 className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16" />
@@ -337,7 +329,7 @@ export function TouchControls({ game, active, isTouch, mode = "current" }: {
               <HoldButton
                 game={game}
                 action="brake"
-                label="REM DPN"
+                label="REM"
                 Icon={Disc}
                 className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
                 activeClassName="border-[#ff451e] bg-[#ff451e]/50 text-paper"
