@@ -15,7 +15,7 @@ import { GameAudio } from './audio.js';
 import { KerbContact } from './kerbContact.js';
 import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
-import { TrajectoryAssist } from './trajectoryAssist.js';
+import { TrajectoryAssist, trajectoryAssistVisible } from './trajectoryAssist.js';
 import { renderQuality, nextFrameQuality, graphicsQuality, normalizeGraphicsQuality } from './renderQuality.js';
 import { FramePacer } from './framePacer.js';
 import { prewarmModelTextures } from './prewarmTextures.js';
@@ -264,13 +264,27 @@ export class Game {
     this.renderer.resetState();
   }
 
+  /** Sinkronkan penanda dengan fase, bukan hanya preferensi: replay (termasuk pause/seek) selalu bersih. */
+  syncTrajectoryAssist() {
+    if (!this.trajectory) return;
+    const visible = trajectoryAssistVisible(this.trajectoryEnabled, this.phase);
+    const changed = this.trajectory.root.visible !== visible;
+    this.trajectory.root.visible = visible;
+    if (visible && changed) {
+      // Setelah replay, pakai posisi dan kecepatan fisika live yang sudah dipulihkan.
+      this.trajectory.update(0, this.physics.loc.s, this.physics.v, this.condition, true);
+    }
+    if (changed && this.post) this.post.valid = false;
+  }
+
   setTrajectoryAssist(on) {
     this.trajectoryEnabled = on === true;
-    if (this.trajectoryEnabled && !this.trajectory) this.trajectory = new TrajectoryAssist(this.scene, this.track);
+    if (this.trajectoryEnabled && !this.trajectory) {
+      this.trajectory = new TrajectoryAssist(this.scene, this.track);
+      this.trajectory.root.visible = false;
+    }
     if (!this.trajectory) return;
-    this.trajectory.root.visible = this.trajectoryEnabled && this.phase !== 'menu';
-    if (this.trajectoryEnabled)
-      this.trajectory.update(0, this.physics.loc.s, this.physics.v, this.condition, true);
+    this.syncTrajectoryAssist();
     this.post.valid = false;
   }
 
@@ -283,7 +297,10 @@ export class Game {
     this.renderer.resetState(); // cubemap/langit baru jangan mewarisi attachment target sebelumnya
     this.env = buildEnvironment(this.track, this.renderer, this.scene, this.mobileDevice);
     if (this.condition !== 'day') this.env.setCondition(this.condition);
-    if (this.trajectoryEnabled) this.trajectory = new TrajectoryAssist(this.scene, this.track);
+    if (this.trajectoryEnabled) {
+      this.trajectory = new TrajectoryAssist(this.scene, this.track);
+      this.trajectory.root.visible = false; // menu tidak pernah menggambar penanda sebelum sesi dimulai
+    }
     if (this.post) {
       this.post.reflection = this.env.reflection;
       this.applyGraphicsQuality();
@@ -321,7 +338,8 @@ export class Game {
     this.env.setCondition(condition);
     this.renderer.resetState();
     this.applyGraphicsQuality();
-    this.trajectory?.update(0, this.physics.loc.s, this.physics.v, condition, true);
+    if (this.trajectory?.root.visible)
+      this.trajectory.update(0, this.physics.loc.s, this.physics.v, condition, true);
     this.worldBackground = this.env.background;
     this.worldFog = this.env.fog;
     if (this.phase === 'menu') this.applyMenuStage(true);
@@ -377,7 +395,7 @@ export class Game {
   /** Menu memakai studio tertutup, bukan lintasan balapan. */
   applyMenuStage(on) {
     if (this.env?.root) this.env.root.visible = !on;
-    if (this.trajectory) this.trajectory.root.visible = this.trajectoryEnabled && !on;
+    this.syncTrajectoryAssist();
     if (this.studio) this.studio.visible = on;
     if (on) {
       this.scene.background = MENU_BACKDROP;
@@ -396,7 +414,6 @@ export class Game {
     if (p !== 'running') this.kerbHaptics.stop();
     if (p !== 'menu' && this.bike?.presenting) this.bike.endPresent();
     else if (p === 'menu' && this.bike) this.bike.presenting = true;
-    this.applyMenuStage(p === 'menu');
     // Menu selalu tajam; sesi mobile dimulai sedikit lebih ringan agar detik
     // pertama tidak tersendat. Perangkat cepat akan pulih ke resolusi penuh.
     if (p === 'menu') {
@@ -414,6 +431,8 @@ export class Game {
       this.qualityTier = 0;
     } else if (from === 'replay' && p !== 'menu') this.qualityTier = this.raceTier ?? 0;
     this.phase = p;
+    // Visibilitas harus memakai fase tujuan, bukan fase lama (terutama masuk/keluar replay).
+    this.applyMenuStage(p === 'menu');
     // Kualitas replay tidak boleh terbawa ke balapan; foto dipisahkan lagi.
     if (replayChanged) this.resize(p === 'replay' && this.mobileLandscape ? 1 : p === 'menu' ? 1 : this.raceScale);
     else this.applyGraphicsQuality();
@@ -872,7 +891,8 @@ export class Game {
     this.physics.placeAt(startDistance(this.track), 0);
     this.bike.resetAnimation();
     this.snapshot();
-    this.trajectory?.update(0, this.physics.loc.s, this.physics.v, this.condition, true);
+    if (this.trajectory?.root.visible)
+      this.trajectory.update(0, this.physics.loc.s, this.physics.v, this.condition, true);
   }
 
   /** R: kembalikan motor ke tengah lintasan di titik terdekat. Waktu lap terus berjalan. */
@@ -1161,7 +1181,7 @@ export class Game {
       this.wasPhase = 'replay';
       const blur = playbackDt && !cut && !this.mobileLandscape && rp.mode !== 'dolly'
         ? clamp((s.v * rp.speed - 12) / 45, 0, 1) : 0;
-      this.trajectory?.update(dt, s.s, s.v, this.condition, cut || force);
+      // Replay hanya merekam motor/kamera; penanda lintasan tidak ikut dirender maupun dihitung.
       this.updateEnvironmentOcclusion(this.camera);
       this.post.render(this.scene, this.camera, dt, blur);
       this.cb.onHud(this);
