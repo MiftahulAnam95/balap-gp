@@ -5,7 +5,7 @@ import { DEFAULT_RACE, LAP_CHOICES, RIVAL_COUNT, type RaceOptions } from "./game
 
 const KEY = "balap-gp-prefs-v1";
 export type GraphicsPreset = "low" | "medium" | "high";
-export type ControlMode = "current" | "slider";
+export type ControlMode = "current" | "slider" | "analog";
 export type Prefs = {
   classId: RacingClass;
   riderIds: Record<RacingClass, string>;
@@ -44,7 +44,8 @@ export function loadPrefs(mobile = false): Prefs {
     trajectoryAssist: typeof saved.trajectoryAssist === "boolean" ? saved.trajectoryAssist : mobile,
     graphicsQuality: saved.graphicsQuality === "low" || saved.graphicsQuality === "medium"
       ? saved.graphicsQuality : "high", // High = adaptif, dengan batas ketajaman minimum di ponsel
-    controlMode: saved.controlMode === "slider" ? "slider" : "current",
+    controlMode: saved.controlMode === "slider" || saved.controlMode === "analog"
+      ? saved.controlMode : "current",
     race: {
       difficulty: int(saved.race?.difficulty, 0, 100, DEFAULT_RACE.difficulty),
       laps: LAP_CHOICES.includes(saved.race?.laps ?? -1) ? saved.race!.laps : DEFAULT_RACE.laps,

@@ -533,9 +533,9 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
         <span className="gp-settings-group-label">GAMEPLAY</span>
         <Segmented label="Transmisi" options={[["Otomatis", true], ["Manual", false]]} value={auto} onChange={setAuto} />
         <Segmented label="Trajectory Assist" options={[["Mati", false], ["Nyala", true]]} value={trajectoryAssist} onChange={setTrajectoryAssist} />
-        <Segmented label="Kontrol gas/rem" options={[["Current Controls", "current"], ["Slider Controls", "slider"]]}
+        <Segmented label="Kontrol mobile" options={[["Current Controls", "current"], ["Slider Controls", "slider"], ["Analog PS", "analog"]]}
           value={controlMode} onChange={setControlMode} />
-        <p>Slider sentuh mengatur gas dan rem kedua roda secara bertahap; tombol REM juga mengerem keduanya. Keyboard S (depan) dan Spasi (belakang) tetap terpisah.</p>
+        <p>Analog PS: geser kiri/kanan untuk belok bertahap, tarik ke bawah sambil gas untuk wheelie; GAS dan REM tetap tombol. Slider Controls hanya mengubah gas/rem menjadi slider. Keyboard S (depan) dan Spasi (belakang) tetap terpisah.</p>
       </div>
       <div className="gp-settings-control-group">
         <span className="gp-settings-group-label">GRAPHICS</span>
@@ -598,6 +598,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
           hideReplayHud={game.replay.hideHud}
           hasReplay={hasReplay}
           touchActive={isTouch && phase === "running" && !blocked && finish === null}
+          controlMode={controlMode}
           fullscreenControl={phase === "replay" && !game.replay.hideHud && (
             <FullscreenButton
               available={fullscreenAvailable}
