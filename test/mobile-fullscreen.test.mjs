@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { installedDisplayMode, needsMobileFullscreen } from '../src/mobileFullscreen.js';
+import { activeFullscreenElement, canUseFullscreen, exitGameFullscreen, installedDisplayMode, needsMobileFullscreen, requestGameFullscreen } from '../src/mobileFullscreen.js';
 
 const session = { mobile: true, landscape: true, immersive: false, phase: 'running' };
 
@@ -27,6 +27,89 @@ test('WebAPK Chrome dan mode standalone iOS dianggap immersive meski fullscreenE
   assert.equal(installedDisplayMode(browser('standalone')), true);
   assert.equal(installedDisplayMode(browser('none', true)), true);
   assert.equal(installedDisplayMode(browser('none')), false);
+});
+
+test('API fullscreen standar dipanggil langsung saat klik dan tidak mengulang permintaan yang aktif', async () => {
+  const doc = new EventTarget();
+  doc.fullscreenElement = null;
+  doc.fullscreenEnabled = true;
+  let requests = 0, exits = 0;
+  doc.documentElement = { requestFullscreen() {
+    requests++;
+    doc.fullscreenElement = this;
+    doc.dispatchEvent(new Event('fullscreenchange'));
+    return Promise.resolve();
+  } };
+  doc.exitFullscreen = () => {
+    exits++;
+    doc.fullscreenElement = null;
+    doc.dispatchEvent(new Event('fullscreenchange'));
+    return Promise.resolve();
+  };
+  const entered = requestGameFullscreen(doc);
+  assert.equal(requests, 1, 'native request harus sinkron pada user activation, sebelum await');
+  assert.equal(await entered, true);
+  assert.equal(activeFullscreenElement(doc), doc.documentElement);
+  assert.equal(await requestGameFullscreen(doc), true);
+  assert.equal(requests, 1, 'tombol tidak meminta ulang saat sudah fullscreen');
+  assert.equal(await exitGameFullscreen(doc), true);
+  assert.equal(exits, 1);
+});
+
+test('WebKit mobile tanpa fullscreenEnabled standar masuk/keluar lewat API dan event berawalan webkit', async () => {
+  const doc = new EventTarget();
+  doc.webkitFullscreenElement = null;
+  doc.fullscreenEnabled = false;
+  doc.webkitFullscreenEnabled = true;
+  let requests = 0, exits = 0;
+  doc.documentElement = { webkitRequestFullscreen() {
+    requests++;
+    queueMicrotask(() => {
+      doc.webkitFullscreenElement = this;
+      doc.dispatchEvent(new Event('webkitfullscreenchange'));
+    });
+    // WebKit lama mengembalikan void, bukan Promise.
+  } };
+  doc.webkitExitFullscreen = () => {
+    exits++;
+    doc.webkitFullscreenElement = null;
+    doc.dispatchEvent(new Event('webkitfullscreenchange'));
+  };
+  doc.exitFullscreen = () => { throw new Error('API standar tidak sedang aktif'); };
+  assert.equal(canUseFullscreen(doc), true);
+  const entered = requestGameFullscreen(doc);
+  assert.equal(requests, 1, 'ketukan tidak ditunda sampai UI/render berikutnya');
+  assert.equal(await entered, true, 'event vendor menyelesaikan permintaan tanpa Promise');
+  assert.equal(activeFullscreenElement(doc), doc.documentElement);
+  assert.equal(await exitGameFullscreen(doc), true);
+  assert.equal(exits, 1);
+  assert.equal(activeFullscreenElement(doc), null);
+});
+
+test('Promise fullscreen yang resolve sebelum fullscreenchange tetap menunggu status aktif', async () => {
+  const doc = new EventTarget();
+  doc.fullscreenElement = null;
+  doc.fullscreenEnabled = true;
+  doc.documentElement = { requestFullscreen() {
+    setTimeout(() => {
+      doc.fullscreenElement = this;
+      doc.dispatchEvent(new Event('fullscreenchange'));
+    }, 0);
+    return Promise.resolve();
+  } };
+  assert.equal(await requestGameFullscreen(doc), true,
+    'fulfillment dan event dari browser tak selalu datang di urutan yang sama');
+});
+
+test('browser tanpa dukungan atau yang menolak fullscreen tetap dapat melewati gate tanpa error', async () => {
+  const doc = { documentElement: {}, fullscreenEnabled: false };
+  assert.equal(canUseFullscreen(doc), false);
+  assert.equal(await requestGameFullscreen(doc), false);
+  doc.fullscreenEnabled = true;
+  doc.documentElement.requestFullscreen = () => Promise.reject(new DOMException('NotAllowed', 'NotAllowedError'));
+  assert.equal(canUseFullscreen(doc), true);
+  assert.equal(await requestGameFullscreen(doc), false);
+  assert.equal(await exitGameFullscreen(doc), true);
 });
 
 test('tombol fullscreen tidak disembunyikan di desktop, menu detail, atau mode aplikasi', () => {

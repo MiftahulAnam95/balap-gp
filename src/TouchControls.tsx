@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type TouchEvent as RTouchEvent } from "react";
 import { ArrowUpFromLine, Camera, ChevronLeft, ChevronRight, Disc, Zap, type LucideIcon } from "lucide-react";
 import type { Game } from "./game/game.js";
 import type { ControlMode } from "./prefs";
@@ -52,14 +52,23 @@ function HoldButton({
 }) {
   const [active, setActive] = useState(false);
   const pointers = useRef(new Set<number>());
+  const touchPointers = useRef(new Set<number>());
+  const touches = useRef(new Set<number>());
+  const steering = action === "left" || action === "right";
   // Melepas mode kontrol/jeda saat jari masih ditahan tidak boleh meninggalkan
   // gas/rem boolean aktif ketika tombolnya sudah tidak ada di layar.
-  useEffect(() => () => game.input.setTouch(action, false), [game, action]);
+  useEffect(() => () => {
+    pointers.current.clear();
+    touchPointers.current.clear();
+    touches.current.clear();
+    game.input.setTouch(action, false);
+  }, [game, action]);
 
   const set = (on: boolean) => {
     game.input.setTouch(action, on);
     setActive(on);
   };
+  const sync = () => set(pointers.current.size > 0 || touches.current.size > 0);
 
   const down = (e: RPointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -69,12 +78,32 @@ function HoldButton({
       /* abaikan: fallback ke pointer leave/up biasa */
     }
     pointers.current.add(e.pointerId);
+    if (e.pointerType === "touch") touchPointers.current.add(e.pointerId);
     if (navigator.vibrate) navigator.vibrate(8);
-    if (!active) set(true);
+    // Selalu tulis ulang input meski tampilan masih active: blur/gate bisa
+    // memanggil input.clear() di antara dua sentuhan, dan lastSteer harus
+    // mengikuti jari TERAKHIR saat kedua tombol ditahan.
+    set(true);
   };
   const release = (e: RPointerEvent<HTMLButtonElement>) => {
     pointers.current.delete(e.pointerId);
-    if (pointers.current.size === 0) set(false);
+    touchPointers.current.delete(e.pointerId);
+    sync();
+  };
+  // Beberapa HP mengirim pointerdown terlambat/kehilangan pointer capture
+  // di area gesture tepi kiri. Touchstart memberi belok kiri/kanan jalur
+  // langsung; touchend membersihkan pointer sentuh yang tidak sempat selesai.
+  const touchStart = (e: RTouchEvent<HTMLButtonElement>) => {
+    for (let i = 0; i < e.changedTouches.length; i++) touches.current.add(e.changedTouches[i].identifier);
+    set(true);
+  };
+  const touchEnd = (e: RTouchEvent<HTMLButtonElement>) => {
+    for (let i = 0; i < e.changedTouches.length; i++) touches.current.delete(e.changedTouches[i].identifier);
+    if (touches.current.size === 0) {
+      for (const id of touchPointers.current) pointers.current.delete(id);
+      touchPointers.current.clear();
+    }
+    sync();
   };
 
   return (
@@ -89,6 +118,10 @@ function HoldButton({
       onPointerUp={release}
       onPointerCancel={release}
       onLostPointerCapture={release}
+      onPointerLeave={(e) => { if (!e.currentTarget.hasPointerCapture(e.pointerId)) release(e); }}
+      onTouchStart={steering ? touchStart : undefined}
+      onTouchEnd={steering ? touchEnd : undefined}
+      onTouchCancel={steering ? touchEnd : undefined}
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
     >

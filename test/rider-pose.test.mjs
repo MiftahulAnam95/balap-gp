@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chestContactMargin, classPoseOffset, cornerSeatGap, cornerSeatTransfer, helmetContactRelease, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, wheelieGripReach, wheelieStandingPose, wheelieStance } from '../src/game/riderPose.js';
+import { chestContactMargin, classPoseOffset, cornerSeatGap, cornerSeatTransfer, helmetContactRelease, offTrackFootStep, OFF_TRACK_FOOT_DELAY, legWavePhases, seatButtDrop, seatHipCorrection, START_RIGHT_FOOT_DELAY, START_RIGHT_FOOT_HOVER, START_RIGHT_FOOT_TRAVEL, startRightFootLift, stepCornerHang, stepLegWavePose, stepWheelieHead, stepWheelieRecovery, throttleTwist, uprightBrakeWeight, wheelieGripReach, wheelieStandingPose, wheelieStance } from '../src/game/riderPose.js';
+
+test('rem di apex tidak menegakkan rider, namun postur pengereman lurus tetap penuh dan pulih mulus', () => {
+  const straight = (lean, hip = 0, shoulder = 0) => 1 - Math.max(
+    Math.abs(lean / 1.05), Math.abs(hip) * 0.82, Math.abs(shoulder) * 0.75);
+  assert.equal(uprightBrakeWeight(straight(0)), 1, 'lurus: postur rem asli tetap penuh');
+  for (const side of [-1, 1]) {
+    assert.equal(uprightBrakeWeight(straight(side * 0.82, side * 0.8, side * 0.8)), 0,
+      'apex kiri maupun kanan: rem boleh bekerja tanpa rider bangun tegak');
+    assert.equal(uprightBrakeWeight(straight(0, side * 0.86, side * 0.75)), 0,
+      'motor yang baru tegak belum membangunkan rider saat pinggul masih hang-off');
+    assert.ok(uprightBrakeWeight(straight(side * 0.32, side * 0.28, side * 0.3)) > 0.3,
+      'postur rem kembali bertahap ketika motor dan rider melurus');
+  }
+  for (let x = 0; x < 1; x += 0.005) {
+    const a = uprightBrakeWeight(x), b = uprightBrakeWeight(x + 0.005);
+    assert.ok(a >= 0 && a <= 1 && b >= a && b - a < 0.016,
+      'perubahan pose rem antarframe tidak meloncat');
+  }
+});
 
 test('lift jok klip hanya aktif ketika pinggul bergerak, bukan saat lurus atau wheelie', () => {
   assert.equal(cornerSeatTransfer(0), 0, 'key tengah .anm tidak membuat rider lurus mengambang');

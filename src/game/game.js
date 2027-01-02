@@ -24,6 +24,7 @@ import { RaceReplaySystem } from './raceReplay.js';
 import { replayPoseInterval } from './replayPose.js';
 import { Sightline } from './sightline.js';
 import { PhotoMode } from './photoMode.js';
+import { activeFullscreenElement } from '../mobileFullscreen.js';
 import { findRider, ridersForClass } from './riders.js';
 import { normalizeClass } from './classes.js';
 import { Race, RIVAL_COUNT } from './race.js';
@@ -151,10 +152,11 @@ export class Game {
     };
     window.addEventListener('beforeunload', this.onUnload);
     this.onFs = () => {
-      if (document.fullscreenElement) navigator.keyboard?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ControlLeft', 'ControlRight']).catch(() => {});
+      if (activeFullscreenElement(document)) navigator.keyboard?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ControlLeft', 'ControlRight']).catch(() => {});
       else this.pause();
     };
     document.addEventListener('fullscreenchange', this.onFs);
+    document.addEventListener('webkitfullscreenchange', this.onFs);
 
     this.resize();
     this.renderer.compile(this.scene, this.camera);
@@ -1410,6 +1412,7 @@ export class Game {
     window.removeEventListener('beforeunload', this.onUnload);
     document.removeEventListener('visibilitychange', this.onHide);
     document.removeEventListener('fullscreenchange', this.onFs);
+    document.removeEventListener('webkitfullscreenchange', this.onFs);
     this.input.dispose();
     this.audio.dispose();
     for (const model of [this.bike, ...this.rivals.map((rival) => rival.model)]) {

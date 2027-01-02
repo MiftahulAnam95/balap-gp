@@ -1,3 +1,5 @@
+import { activeFullscreenElement } from './mobileFullscreen.js';
+
 /**
  * Android browsers may leave Fullscreen API mode when their download UI opens.
  * Retry only for the download that was started in fullscreen, never for an
@@ -17,13 +19,13 @@ export function createPhotoFullscreenRecovery({ doc, requestFullscreen, isLandsc
   return {
     markDownload() {
       cancel();
-      if (!doc.fullscreenElement) return;
+      if (!activeFullscreenElement(doc)) return;
       pending = true;
       // The browser might show a download sheet before firing fullscreenchange.
       timer = setTimeout(cancel, 10000);
     },
     onChange() {
-      if (!pending || doc.fullscreenElement || doc.hidden || !isLandscape()) return;
+      if (!pending || activeFullscreenElement(doc) || doc.hidden || !isLandscape()) return;
       cancel(); // only one attempt; don't fight the browser or the exit button
       void requestFullscreen();
     },

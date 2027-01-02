@@ -1,3 +1,15 @@
+type BrowserFullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitFullscreenEnabled?: boolean;
+  webkitExitFullscreen?: () => Promise<void> | void;
+  documentElement: HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+};
+
+export function activeFullscreenElement(doc: Pick<Document, 'fullscreenElement'> & { webkitFullscreenElement?: Element | null }): Element | null;
+export function canUseFullscreen(doc: BrowserFullscreenDocument): boolean;
+export function requestGameFullscreen(doc: BrowserFullscreenDocument): Promise<boolean>;
+export function exitGameFullscreen(doc: BrowserFullscreenDocument): Promise<boolean>;
+
 export function installedDisplayMode(browser: {
   matchMedia?: (query: string) => { matches: boolean };
   navigator?: Navigator & { standalone?: boolean };
