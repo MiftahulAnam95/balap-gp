@@ -48,6 +48,23 @@ test('Wheelie dan tombol belok sedikit lebih besar tanpa mengubah ukuran kontrol
   assert.match(controls, /action="wheelie" label="WHEELIE"[^\n]*iconOnly\s*className="touch-wheelie h-12 w-12 max-\[700px\]:h-11 max-\[700px\]:w-11"/);
 });
 
+test('kontrol gas, rem, belok, wheelie, dan slider memakai kaca transparan pada mobile', () => {
+  assert.equal((controls.match(/touch-drive-control/g) ?? []).length, 2,
+    'tombol tahan dan slider analog berbagi gaya kaca; tombol kamera tetap terpisah');
+  assert.equal((controls.match(/data-control=\{action\}/g) ?? []).length, 2,
+    'warna aktif bisa mengikuti aksi tanpa mengubah input pointer');
+  assert.doesNotMatch(controls, /bg-ink\/(?:50|65)/, 'pedal dan belok tidak punya latar hitam cadangan');
+  const glass = css.match(/main\.touch-device \.touch-drive-control\s*\{([^}]+)\}/)?.[1];
+  assert.ok(glass);
+  assert.match(glass, /background: linear-gradient\(155deg,[^;]+;/s);
+  assert.match(glass, /backdrop-filter: blur\(3px\) saturate\(1\.25\);/);
+  assert.match(css, /\.touch-drive-control\[data-control="throttle"\]\[data-pressed="true"\]/);
+  assert.match(css, /\.touch-drive-control:is\(\[data-control="brake"\], \[data-control="rearBrake"\], \[data-control="wheelie"\]\)\[data-pressed="true"\]/);
+  assert.match(css, /\.touch-slider-meter\s*\{[^}]*background: linear-gradient\(/s);
+  assert.doesNotMatch(css, /\.touch-slider\[data-pressed="true"\][^}]*background: rgb\(12 15 21/s,
+    'slider aktif tidak menjadi panel gelap');
+});
+
 test('ukuran mini map tidak bergantung rasio trek; kedua SVG diskalakan uniform dengan viewBox sama', () => {
   const viewBoxes = [...hud.matchAll(/<svg viewBox=\{map\.box\} preserveAspectRatio="xMidYMid meet"/g)];
   assert.equal(viewBoxes.length, 2, 'trek dan titik berbagi viewBox dan pusat yang sama');
