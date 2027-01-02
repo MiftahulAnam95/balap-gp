@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { GameAudio } from '../src/game/audio.js';
 import { BikePhysics } from '../src/game/physics.js';
 import { createTrack } from '../src/game/track.js';
@@ -59,7 +60,14 @@ test('upshift clicks; downshift is a short mechanical clack without a falling-pi
 
 test('timbre V4 MotoGP, triple Moto2 dan single Moto3 berbeda di gameplay, replay, serta rival', () => {
   const originalWindow = globalThis.window;
+  const originalFetch = globalThis.fetch;
+  const source = readFileSync(new URL('../src/game/audio.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /ducati-engine-loop|loadEngineSample|createEngineSample/,
+    'berkas loop gagal uji dengar tidak dihubungkan lagi ke game');
+  const requests = [];
+  globalThis.fetch = (...args) => { requests.push(args); throw new Error('Audio should not fetch a sample'); };
   const oscillators = [];
+  const sources = [];
   const param = () => ({
     value: 0,
     setTargetAtTime(value) { this.value = value; },
@@ -79,7 +87,7 @@ test('timbre V4 MotoGP, triple Moto2 dan single Moto3 berbeda di gameplay, repla
       return osc;
     }
     createDynamicsCompressor() { return { ...node(), threshold: param(), ratio: param() }; }
-    createBufferSource() { return node(); }
+    createBufferSource() { const src = node(); sources.push(src); return src; }
     createBiquadFilter() { return { ...node(), frequency: param(), Q: param(), gain: param() }; }
     createWaveShaper() { return node(); }
     close() { this.closed = true; }
@@ -88,6 +96,9 @@ test('timbre V4 MotoGP, triple Moto2 dan single Moto3 berbeda di gameplay, repla
   const audio = new GameAudio('moto3');
   try {
     audio.start();
+    assert.equal(requests.length, 0, 'tidak mengunduh rekaman Ducati saat audio dimulai');
+    assert.equal(sources.length, 8, 'hanya sumber noise prosedural lama, tanpa buffer mesin loop');
+    assert.equal(audio.sample, undefined, 'tidak ada sample player tersembunyi');
     const ctx = audio.ctx;
     const { moto3, moto2, motogp } = audio.waves;
     assert.notEqual(moto3, motogp);
@@ -112,6 +123,9 @@ test('timbre V4 MotoGP, triple Moto2 dan single Moto3 berbeda di gameplay, repla
     assert.equal(audio.engPeak.gain.value, 6);
     audio.update(state);
     const gpPeak = audio.engPeak.frequency.value;
+    const fullGain = (0.085 + 0.1 * (14000 / 18000)) * (0.45 + 0.55 * 0.75);
+    assert.ok(Math.abs(audio.engGain.gain.value - fullGain) < 1e-12,
+      'volume sintesis MotoGP pulih penuh, bukan 20% saat sampel tersedia');
     assert.ok(moto3Peak > gpPeak * 1.3, 'Moto3 lebih tipis/nyaring; MotoGP tetap menggeram');
     audio.setClass('moto2');
     assert.ok(audio.osc.every((osc) => osc.wave === moto2));
@@ -135,8 +149,11 @@ test('timbre V4 MotoGP, triple Moto2 dan single Moto3 berbeda di gameplay, repla
     assert.ok(audio.osc.every((osc) => osc.wave === moto3), 'kembali ke Moto3 saat motor kelas itu difokuskan');
     audio.updateRival(null);
     assert.equal(audio.rival.gain.gain.value, 0);
+    assert.equal(sources.length, 8, 'rival tetap satu voice oscillator, tanpa sample player');
+    assert.equal(requests.length, 0, 'replay/rival tidak mengunduh MP3 atau WAV');
   } finally {
     audio.dispose();
     globalThis.window = originalWindow;
+    globalThis.fetch = originalFetch;
   }
 });
