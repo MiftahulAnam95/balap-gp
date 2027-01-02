@@ -50,9 +50,9 @@ test('Wheelie dan tombol belok lebih besar dengan jarak 15px (+5px), portrait te
 
 test('kontrol gas, rem, belok, wheelie, dan slider memakai kaca transparan pada mobile', () => {
   assert.equal((controls.match(/touch-drive-control/g) ?? []).length, 2,
-    'tombol tahan dan slider analog berbagi gaya kaca; tombol kamera tetap terpisah');
-  assert.equal((controls.match(/data-control=\{action\}/g) ?? []).length, 2,
-    'warna aktif bisa mengikuti aksi tanpa mengubah input pointer');
+    'tombol tahan dan dua sumbu slider berbagi gaya kaca; tombol kamera tetap terpisah');
+  assert.match(controls, /data-control=\{action\}/, 'tombol lama tetap bernama menurut aksinya');
+  assert.match(controls, /data-control=\{axis\}/, 'slider memberi identitas sumbu untuk kontrol baru');
   assert.doesNotMatch(controls, /bg-ink\/(?:50|65)/, 'pedal dan belok tidak punya latar hitam cadangan');
   const glass = css.match(/main\.touch-device \.touch-drive-control\s*\{([^}]+)\}/)?.[1];
   assert.ok(glass);
@@ -60,16 +60,33 @@ test('kontrol gas, rem, belok, wheelie, dan slider memakai kaca transparan pada 
   assert.match(glass, /backdrop-filter: blur\(3px\) saturate\(1\.25\);/);
   assert.match(css, /\.touch-drive-control\[data-control="throttle"\]\[data-pressed="true"\]/);
   assert.match(css, /\.touch-drive-control:is\(\[data-control="brake"\], \[data-control="wheelie"\]\)\[data-pressed="true"\]/);
-  assert.match(css, /\.touch-slider-meter\s*\{[^}]*background: linear-gradient\(/s);
-  assert.doesNotMatch(css, /\.touch-slider\[data-pressed="true"\][^}]*background: rgb\(12 15 21/s,
-    'slider aktif tidak menjadi panel gelap');
+  assert.match(css, /\.touch-axis-track--horizontal\s*\{[^}]*background: linear-gradient\(/s);
+  assert.match(css, /\.touch-axis-track--vertical\s*\{[^}]*background: linear-gradient\(/s);
+  assert.match(css, /\.touch-drive-slider\[data-direction="gas"\]/,
+    'pedal gabungan menandai sisi gas secara visual');
+  assert.match(css, /\.touch-drive-slider\[data-direction="brake"\]/,
+    'pedal gabungan menandai sisi rem secara visual');
+});
+
+test('Slider Controls memakai dua sumbu aksesibel, wheelie terpisah, dan reset gestur tanpa mengubah mode lain', () => {
+  const slider = controls.slice(controls.indexOf('function AxisSlider('), controls.indexOf('export function TapButton('));
+  assert.match(slider, /role="slider"[\s\S]*aria-orientation=\{axis === "steer" \? "horizontal" : "vertical"\}/);
+  assert.match(slider, /aria-valuemin=\{-100\}[\s\S]*aria-valuemax=\{100\}/);
+  assert.match(slider, /steeringSliderValueFromX\(x, rect\.left, rect\.width\)/);
+  assert.match(slider, /driveSliderValueFromY\(y, rect\.top, rect\.height\)/);
+  assert.match(slider, /setTouchAnalog\("throttle", Math\.max\(0, amount\)\)[\s\S]*setTouchAnalog\("brake", Math\.max\(0, -amount\)\)/);
+  assert.match(slider, /onPointerCancel=\{release\}[\s\S]*onLostPointerCapture=\{lostCapture\}[\s\S]*onTouchCancel=\{touchEnd\}/);
+  assert.match(slider, /window\.addEventListener\("blur", reset\)/);
+  assert.match(controls, /action="wheelie" label="WHEELIE"[\s\S]*mode === "slider" \? <AxisSlider game=\{game\} axis="steer" \/>/);
+  assert.match(source('App.tsx'), /Slider Controls: geser slider mendatar untuk belok kiri\/kanan; satu slider tegak ke atas untuk gas, ke bawah untuk rem/);
 });
 
 test('satu tombol REM mobile tetap berkaca, mini-map saja tanpa card/background', () => {
   assert.doesNotMatch(controls, /<HoldButton\s+game=\{game\}\s+action="rearBrake"/);
   assert.doesNotMatch(controls, /label="REM (?:DPN|BLK)"/);
   assert.match(controls, /<HoldButton\s+game=\{game\}\s+action="brake"\s+label="REM"/);
-  assert.match(controls, /<AnalogSlider game=\{game\} action="brake" label="REM"/);
+  assert.match(controls, /mode === "slider" \? \(\s*<AxisSlider game=\{game\} axis="drive" \/>/,
+    'hanya mode slider mengganti pedal lama dengan satu slider gas/rem');
   const glass = css.match(/main\.touch-device \.hud:not\(\.replay-hud\) \.hud-map\s*\{([^}]+)\}/)?.[1];
   assert.ok(glass);
   assert.match(glass, /padding: 0;[^}]*border: 0;[^}]*background: none;[^}]*box-shadow: none;/s);
@@ -80,13 +97,13 @@ test('satu tombol REM mobile tetap berkaca, mini-map saja tanpa card/background'
 });
 
 test('belok kiri/kanan langsung membaca touchstart sekalipun pointerdown lambat dan tidak tersangkut setelah clear', () => {
-  const hold = controls.slice(controls.indexOf('function HoldButton('), controls.indexOf('/** Slider analog'));
+  const hold = controls.slice(controls.indexOf('function HoldButton('), controls.indexOf('/** Dua slider berpusat'));
   assert.match(hold, /const down = [\s\S]*?pointers\.current\.add\(e\.pointerId\);[\s\S]*?set\(true\);/);
   assert.doesNotMatch(hold, /if \(!active\) set\(true\)/,
     'status React yang tertinggal tidak boleh menunda pembaruan input game');
-  assert.match(hold, /onTouchStart=\{steering \? touchStart : undefined\}/);
-  assert.match(hold, /onTouchEnd=\{steering \? touchEnd : undefined\}/);
-  assert.match(hold, /onTouchCancel=\{steering \? touchEnd : undefined\}/);
+  assert.match(hold, /onTouchStart=\{needsTouchFallback \? touchStart : undefined\}/);
+  assert.match(hold, /onTouchEnd=\{needsTouchFallback \? touchEnd : undefined\}/);
+  assert.match(hold, /onTouchCancel=\{needsTouchFallback \? touchEnd : undefined\}/);
   assert.match(css, /\.touch-steering\s*\{[^}]*column-gap: 15px;[^}]*padding-inline-start: 12px;[^}]*touch-action: none;/s,
     'tombol kiri menjauhi gesture Back tepi layar, jarak kiri-kanan sekarang 15px');
 });

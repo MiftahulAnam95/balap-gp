@@ -93,7 +93,8 @@ test('audio rattle is gated by moving kerb contact and silent during replay tran
   audio.ctx = { currentTime: 1 };
   audio.osc = [{ frequency: param() }];
   audio.engLP = filter();
-  audio.engPeak = filter();
+  audio.engDrive = gain();
+  audio.engPeak = { ...filter(), gain: param() };
   audio.engGain = gain();
   audio.rumble = { filter: filter(), gain: gain() };
   audio.grit = noise();

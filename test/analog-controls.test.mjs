@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Input } from '../src/game/input.js';
-import { sliderValueFromY } from '../src/game/analogControl.js';
+import { driveSliderValueFromY, steeringSliderValueFromX } from '../src/game/analogControl.js';
 import { BikePhysics } from '../src/game/physics.js';
 import { SURFACE } from '../src/game/track.js';
 
@@ -13,7 +13,7 @@ const track = {
   surfaceAt() { return SURFACE.TRACK; }, wallAt() { return 10000; },
 };
 
-test('slider menyalurkan angka gas/rem independen ke physics, keyboard tetap biner', () => {
+test('kanal analog mengendalikan fisika tanpa mengubah tombol keyboard dan rem sentuh kedua roda', () => {
   const saved = globalThis.window;
   globalThis.window = new EventTarget();
   const input = new Input(() => {}, () => 'running');
@@ -29,12 +29,12 @@ test('slider menyalurkan angka gas/rem independen ke physics, keyboard tetap bin
     assert.ok(partial.throttle > 0.2 && partial.throttle < full.throttle);
     assert.ok(partial.brakeF > 0.4 && partial.brakeF < full.brakeF);
     input.setTouchAnalog('brake', 0);
-    assert.equal(input.read().throttle, 0.38, 'melepas rem tidak mengurangi gas');
+    assert.equal(input.read().throttle, 0.38, 'membersihkan kanal rem tidak mengurangi gas');
     input.setTouch('rearBrake', true);
     input.setTouch('throttle', true);
     assert.deepEqual([input.read().throttle, input.read().rearBrake], [1, 1]);
     input.setTouch('throttle', false);
-    assert.equal(input.read().throttle, 0.38, 'slider kembali bekerja sesudah tombol dilepas');
+    assert.equal(input.read().throttle, 0.38, 'kanal analog kembali bekerja sesudah tombol dilepas');
     const key = new Event('keydown', { cancelable: true });
     Object.defineProperty(key, 'code', { value: 'KeyS' });
     Object.defineProperty(key, 'repeat', { value: false });
@@ -52,11 +52,62 @@ test('slider menyalurkan angka gas/rem independen ke physics, keyboard tetap bin
   }
 });
 
-test('posisi jari dipetakan mulus bawah ke atas, tidak memakai sensor gesture kamera', () => {
-  assert.equal(sliderValueFromY(180, 100, 80), 0);
-  assert.equal(sliderValueFromY(140, 100, 80), 0.5);
-  assert.equal(sliderValueFromY(100, 100, 80), 1);
-  assert.equal(sliderValueFromY(210, 100, 80), 0);
-  assert.equal(sliderValueFromY(60, 100, 80), 1);
-  assert.equal(sliderValueFromY(NaN, 100, 80), 0);
+test('slider belok horizontal dan satu pedal vertikal punya pusat netral dan batas simetris', () => {
+  const steer = (x) => steeringSliderValueFromX(x, 20, 160);
+  const pedal = (y) => driveSliderValueFromY(y, 100, 120);
+  assert.equal(steer(100), 0);
+  assert.equal(steer(104), 0, 'dead zone mencegah motor membelok tanpa sengaja');
+  assert.equal(steer(20), -1);
+  assert.equal(steer(180), 1);
+  assert.ok(steer(70) < -0.3 && steer(130) > 0.3);
+  assert.equal(steer(100 - 30), -steer(100 + 30));
+  assert.equal(pedal(100), 1, 'ke atas = gas');
+  assert.equal(pedal(160), 0, 'tengah = netral');
+  assert.equal(pedal(164), 0, 'dead zone tidak mengerem di dekat tengah');
+  assert.equal(pedal(220), -1, 'ke bawah = rem');
+  assert.equal(pedal(160 - 30), -pedal(160 + 30));
+  for (const point of [-999, 999]) {
+    assert.ok(Math.abs(steer(point)) <= 1 && Math.abs(pedal(point)) <= 1);
+  }
+  assert.equal(steeringSliderValueFromX(NaN, 20, 160), 0);
+  assert.equal(driveSliderValueFromY(NaN, 100, 120), 0);
+  assert.equal(steeringSliderValueFromX(80, 20, 0), 0);
+  assert.equal(driveSliderValueFromY(150, 100, -1), 0);
+});
+
+test('slider gabungan tidak memberi gas dan rem bersama; belok/wheelie tetap independen dan blur melepasnya', () => {
+  const saved = globalThis.window;
+  globalThis.window = new EventTarget();
+  const input = new Input(() => {}, () => 'running');
+  const pedal = (y) => {
+    const value = driveSliderValueFromY(y, 100, 120);
+    input.setTouchAnalog('throttle', Math.max(0, value));
+    input.setTouchAnalog('brake', Math.max(0, -value));
+    return input.read();
+  };
+  try {
+    input.setTouchStick(steeringSliderValueFromX(132, 20, 160), 0);
+    assert.ok(input.read().steer > 0.4, 'belok kontinu tidak menjadi tombol digital');
+    let state = pedal(125);
+    assert.ok(state.throttle > 0.5 && state.brake === 0 && state.rearBrake === 0);
+    state = pedal(160);
+    assert.deepEqual([state.throttle, state.brake, state.rearBrake], [0, 0, 0]);
+    state = pedal(198);
+    assert.ok(state.throttle === 0 && state.brake > 0.5 && state.rearBrake === state.brake,
+      'satu pedal rem memberi tekanan pada kedua roda');
+    // Tombol wheelie terpisah tetap bisa ditahan sambil gas dan belok.
+    input.setTouch('wheelie', true);
+    state = pedal(120);
+    assert.ok(state.throttle > 0.5 && state.wheelie === 1 && state.steer > 0.4);
+    // Slider yang terfokus tidak boleh disalip tombol ArrowLeft/Right global.
+    input.down({ code: 'ArrowLeft', target: { getAttribute: () => 'slider' }, repeat: false, preventDefault() {} });
+    assert.ok(input.read().steer > 0.4);
+    assert.equal(input.keys.size, 0);
+    window.dispatchEvent(new Event('blur'));
+    assert.deepEqual([input.read().throttle, input.read().brake, input.read().steer, input.read().wheelie],
+      [0, 0, 0, 0], 'keluar fokus tidak meninggalkan input gas/rem/setir/wheelie');
+  } finally {
+    input.dispose();
+    globalThis.window = saved;
+  }
 });

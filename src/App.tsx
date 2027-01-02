@@ -536,7 +536,7 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
         <Segmented label="Trajectory Assist" options={[["Mati", false], ["Nyala", true]]} value={trajectoryAssist} onChange={setTrajectoryAssist} />
         <Segmented label="Kontrol mobile" options={[["Current Controls", "current"], ["Slider Controls", "slider"], ["Analog PS", "analog"]]}
           value={controlMode} onChange={setControlMode} />
-        <p>Analog PS: geser kiri/kanan untuk belok bertahap, tarik ke bawah sambil gas untuk wheelie; GAS dan REM tetap tombol. Slider Controls hanya mengubah gas/rem menjadi slider. Keyboard S (depan) dan Spasi (belakang) tetap terpisah.</p>
+        <p>Slider Controls: geser slider mendatar untuk belok kiri/kanan; satu slider tegak ke atas untuk gas, ke bawah untuk rem. WHEELIE tetap tombol terpisah. Analog PS: geser stik kiri/kanan untuk belok, tarik ke bawah sambil gas untuk wheelie; GAS dan REM tetap tombol. Keyboard S (depan) dan Spasi (belakang) tetap terpisah.</p>
       </div>
       <div className="gp-settings-control-group">
         <span className="gp-settings-group-label">GRAPHICS</span>

@@ -51,8 +51,9 @@ export class Input {
     // Status tombol virtual sentuh (mobile). Struktur sama seperti keyboard
     // sehingga gas + rem + belok bisa ditahan bersamaan (multi-touch).
     this.touch = { throttle: false, brake: false, rearBrake: false, wheelie: false, left: false, right: false };
-    // Slider sentuh mengatur gas dan rem gabungan bertahap. S/Spasi di keyboard
-    // tetap memisahkan rem depan/belakang; input AI tidak memakai jalur sentuh.
+    // Slider sentuh kedua mengatur satu pedal gas/rem bertahap melalui dua
+    // kanal yang saling eksklusif. S/Spasi di keyboard tetap memisahkan rem
+    // depan/belakang; input AI tidak memakai jalur sentuh.
     this.touchAnalog = { throttle: 0, brake: 0 };
     this.setTouchAnalog = (action, value) => {
       if (action !== 'throttle' && action !== 'brake') return;
@@ -111,9 +112,10 @@ export class Input {
         }
         return;
       }
-      // Arrow di slider adalah penyesuaian analog, bukan tombol gas/setir digital.
+      // Arrow pada slider horizontal/vertikal adalah penyesuaian analog,
+      // bukan tombol setir/gas/wheelie digital di belakangnya.
       if (e.target?.getAttribute?.('role') === 'slider' &&
-          (e.code === 'ArrowUp' || e.code === 'ArrowDown')) return;
+          ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
       const hold = HOLD[e.code];
       const tap = TAP[e.code];
       if (!hold && !tap) return;

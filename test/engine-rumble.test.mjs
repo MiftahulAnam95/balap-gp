@@ -46,15 +46,22 @@ test('getaran mesin mengambil mid-bass dari synth asli, ikut gas/RPM/kelas, dan 
     assert.ok(ctx.shapers[0].links.includes(audio.rumble.filter), 'denyut berasal dari suara mesin yang sama');
     assert.ok(audio.rumble.filter.links.includes(audio.rumble.gain));
     assert.ok(audio.rumble.gain.links.includes(audio.cut), 'quickshifter memotong bass dan suara utama bersamaan');
+    assert.ok(audio.engDrive.links.includes(ctx.shapers[0]), 'beban mesin melewati shaper lama, bukan voice tambahan');
 
     audio.update(state(4200));
-    const idle = { hz: audio.rumble.filter.frequency.value, gain: audio.rumble.gain.gain.value };
+    const idle = { hz: audio.rumble.filter.frequency.value, gain: audio.rumble.gain.gain.value,
+      drive: audio.engDrive.gain.value, grit: audio.grit.out.gain.value, peak: audio.engPeak.gain.value };
     audio.update(state(17500, 1));
-    const accelerating = { hz: audio.rumble.filter.frequency.value, gain: audio.rumble.gain.gain.value };
-    assert.ok(idle.hz >= 140 && accelerating.hz <= 480 && accelerating.hz > idle.hz);
-    assert.ok(idle.gain > 0 && accelerating.gain > idle.gain * 2 &&
+    const accelerating = { hz: audio.rumble.filter.frequency.value, gain: audio.rumble.gain.gain.value,
+      drive: audio.engDrive.gain.value, grit: audio.grit.out.gain.value, peak: audio.engPeak.gain.value };
+    assert.ok(idle.hz === 140 && accelerating.hz <= 480 && accelerating.hz > idle.hz);
+    assert.ok(idle.gain > 0.085 && idle.grit < 0.1 && idle.drive === 1 &&
+      accelerating.drive > 1.28 && accelerating.drive < 1.35 &&
+      accelerating.grit > idle.grit * 5 && accelerating.peak > idle.peak + 1.5,
+      'idle mengutamakan denyut; beban meningkatkan grit dan harmonik secara halus');
+    assert.ok(idle.gain > 0 && accelerating.gain > idle.gain * 1.8 &&
       accelerating.gain < audio.engGain.gain.value,
-      'gas menambah bobot secara terukur tanpa mengalahkan main engine');
+      'idle punya denyut nyata; gas menambah bobot tanpa mengalahkan main engine');
     audio.update(state(12000, 0.7));
     const gpGain = audio.rumble.gain.gain.value;
     const gpHz = audio.rumble.filter.frequency.value;
@@ -68,7 +75,13 @@ test('getaran mesin mengambil mid-bass dari synth asli, ikut gas/RPM/kelas, dan 
     audio.update(state(12000, 0.7));
     const moto2Gain = audio.rumble.gain.gain.value;
     const moto2Hz = audio.rumble.filter.frequency.value;
+    audio.update(state(4200));
+    assert.equal(audio.rumble.filter.frequency.value, 110,
+      'triple idle menonjolkan harmonik ketiga, bukan low-end V4');
     audio.setClass('moto3');
+    audio.update(state(4200));
+    assert.equal(audio.rumble.filter.frequency.value, 110,
+      'single idle menjaga harmonik rendah tanpa sub-bass yang tidak terdengar di HP');
     audio.update(state(12000, 0.7));
     assert.ok(gpGain > moto2Gain && moto2Gain > audio.rumble.gain.gain.value,
       'Moto2 dan Moto3 tetap berbeda, tidak diberi karakter Ducati yang sama');

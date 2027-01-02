@@ -206,38 +206,57 @@ main.touch-device .touch-analog {
 .touch-analog[data-wheelie="true"] .touch-analog-thumb { border-color: var(--color-hot); }
 .touch-analog:focus-visible { outline: 2px solid var(--color-paper); outline-offset: 3px; }
 
-/* Alternatif slider memakai slot gas/rem gabungan yang sama;
-   stack minimap/HUD kiri tidak berubah ketika mode current. */
-.touch-slider { position: relative; gap: 1px; padding: 4px 6px 3px; }
-.touch-slider-icon { width: 17px; height: 17px; flex: none; }
-.touch-slider-meter {
+/* Slider Controls: dua sumbu terpisah, masing-masing kembali netral saat
+   dilepas. Track berada di dalam tombol agar seluruh area bisa disentuh. */
+.touch-steering[data-steering="slider"] { flex-direction: column; gap: 4px; }
+.touch-axis-slider { position: relative; padding: 5px; flex: none; }
+.touch-axis-track {
   position: relative;
   display: block;
-  width: 68%;
-  min-height: 20px;
-  max-width: 38px;
-  flex: 1;
   overflow: visible;
-  border: 1px solid rgb(244 242 236 / 0.36);
-  border-radius: 7px;
-  background: linear-gradient(180deg, rgb(224 237 248 / 0.24), rgb(119 150 178 / 0.16));
-  box-shadow: inset 0 1px 4px rgb(14 29 45 / 0.24);
+  border: 1px solid rgb(244 242 236 / 0.5);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 5px rgb(6 16 30 / 0.4);
 }
-.touch-slider-fill { position: absolute; inset-inline: 0; bottom: 0; border-radius: 5px; background: #ff451e; }
-.touch-slider[aria-label="GAS"] .touch-slider-fill { background: #35c776; }
-.touch-slider-thumb {
+.touch-axis-track--horizontal {
+  flex: 1;
+  min-width: 68px;
+  height: 28px;
+  background: linear-gradient(90deg, rgb(255 103 70 / 0.32), rgb(209 225 240 / 0.17) 50%, rgb(255 103 70 / 0.32));
+}
+.touch-axis-track--vertical {
+  width: 30px;
+  min-height: 44px;
+  flex: 1;
+  background: linear-gradient(180deg, rgb(53 199 118 / 0.45), rgb(209 225 240 / 0.17) 50%, rgb(255 103 70 / 0.45));
+}
+.touch-axis-center { position: absolute; background: rgb(255 255 255 / 0.57); }
+.touch-axis-track--horizontal .touch-axis-center { top: 5px; bottom: 5px; left: 50%; width: 1px; }
+.touch-axis-track--vertical .touch-axis-center { left: 5px; right: 5px; top: 50%; height: 1px; }
+.touch-axis-thumb {
   position: absolute;
-  left: -4px;
-  width: calc(100% + 8px);
-  height: 8px;
-  border: 1px solid #fff;
-  border-radius: 5px;
-  background: var(--color-paper);
-  box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
+  border: 1px solid rgb(255 255 255 / 0.95);
+  border-radius: 7px;
+  background: linear-gradient(140deg, #f9f9f7, #a9b9c9);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.56);
+  pointer-events: none;
+  transition: left 120ms ease-out, top 120ms ease-out;
 }
-.touch-slider-label { font-size: 9px; font-weight: 850; line-height: 1; white-space: nowrap; }
-.touch-slider-value { position: absolute; top: 4px; right: 4px; font-size: 7px; font-weight: 800; }
-.touch-slider[data-pressed="true"] { border-color: var(--color-paper); }
+.touch-axis-slider[data-pressed="true"] .touch-axis-thumb { transition: none; }
+.touch-steer-slider { width: clamp(140px, 27vw, 190px); height: clamp(50px, 18vh, 70px); }
+.touch-steer-guide { display: flex; width: 100%; align-items: center; gap: 4px; font-size: 9px; font-weight: 850; }
+.touch-steer-guide > span:first-child, .touch-steer-guide > span:last-child { min-width: 25px; }
+.touch-steer-slider .touch-axis-thumb { top: 50%; width: 18px; height: 23px; transform: translate(-50%, -50%); }
+.touch-drive-slider { width: clamp(68px, 10vw, 86px); height: clamp(90px, 26vh, 104px); }
+.touch-drive-guide { display: flex; width: 100%; height: 100%; flex-direction: column; align-items: center; gap: 2px; font-size: 9px; font-weight: 850; line-height: 1; }
+.touch-drive-guide-gas { color: #8cf9b0; }
+.touch-drive-guide-brake { color: #ffad93; }
+.touch-drive-slider .touch-axis-thumb { left: 50%; width: 34px; height: 12px; transform: translate(-50%, -50%); }
+main.touch-device .touch-drive-slider[data-direction="gas"][data-pressed="true"] { border-color: rgb(112 239 157 / 0.95); }
+main.touch-device .touch-drive-slider[data-direction="brake"][data-pressed="true"] { border-color: rgb(255 137 102 / 0.95); }
+.touch-drive-slider[data-direction="gas"] .touch-axis-thumb { background: #8cf9b0; }
+.touch-drive-slider[data-direction="brake"] .touch-axis-thumb { background: #ffad93; }
+.touch-axis-slider:focus-visible { outline: 2px solid var(--color-paper); outline-offset: 3px; }
 
 @media (orientation: landscape) and (pointer: coarse) {
   /* Kontrol PUTAR/KAMERA ringkas khusus ponsel landscape; orientasi lain tetap.
@@ -437,17 +456,33 @@ main.touch-device .touch-analog {
     width: max-content;
     grid-template-columns: repeat(2, var(--turn-width));
     grid-template-rows: 48px var(--turn-height);
-    column-gap: 15px; /* +5px dari sebelumnya; gas/rem tidak berubah */
+    column-gap: 15px; /* jarak tombol pada mode Current Controls tetap */
     row-gap: var(--stack-gap);
     padding-inline-start: 12px; /* jangan mulai di zona gesture Back tepi kiri HP */
     touch-action: none;
   }
 
-  /* Analog menempati slot bawah HUD yang sama tanpa grid dua tombol + wheelie. */
+  /* Analog PS tanpa tombol wheelie; slider menahan wheelie di atas track belok. */
   main.touch-device .hud:not(.replay-hud) .touch-steering[data-steering="analog"] {
     display: flex;
     grid-template-columns: none;
     grid-template-rows: none;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .touch-steering[data-steering="slider"] {
+    display: flex;
+    /* Track belok lebih panjang dari pasangan tombol agar gas/belok halus. */
+    width: calc(2 * var(--turn-width) + 40px);
+    flex-direction: column;
+    align-items: center;
+    gap: var(--stack-gap);
+    grid-template-columns: none;
+    grid-template-rows: none;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .touch-steering[data-steering="slider"] .touch-steer-slider {
+    width: 100%;
+    height: var(--turn-height);
   }
 
   main.touch-device .hud:not(.replay-hud) .touch-steering button[aria-label="KIRI"] {
