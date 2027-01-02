@@ -30,7 +30,8 @@ export function LaunchGate({
     : STEPS[Math.min(STEPS.length - 1, Math.floor(progress * STEPS.length))];
   const percent = Math.round(progress * 100);
   return (
-    <section className={`gp-launch ${closing ? "is-closing" : ""}`} role="dialog" aria-modal="true" aria-labelledby="launch-title" aria-busy={!error}>
+    <section className={`gp-launch ${closing ? "is-closing" : ""}`} role={closing ? undefined : "dialog"}
+      aria-modal={closing ? undefined : true} aria-hidden={closing} aria-labelledby={closing ? undefined : "launch-title"} aria-busy={!error && !closing}>
       <div className="gp-launch-card">
         <BrandWordmark compact />
         <p className="gp-launch-kicker">MASUK GAMEPLAY</p>

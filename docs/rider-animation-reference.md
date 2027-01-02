@@ -21,3 +21,5 @@
 `Marquez.ini` menandai rider `Marquez`, `modern type 1`, `code = 0`; ini bukan timeline animasi. `gfx.cfg` mendaftarkan klip-klip di atas, tetapi juga menyebut **file yang tidak ada** (`rider2finger.anm`, `raise_arm.anm`, `gesture_two_fingers.anm`, `look_l.anm`, `look_r.anm`). Karena itu loader hanya mengimpor tiga profil leaning yang tersedia; setiap profil opsional, dan kegagalan memuatnya tidak mematikan pose prosedural. Format `.anm` aksi lain memiliki section dan jumlah key berbeda sehingga parser tikungan sengaja menolaknya.
 
 Transisi pindah sisi ditentukan kecepatan pinggul/intent setir yang sudah ada, bukan durasi key sumber. Solvers jok, dada/helm, tangan, boots, replay seek, dan fisika motor tetap menguasai kontak serta arah balap.
+
+**Jangan hapus folder ini saat ini:** `src/game/riderAssets.js` masih mengimpor `leaning.anm`, `leaning_braking.anm`, dan `leaning_accelerating.anm` dari `rider animation/`; tes animasi dan transfer arah juga membacanya. Folder referensi tidak diedit. File lain boleh ditinjau untuk pembersihan tersendiri hanya setelah seluruh dependensi dan dokumentasi diaudit lagi.

@@ -375,7 +375,7 @@ main.touch-device .touch-drive-control:is([data-control="brake"], [data-control=
     width: max-content;
     grid-template-columns: repeat(2, var(--turn-width));
     grid-template-rows: 48px var(--turn-height);
-    column-gap: 10px; /* +2px dari jarak sebelumnya; gas/rem tidak berubah */
+    column-gap: 15px; /* +5px dari sebelumnya; gas/rem tidak berubah */
     row-gap: var(--stack-gap);
     padding-inline-start: 12px; /* jangan mulai di zona gesture Back tepi kiri HP */
     touch-action: none;

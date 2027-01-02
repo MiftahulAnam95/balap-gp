@@ -200,7 +200,9 @@
 .replay-select option { background: var(--color-ink); color: var(--color-paper); }
 
 .replay-hud .hud-times { top: var(--top); right: var(--right); }
-.replay-hud .hud-times > :nth-child(3) { display: none; }
+.replay-hud .hud-delta { display: none; }
+/* Replay: tombol berada di sebelah kanan waktu lap, bukan lagi dekat kamera. */
+.replay-fullscreen { flex: 0 0 44px; }
 
 @media (pointer: coarse), (max-width: 1100px), (orientation: portrait) {
   .replay-overlay kbd { display: none; }

@@ -3,10 +3,13 @@ import { SURFACE } from './track.js';
 import { normalizeClass } from './classes.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// Potongan mesin Ducati mono yang di-loop tanpa jeda (lihat scripts/build_ducati_loop.py).
+// Vite menyalinnya sebagai aset terpisah; Node test tetap dapat mengimpor modul ini.
+export const DUCATI_LOOP_URL = new URL('../../sound/Ducati/mesin/ducati-engine-loop.wav', import.meta.url).href;
 
-// Satu voice WebAudio per motor yang terdengar: V4 MotoGP, triple Triumph
-// Moto2 (tiga pengapian per dua putaran), dan single Moto3. RPM fisika tetap
-// sama; timbre/harmonik & resonansi berbeda, termasuk pada voice rival/replay.
+// Sintesis cadangan per motor yang terdengar: V4 MotoGP, triple Triumph Moto2,
+// dan single Moto3. Sampel Ducati yang sama melapisi semuanya saat tersedia;
+// RPM fisika tetap menggerakkan suara pemain, rival terdekat, dan replay.
 const ENGINES = {
   motogp: {
     amps: [0, 0.2, 0.42, 0.26, 1, 0.3, 0.42, 0.22, 0.72, 0.2, 0.26, 0.13, 0.42, 0.1, 0.14, 0.07, 0.24, 0.05, 0.08, 0.04, 0.14],
@@ -38,7 +41,7 @@ function engineWave(ctx, sound) {
   return ctx.createPeriodicWave(re, im);
 }
 
-/** Semua suara disintesis dengan WebAudio, digerakkan langsung oleh keadaan fisika. */
+/** Engine bed Ducati diputar untuk tiap kelas; sintesis tetap jadi fallback dan lapis bawah. */
 export class GameAudio {
   constructor(classId = 'motogp') {
     this.muted = false;
@@ -47,9 +50,11 @@ export class GameAudio {
     this.wet = false;
     this.rain = null;
     this.wantRunning = false;
+    this.sampleBuffer = null;
+    this.sample = null;
   }
 
-  /** Ganti timbre tanpa membangun ulang AudioContext atau menambah oscillator. */
+  /** Ganti timbre fallback tanpa membangun ulang AudioContext atau menambah oscillator. */
   setClass(classId) {
     const next = normalizeClass(classId);
     if (next === this.classId) return;
@@ -97,8 +102,8 @@ export class GameAudio {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noiseBuf = nb;
 
-    // ---- mesin: dasar = satu siklus kerja (rpm/120); bentuk gelombang
-    // menyediakan harmoni pengapian masing-masing kelas tanpa sample/audio baru.
+    // ---- Sintesis cadangan: dasar = satu siklus kerja (rpm/120); gelombang
+    // menyediakan harmoni pengapian tiap kelas saat sampel belum siap/gagal.
     this.waves = {
       motogp: engineWave(ctx, ENGINES.motogp),
       moto2: engineWave(ctx, ENGINES.moto2),
@@ -143,6 +148,39 @@ export class GameAudio {
     // Rattle kerb berbagi karakter kasar gravel, dengan lapisan renyah tambahan.
     this.kerbRattle = this.noise('bandpass', 560, 0.9, this.master);
     if (this.wet) this.setCondition('wet'); // kondisi dapat dipilih sebelum AudioContext aktif
+    // Browser mengunduh 46 KB hanya setelah user memulai audio; sesi tanpa
+    // decode/fetch tetap memakai sintesis lama, bukan suara mesin yang hilang.
+    if (typeof fetch === 'function' && typeof ctx.decodeAudioData === 'function') void this.loadEngineSample(ctx);
+  }
+
+  async loadEngineSample(ctx) {
+    try {
+      const response = await fetch(DUCATI_LOOP_URL);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (this.ctx !== ctx || !buffer?.duration) return; // dispose saat permintaan masih berjalan
+      this.sampleBuffer = buffer;
+      this.sample = this.createEngineSample(this.cut);
+      if (this.rival) this.rival.sample = this.createEngineSample(this.master);
+    } catch {
+      // Tetap dengarkan mesin prosedural bila berkas offline/codec tidak tersedia.
+    }
+  }
+
+  createEngineSample(destination) {
+    const { ctx } = this;
+    const source = ctx.createBufferSource();
+    source.buffer = this.sampleBuffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1500;
+    filter.Q.value = 0.7;
+    const gain = ctx.createGain();
+    gain.gain.value = 0; // tunggu update fisika: jangan mengaum di menu/jeda
+    source.connect(filter).connect(gain).connect(destination);
+    source.start();
+    return { source, filter, gain };
   }
 
   noise(type, freq, q, dest) {
@@ -235,6 +273,7 @@ export class GameAudio {
     const set = (param, v, tc = 0.03) => param.setTargetAtTime(v, t, tc);
     if (mod?.silent) {
       set(this.engGain.gain, 0, 0.03);
+      if (this.sample) set(this.sample.gain.gain, 0, 0.03);
       set(this.grit.out.gain, 0, 0.03);
       set(this.wind.out.gain, 0, 0.04);
       set(this.windHi.out.gain, 0, 0.04);
@@ -258,9 +297,20 @@ export class GameAudio {
     for (const o of this.osc) set(o.frequency, (p.rpm / 120) * doppler, 0.014);
     set(this.engLP.frequency, (sound.lpBase + r * sound.lpRun + p.throttle * sound.lpThrottle * (0.4 + r)) * clamp(gain + 0.25, 0.55, 1.1), 0.04);
     set(this.engPeak.frequency, (sound.peakBase + r * sound.peakRun) * doppler);
-    set(this.engGain.gain, (0.085 + 0.1 * r) * (0.45 + 0.55 * p.throttle) * gain * sound.body, 0.04);
-    set(this.grit.out.gain, (0.1 + 0.34 * r * p.throttle + 0.2 * p.wheelspin) * gain * sound.grit);
+    // Potongan rekaman menjadi mesin utama semua kelas; sintesis kelas asli
+    // diturunkan (bukan dimatikan) agar transisi/fallback tanpa suara terputus.
+    set(this.engGain.gain, (0.085 + 0.1 * r) * (0.45 + 0.55 * p.throttle) * gain * sound.body
+      * (this.sample ? 0.2 : 1), 0.04);
+    set(this.grit.out.gain, (0.1 + 0.34 * r * p.throttle + 0.2 * p.wheelspin) * gain * sound.grit
+      * (this.sample ? 0.45 : 1));
     set(this.grit.f.frequency, sound.gritBase + r * 1500);
+    if (this.sample) {
+      const { source, filter, gain: sampleGain } = this.sample;
+      // RPM + Doppler dari fisika/replay, BUKAN rev sweep yang tertanam di MP3 panjang.
+      set(source.playbackRate, clamp(p.rpm / 15500 * doppler, 0.25, 1.4), 0.035);
+      set(filter.frequency, (1200 + r * 2400 + p.throttle * 1400) * (mod?.external ? 0.75 : 1), 0.05);
+      set(sampleGain.gain, (0.17 + 0.15 * r) * (0.55 + 0.45 * p.throttle) * gain, 0.04);
+    }
 
     const vn = clamp(p.v / 92, 0, 1.05);
     set(this.wind.out.gain, vn * vn * 0.34 * windMul * gain, 0.1);
@@ -318,6 +368,7 @@ export class GameAudio {
     const t = this.ctx.currentTime;
     if (!q) {
       this.rival?.gain.gain.setTargetAtTime(0, t, 0.08);
+      this.rival?.sample?.gain.gain.setTargetAtTime(0, t, 0.08);
       return;
     }
     const classId = normalizeClass(q.classId ?? this.classId);
@@ -338,7 +389,8 @@ export class GameAudio {
         return o;
       });
       lp.connect(gain).connect(this.master);
-      this.rival = { osc, lp, gain, classId };
+      this.rival = { osc, lp, gain, classId,
+        sample: this.sampleBuffer ? this.createEngineSample(this.master) : null };
     } else if (this.rival.classId !== classId) {
       for (const o of this.rival.osc) o.setPeriodicWave(this.waves[classId]);
       this.rival.classId = classId;
@@ -349,7 +401,14 @@ export class GameAudio {
     const doppler = 343 / (343 - clamp(closing, -70, 70));
     for (const o of osc) o.frequency.setTargetAtTime((q.rpm / 120) * doppler, t, 0.02);
     lp.frequency.setTargetAtTime(sound.rivalBase + r * sound.rivalRun + q.throttle * 1900 * near, t, 0.05);
-    gain.gain.setTargetAtTime((0.05 + 0.07 * r) * (0.5 + 0.5 * q.throttle) * near * sound.body, t, 0.06);
+    gain.gain.setTargetAtTime((0.05 + 0.07 * r) * (0.5 + 0.5 * q.throttle) * near * sound.body
+      * (this.rival.sample ? 0.2 : 1), t, 0.06);
+    if (this.rival.sample) {
+      const { source, filter, gain: sampleGain } = this.rival.sample;
+      source.playbackRate.setTargetAtTime(clamp(q.rpm / 15500 * doppler * 1.03, 0.25, 1.4), t, 0.035);
+      filter.frequency.setTargetAtTime(1000 + r * 2200 + q.throttle * 1000 * near, t, 0.06);
+      sampleGain.gain.setTargetAtTime((0.17 + 0.15 * r) * (0.5 + 0.5 * q.throttle) * near, t, 0.06);
+    }
   }
 
   setMuted(m) {
@@ -382,8 +441,11 @@ export class GameAudio {
 
   dispose() {
     this.wantRunning = false;
+    // fetch/decode yang masih berjalan akan melihat this.ctx !== ctx dan batal.
     this.ctx?.close();
     this.ctx = null;
+    this.sample = null;
+    this.sampleBuffer = null;
     this.rival = null;
     this.rain = null;
   }

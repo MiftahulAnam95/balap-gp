@@ -64,7 +64,7 @@ export function MainMenu({
     active={fullscreenActive}
     installed={fullscreenInstalled}
     onToggle={onToggleFullscreen}
-    className="gp-icon-button disabled:cursor-not-allowed disabled:opacity-70"
+    className="gp-icon-button"
   />;
 
   const open = (next: Screen) => {

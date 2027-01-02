@@ -435,7 +435,7 @@
     #0c0f15;
   animation: gp-launch-in 280ms ease both;
 }
-.gp-launch.is-closing { animation: gp-launch-out 420ms ease both; }
+.gp-launch.is-closing { pointer-events: none; animation: gp-launch-out 420ms ease both; }
 .gp-launch-card {
   width: min(100%, 28rem);
   padding: 1.4rem 1.45rem 1.25rem;
