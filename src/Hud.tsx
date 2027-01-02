@@ -1,4 +1,4 @@
-import { useMemo, useRef, useImperativeHandle, type Ref } from "react";
+import { useMemo, useRef, useImperativeHandle, type ReactNode, type Ref } from "react";
 import type { Game, GameMode } from "./game/game.js";
 import { formatTime } from "./game/lapTimer.js";
 import { classLabel } from "./game/classes.js";
@@ -93,6 +93,7 @@ export function Hud({
   hideReplayHud,
   hasReplay,
   touchActive,
+  fullscreenControl,
   onReset,
   onPause,
   onReplay,
@@ -105,6 +106,7 @@ export function Hud({
   hideReplayHud: boolean;
   hasReplay: boolean;
   touchActive: boolean;
+  fullscreenControl?: ReactNode;
   onReset: () => void;
   onPause: () => void;
   onReplay: () => void;
@@ -293,12 +295,17 @@ export function Hud({
 
       {/* Kanan atas: waktu */}
       <div className="hud-times absolute right-[1.8em] top-[1.4em] flex w-[13.5em] flex-col items-end">
-        <div className="hud-shadow text-[0.72em] font-bold">{replaying && game.replay.isRaceReplay ? "RACE TIME" : "LAP TIME"}</div>
-        <div ref={time} className="wide tnum hud-shadow whitespace-nowrap text-[2.15em] font-extrabold leading-none">
-          00:00.000
+        <div className="hud-time-row flex items-center justify-end gap-2">
+          <div className="flex flex-col items-end">
+            <div className="hud-shadow text-[0.72em] font-bold">{replaying && game.replay.isRaceReplay ? "RACE TIME" : "LAP TIME"}</div>
+            <div ref={time} className="wide tnum hud-shadow whitespace-nowrap text-[2.15em] font-extrabold leading-none">
+              00:00.000
+            </div>
+          </div>
+          {replaying && !hideReplayHud && fullscreenControl}
         </div>
         {/* Di layar pendek (ponsel landscape) selisih split disembunyikan saat balapan agar klasemen muat di atas speedometer. */}
-        <div ref={delta} className={`tnum mt-[0.4em] px-[0.8em] py-[0.15em] text-[1.05em] font-bold ${racing ? "short:hidden" : ""}`} style={{ visibility: "hidden" }}>
+        <div ref={delta} className={`hud-delta tnum mt-[0.4em] px-[0.8em] py-[0.15em] text-[1.05em] font-bold ${racing ? "short:hidden" : ""}`} style={{ visibility: "hidden" }}>
           +0.000
         </div>
         {racing ? (

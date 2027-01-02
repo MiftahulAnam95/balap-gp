@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { activeFullscreenElement, canUseFullscreen, exitGameFullscreen, installedDisplayMode, needsMobileFullscreen, requestGameFullscreen } from '../src/mobileFullscreen.js';
+import { activeFullscreenElement, canUseFullscreen, exitGameFullscreen, installedDisplayMode, isIOSDevice, needsMobileFullscreen, requestGameFullscreen } from '../src/mobileFullscreen.js';
 
 const session = { mobile: true, landscape: true, immersive: false, phase: 'running' };
 
@@ -15,7 +15,9 @@ test('ponsel landscape wajib layar penuh saat balapan, jeda, dan replay; menu/ha
   assert.equal(needsMobileFullscreen({ ...session, mobile: false }), false, 'desktop bebas memilih fullscreen');
   assert.equal(needsMobileFullscreen({ ...session, landscape: false }), false, 'portrait memiliki gate rotasi sendiri');
   assert.equal(needsMobileFullscreen({ ...session, immersive: true }), false, 'ketukan fullscreen menutup gate');
-  assert.equal(needsMobileFullscreen({ ...session, bypass: true }), false, 'browser yang menolak fullscreen tidak mengunci game');
+  assert.equal(needsMobileFullscreen({ ...session, bypass: true }), false, 'pemain boleh melanjutkan tanpa fullscreen');
+  assert.equal(needsMobileFullscreen({ ...session, available: false }), false,
+    'iPhone/browser tanpa API tidak boleh dikunci oleh gate yang mustahil dipenuhi');
 });
 
 test('WebAPK Chrome dan mode standalone iOS dianggap immersive meski fullscreenElement kosong', () => {
@@ -27,6 +29,13 @@ test('WebAPK Chrome dan mode standalone iOS dianggap immersive meski fullscreenE
   assert.equal(installedDisplayMode(browser('standalone')), true);
   assert.equal(installedDisplayMode(browser('none', true)), true);
   assert.equal(installedDisplayMode(browser('none')), false);
+});
+
+test('iPhone dan iPadOS dikenali untuk petunjuk pemasangan, tanpa mengklaim Safari mendukung Fullscreen API', () => {
+  assert.equal(isIOSDevice({ navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', maxTouchPoints: 5 } }), true);
+  assert.equal(isIOSDevice({ navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 } }), true);
+  assert.equal(isIOSDevice({ navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 } }), false);
+  assert.equal(isIOSDevice({ navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14)', maxTouchPoints: 5 } }), false);
 });
 
 test('API fullscreen standar dipanggil langsung saat klik dan tidak mengulang permintaan yang aktif', async () => {
@@ -124,6 +133,14 @@ test('tombol fullscreen tidak disembunyikan di desktop, menu detail, atau mode a
   assert.match(floating, /\bflex\b/, 'tombol harus terlihat juga pada pointer desktop');
   assert.doesNotMatch(floating, /\bhidden\b|pointer:coarse/, 'jangan batasi ke layar sentuh');
   assert.match(menu, /actions=\{fullscreenButton\}/, 'tombol tetap ada saat memilih mode');
-  assert.match(button, /disabled=\{!available\}/, 'API yang tidak tersedia harus dijelaskan, bukan menyembunyikan ikon');
-  assert.match(button, /Aplikasi sudah layar penuh/, 'mode aplikasi tetap menampilkan status fullscreen');
+  assert.doesNotMatch(button, /disabled=/, 'ikon harus dapat diklik walau API fullscreen tidak tersedia');
+  assert.match(button, /Opsi layar penuh/, 'tombol tanpa API membuka petunjuk');
+  assert.match(button, /Info tampilan aplikasi/, 'mode aplikasi tetap menyediakan penjelasan yang bisa diketuk');
+  assert.match(button, /data-fullscreen-toggle/, 'auto fullscreen tidak boleh menyalip aksi tombol ini');
+  assert.match(app, /document\.addEventListener\("click", onFirstGesture, true\)/,
+    'auto fullscreen harus retry langsung saat ketukan menu pertama, bukan hanya onload');
+  assert.match(app, /available: fullscreenAvailable/, 'browser tanpa API tidak dipaksa membuka gate');
+  assert.match(app, /replay-fullscreen[\s\S]*?phase === "running"/, 'tombol replay terpisah dari tombol gameplay');
+  assert.match(source('menu/menu.css'), /\.gp-launch\.is-closing \{ pointer-events: none;/,
+    'setelah sesi aktif animasi launch tidak lagi menghalangi ketukan fullscreen');
 });

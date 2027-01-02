@@ -38,10 +38,10 @@ test('card sesi tidak melampaui tepi kanan slot Replay pada landscape sentuh', (
     'card mengikuti lebar tombol, tetapi tetap menyisakan ruang untuk kamera/notch');
 });
 
-test('Wheelie dan tombol belok lebih besar dengan jarak 10px (+2px), portrait tetap', () => {
+test('Wheelie dan tombol belok lebih besar dengan jarak 15px (+5px), portrait tetap', () => {
   assert.match(css, /--turn-width: clamp\(62px, 18\.5vh, 90px\);/);
   assert.match(css, /--turn-height: clamp\(50px, 19\.5vh, 72px\);/);
-  assert.match(css, /\.touch-steering\s*\{[^}]*grid-template-rows: 48px var\(--turn-height\);[^}]*column-gap: 10px;[^}]*row-gap: var\(--stack-gap\);/s);
+  assert.match(css, /\.touch-steering\s*\{[^}]*grid-template-rows: 48px var\(--turn-height\);[^}]*column-gap: 15px;[^}]*row-gap: var\(--stack-gap\);/s);
   assert.match(css, /main\.touch-device \.hud:not\(\.replay-hud\) \.touch-steering \.touch-wheelie\s*\{[^}]*width: 48px;[^}]*height: 48px;/s);
   assert.match(css, /@media \(orientation: landscape\) and \(max-height: 300px\)\s*\{[^}]*--turn-height: 50px;/s);
   assert.match(controls, /action="left" label="KIRI"[^\n]*className="h-20 w-20 max-\[700px\]:h-16 max-\[700px\]:w-16"/);
@@ -87,8 +87,8 @@ test('belok kiri/kanan langsung membaca touchstart sekalipun pointerdown lambat 
   assert.match(hold, /onTouchStart=\{steering \? touchStart : undefined\}/);
   assert.match(hold, /onTouchEnd=\{steering \? touchEnd : undefined\}/);
   assert.match(hold, /onTouchCancel=\{steering \? touchEnd : undefined\}/);
-  assert.match(css, /\.touch-steering\s*\{[^}]*column-gap: 10px;[^}]*padding-inline-start: 12px;[^}]*touch-action: none;/s,
-    'tombol kiri menjauhi gesture Back tepi layar tanpa mengubah jarak antartombol');
+  assert.match(css, /\.touch-steering\s*\{[^}]*column-gap: 15px;[^}]*padding-inline-start: 12px;[^}]*touch-action: none;/s,
+    'tombol kiri menjauhi gesture Back tepi layar, jarak kiri-kanan sekarang 15px');
 });
 
 test('tombol fullscreen gameplay setinggi tombol KAMERA/PUTAR namun area sentuh tetap 44px', () => {

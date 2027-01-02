@@ -70,8 +70,15 @@ export function installedDisplayMode(browser) {
     || browser.navigator?.standalone);
 }
 
-/** Gate hanya pada sesi aktif ponsel landscape; menu, hasil, dan mode foto tetap bebas. */
-export function needsMobileFullscreen({ mobile, landscape, immersive, phase, photo = false, results = false, bypass = false }) {
-  return Boolean(mobile && landscape && !immersive && !photo && !bypass
+/** iPadOS dapat melaporkan dirinya sebagai Mac; gunakan juga jumlah titik sentuh. */
+export function isIOSDevice(browser) {
+  const agent = browser.navigator?.userAgent ?? '';
+  return /iPhone|iPad|iPod/i.test(agent)
+    || (/Macintosh/i.test(agent) && (browser.navigator?.maxTouchPoints ?? 0) > 1);
+}
+
+/** Jangan wajibkan API fullscreen pada browser yang sama sekali tidak menyediakannya. */
+export function needsMobileFullscreen({ mobile, landscape, immersive, available = true, phase, photo = false, results = false, bypass = false }) {
+  return Boolean(mobile && landscape && available && !immersive && !photo && !bypass
     && phase !== 'menu' && !(phase === 'running' && results));
 }
