@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stepCornerHang, stepExitCounterRotation } from '../src/game/riderPose.js';
+import { cornerExitTuckFactor, stepCornerHang, stepExitCounterRotation } from '../src/game/riderPose.js';
 
 const smooth = (t, a, b) => {
   const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
@@ -22,7 +22,9 @@ function exitTrace(fps, side = 1, speed = 40, throttle = .95, brake = 0, accel =
       speed, steer: 0, throttle, brake, accel, yawRate: side * yaw * Math.abs(lean) / .88 };
     stepCornerHang(pose, state.lean, throttle, brake, dt, false, state);
     stepExitCounterRotation(pose, state, dt);
-    trace.push({ t, lean, hip: pose.hang, pickup: pose.exitPickup, counter: pose.exitCounter });
+    trace.push({ t, lean, hip: pose.hang, upper: pose.upperHang, exit: pose.exitHang,
+      pickup: pose.exitPickup, counter: pose.exitCounter,
+      tuckFactor: cornerExitTuckFactor(lean / 1.05, pose.hang, pose.upperHang, pose.exitHang, brake) });
   }
   return trace;
 }
@@ -52,6 +54,35 @@ for (const fps of [30, 60, 120]) {
     }
   });
 }
+
+test('referensi exit: motor pickup, pinggul di dalam, dada/helm rendah tanpa memutar bahu terlalu jauh', () => {
+  const atMid = [30, 60, 120].map((fps) => {
+    const trace = exitTrace(fps);
+    const mid = sample(trace, .8);
+    const straightOnly = (1 - Math.max(Math.abs(mid.lean / 1.05),
+      Math.abs(mid.hip) * .82, Math.abs(mid.upper) * .75)) ** 1.5;
+    assert.ok(mid.pickup > .65 && mid.hip > mid.lean / 1.05 + .45,
+      `${fps} Hz: motor lebih dulu tegak sementara pinggul masih ke dalam`);
+    assert.ok(mid.upper > .4 && mid.tuckFactor > straightOnly + .15,
+      `${fps} Hz: torso/helm rendah mengikuti motor walau panggul hang-off`);
+    assert.ok(mid.counter > .05 && mid.counter < .1,
+      `${fps} Hz: counter-rotation lembut, tidak berlebihan`);
+    assert.ok(trace.every((frame, i) => i === 0 || Math.abs(frame.tuckFactor - trace[i - 1].tuckFactor) < 5 / fps),
+      `${fps} Hz: envelope postur rendah tidak terputus`);
+    assert.ok(sample(trace, 2.4).tuckFactor > .99,
+      'di lintasan lurus, tuck kembali ke pose biasa tanpa jeda');
+    return mid;
+  });
+  assert.ok(Math.max(...atMid.map((s) => s.tuckFactor)) - Math.min(...atMid.map((s) => s.tuckFactor)) < .01,
+    'waktu dan tinggi exit hampir sama pada 30/60/120 Hz');
+  const factor = cornerExitTuckFactor(.4, .9, .75, .4);
+  assert.ok(factor > .45);
+  assert.equal(cornerExitTuckFactor(-.4, -.9, -.75, -.4), factor,
+    'kiri/kanan memiliki postur rendah yang sama');
+  assert.equal(cornerExitTuckFactor(.4, .9, .75, .4, .8),
+    cornerExitTuckFactor(.4, .9, .75, 0, .8), 'pengereman langsung membatalkan bonus tuck exit');
+  assert.equal(cornerExitTuckFactor(0, 0, 0, 0), 1, 'di lurus tetap tuck normal');
+});
 
 test('kecepatan, yaw, akselerasi, gas/rem, dan perpindahan arah mengontrol intensitas', () => {
   const fast = exitTrace(60);
