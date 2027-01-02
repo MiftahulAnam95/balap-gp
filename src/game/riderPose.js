@@ -109,6 +109,48 @@ export function stepCornerHang(pose, lean, throttle, brake, dt, snap = false, mo
   pose.hangLean = leanN;
 }
 
+/**
+ * Corner exit dalam tiga envelope kontinu: motor mulai pickup, bahu berputar
+ * melawan pinggul yang masih hang-off, lalu keduanya stabil kembali di tengah.
+ * Tidak mengubah sudut motor/handling: hanya offset kecil pose rider relatif
+ * chassis. Kecepatan sudut, yaw, akselerasi dan pergantian arah meredam gerak
+ * yang tidak berasal dari exit (misalnya pengereman masuk tikungan/chicane).
+ */
+export function stepExitCounterRotation(pose, state, dt, snap = false) {
+  const lean = clamp(state.lean ?? 0, -1.05, 1.05);
+  if (snap) {
+    pose.exitPickup = pose.exitCounter = 0;
+    pose.exitPickupTarget = pose.exitCounterTarget = 0;
+    pose.exitPickupVelocity = pose.exitCounterVelocity = 0;
+    pose.exitRotationLean = lean;
+    return;
+  }
+  if (dt <= 0) return;
+  const previous = pose.exitRotationLean ?? lean;
+  pose.exitRotationLean = lean;
+  const side = Math.sign(lean);
+  const rate = Number.isFinite(state.leanRate)
+    ? clamp(state.leanRate, -3.1, 3.1)
+    : clamp((lean - previous) / dt, -3.1, 3.1);
+  const pickup = smooth(-side * rate, 0.12, 1.1) * smooth(Math.abs(lean), 0.07, 0.35);
+  const drive = smooth(state.throttle ?? 0, 0.2, 0.75)
+    * (1 - smooth(state.brake ?? 0, 0.05, 0.35));
+  const speed = smooth(state.speed ?? 0, 7, 24);
+  const weight = 0.72 + 0.28 * smooth(state.accel ?? 0, -2, 4);
+  const turning = 0.72 + 0.28 * smooth(Math.abs(state.yawRate ?? 0), 0.04, 0.23);
+  const reverse = smooth(-side * (state.steer ?? 0), 0.08, 0.5);
+  const pickupTarget = side * pickup * drive * speed * weight * turning * (1 - reverse);
+  if (!Number.isFinite(pose.exitPickup)) pose.exitPickup = 0;
+  if (!Number.isFinite(pose.exitCounter)) pose.exitCounter = 0;
+  followSpring(pose, 'exitPickup', 'exitPickupVelocity', pickupTarget, 17, dt);
+  // Pinggul masih ke dalam (exitHang), tetapi bahu berputar balik menuju
+  // sumbu motor. Setelah pickup memudar, bonus hang dan pegas membawa keduanya
+  // pulang secara kontinu tanpa sakelar fase di titik tegak.
+  const counterTarget = clamp((pose.exitHang ?? 0) * 0.15 + pose.exitPickup * 0.075, -0.14, 0.14)
+    * (1 - reverse);
+  followSpring(pose, 'exitCounter', 'exitCounterVelocity', counterTarget, 14, dt, 0.14);
+}
+
 /** Kaki lama kembali ke pijakan sebelum kaki sisi baru dilepas pada chicane. */
 export function stepLegWavePose(pose, target, side, dt, snap = false) {
   const wave = clamp(target || 0, 0, 1);

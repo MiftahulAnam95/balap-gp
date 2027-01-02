@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { ArrowUpFromLine, Camera, ChevronLeft, ChevronRight, Disc, Disc2, Zap, type LucideIcon } from "lucide-react";
 import type { Game } from "./game/game.js";
+import type { ControlMode } from "./prefs";
+import { sliderValueFromY } from "./game/analogControl.js";
 
 type HoldAction = "left" | "right" | "throttle" | "brake" | "rearBrake" | "wheelie";
 
@@ -50,6 +52,9 @@ function HoldButton({
 }) {
   const [active, setActive] = useState(false);
   const pointers = useRef(new Set<number>());
+  // Melepas mode kontrol/jeda saat jari masih ditahan tidak boleh meninggalkan
+  // gas/rem boolean aktif ketika tombolnya sudah tidak ada di layar.
+  useEffect(() => () => game.input.setTouch(action, false), [game, action]);
 
   const set = (on: boolean) => {
     game.input.setTouch(action, on);
@@ -88,6 +93,76 @@ function HoldButton({
     >
       <Icon className="size-8" strokeWidth={2.4} aria-hidden="true" />
       {!iconOnly && <span className="text-[10px] font-extrabold tracking-wide">{label}</span>}
+    </button>
+  );
+}
+
+/** Slider analog yang kembali ke nol saat jari terangkat, seperti pedal lama. */
+function AnalogSlider({ game, action, label, Icon, className = "" }: {
+  game: Game;
+  action: "throttle" | "brake";
+  label: string;
+  Icon: LucideIcon;
+  className?: string;
+}) {
+  const [value, setValue] = useState(0);
+  const pointer = useRef<number | null>(null);
+  const set = (amount: number) => {
+    game.input.setTouchAnalog(action, amount);
+    setValue(amount);
+  };
+  useEffect(() => () => game.input.setTouchAnalog(action, 0), [game, action]);
+  const moveTo = (e: RPointerEvent<HTMLButtonElement>) => {
+    const { top, height } = e.currentTarget.getBoundingClientRect();
+    set(sliderValueFromY(e.clientY, top, height));
+  };
+  const release = (e: RPointerEvent<HTMLButtonElement>) => {
+    if (pointer.current !== e.pointerId) return;
+    pointer.current = null;
+    set(0);
+  };
+  const percent = Math.round(value * 100);
+  return (
+    <button
+      type="button"
+      role="slider"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      aria-valuetext={`${percent} persen`}
+      data-pressed={value > 0}
+      className={`${BTN} touch-slider ${className} border-white/25 bg-ink/65 text-paper`}
+      style={{ touchAction: "none", WebkitTapHighlightColor: "transparent" }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (pointer.current !== null) return;
+        pointer.current = e.pointerId;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* lepas di pointerleave */ }
+        moveTo(e);
+      }}
+      onPointerMove={(e) => { if (pointer.current === e.pointerId) { e.preventDefault(); moveTo(e); } }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+      onPointerLeave={(e) => { if (!e.currentTarget.hasPointerCapture(e.pointerId)) release(e); }}
+      onKeyDown={(e) => {
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+        e.preventDefault();
+        set(e.key === "Home" ? 0 : e.key === "End" ? 1 : Math.max(0, Math.min(1, value + (e.key === "ArrowUp" ? 0.1 : -0.1))));
+      }}
+      onKeyUp={(e) => { if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) set(0); }}
+      onBlur={() => set(0)}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+    >
+      <Icon className="touch-slider-icon" strokeWidth={2.4} aria-hidden="true" />
+      <span className="touch-slider-meter" aria-hidden="true">
+        <span className="touch-slider-fill" style={{ height: `${percent}%` }} />
+        <span className="touch-slider-thumb" style={{ bottom: `clamp(0px, calc(${percent}% - 4px), calc(100% - 8px))` }} />
+      </span>
+      <span className="touch-slider-label">{label}</span>
+      <span className="touch-slider-value" aria-hidden="true">{percent}%</span>
     </button>
   );
 }
@@ -224,7 +299,9 @@ export function SteeringControls({ game }: { game: Game }) {
  * Atas tengah: kamera dan orbit; bawah kiri: belok/wheelie; bawah kanan: rem dan gas.
  * Gigi manual tetap lewat keyboard.
  */
-export function TouchControls({ game, active, isTouch }: { game: Game; active: boolean; isTouch: boolean }) {
+export function TouchControls({ game, active, isTouch, mode = "current" }: {
+  game: Game; active: boolean; isTouch: boolean; mode?: ControlMode;
+}) {
   if (!isTouch || !active) return null;
   return (
     <>
@@ -246,22 +323,33 @@ export function TouchControls({ game, active, isTouch }: { game: Game; active: b
             className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
             activeClassName="border-[#ff451e] bg-[#ff451e]/50 text-paper"
           />
-          <HoldButton
-            game={game}
-            action="brake"
-            label="REM DPN"
-            Icon={Disc}
-            className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
-            activeClassName="border-[#ff451e] bg-[#ff451e]/50 text-paper"
-          />
-          <HoldButton
-            game={game}
-            action="throttle"
-            label="GAS"
-            Icon={Zap}
-            className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16"
-            activeClassName="border-[#35c776] bg-[#35c776]/50 text-ink"
-          />
+          {mode === "slider" ? (
+            <>
+              <AnalogSlider game={game} action="brake" label="REM DPN" Icon={Disc}
+                className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14" />
+              <AnalogSlider game={game} action="throttle" label="GAS" Icon={Zap}
+                className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16" />
+            </>
+          ) : (
+            <>
+              <HoldButton
+                game={game}
+                action="brake"
+                label="REM DPN"
+                Icon={Disc}
+                className="h-20 w-16 max-[700px]:h-16 max-[700px]:w-14"
+                activeClassName="border-[#ff451e] bg-[#ff451e]/50 text-paper"
+              />
+              <HoldButton
+                game={game}
+                action="throttle"
+                label="GAS"
+                Icon={Zap}
+                className="h-24 w-[4.75rem] max-[700px]:h-20 max-[700px]:w-16"
+                activeClassName="border-[#35c776] bg-[#35c776]/50 text-ink"
+              />
+            </>
+          )}
         </div>
       </div>
     </>

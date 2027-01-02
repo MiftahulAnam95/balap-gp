@@ -15,7 +15,8 @@ import { GameAudio } from './audio.js';
 import { KerbContact } from './kerbContact.js';
 import { KerbHaptics } from './kerbHaptics.js';
 import { Input } from './input.js';
-import { renderQuality, nextFrameQuality, graphicsQuality } from './renderQuality.js';
+import { TrajectoryAssist } from './trajectoryAssist.js';
+import { renderQuality, nextFrameQuality, graphicsQuality, normalizeGraphicsQuality } from './renderQuality.js';
 import { FramePacer } from './framePacer.js';
 import { prewarmModelTextures } from './prewarmTextures.js';
 import { requireBikeAssets } from './bikeReadiness.js';
@@ -46,15 +47,18 @@ export class Game {
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {{onPhase:(p:Phase)=>void, onLap:(e:object)=>void, onMute:(m:boolean)=>void, onHud:(d:object)=>void}} cb
-   * @param {{trackId?:string, riderId?:string, classId?:string}} [initial]
+   * @param {{trackId?:string, riderId?:string, classId?:string, graphicsQuality?:string, trajectoryAssist?:boolean}} [initial]
    */
-  constructor(canvas, cb, { trackId = 'tanjung', riderId, classId = 'motogp' } = {}) {
+  constructor(canvas, cb, { trackId = 'tanjung', riderId, classId = 'motogp', graphicsQuality: quality = 'high', trajectoryAssist = false } = {}) {
     this.canvas = canvas;
     this.cb = cb;
     this.phase = 'menu';
     /** @type {'timeattack'|'race'} */
     this.mode = 'timeattack';
     this.condition = 'day'; // dipilih bersama sirkuit pada Time Attack atau Quick Race
+    this.graphicsPreset = normalizeGraphicsQuality(quality);
+    this.trajectoryEnabled = trajectoryAssist === true;
+    this.trajectory = null; // garis baru dibuat saat diminta, bukan di semua sesi
     this.sunDirection = new THREE.Vector3().fromArray(RACE_CONDITIONS.day.sunDirection).normalize();
     this.race = null; // Quick Race yang sedang berjalan (lihat race.js)
     this.rivals = []; // model 3D motor AI: dibuat saat persiapan Quick Race, lalu dipakai ulang
@@ -203,7 +207,7 @@ export class Game {
       this.framePacer.reset();
     }
     const closeUp = this.phase === 'replay' && this.mobileLandscape;
-    const { pixelRatio, minScale } = renderQuality(w, h, window.devicePixelRatio, this.mobileLandscape, closeUp);
+    const { pixelRatio, minScale } = renderQuality(w, h, window.devicePixelRatio, this.mobileLandscape, closeUp, this.graphicsPreset);
     this.renderer.setDrawingBufferSize(w, h, pixelRatio);
     this.minScale = minScale;
     this.applyGraphicsQuality();
@@ -215,10 +219,10 @@ export class Game {
     if (this.phase === 'replay') this.replay.justCut = true;
   }
 
-  /** Level 0: kualitas mobile ringan; 1/2 hanya jika resolusi sudah minimum
-   * tetapi FPS tetap rendah. Desktop dan foto selalu memakai kualitas penuh. */
+  /** Tier adaptif 1/2 hanya untuk mobile yang tetap lambat setelah resolusi
+   * minimum. Preset membatasi plafon grafis; ekspor foto tetap detail penuh. */
   applyGraphicsQuality() {
-    const q = graphicsQuality(this.mobileLandscape, this.qualityTier, this.photo, this.condition);
+    const q = graphicsQuality(this.mobileLandscape, this.qualityTier, this.photo, this.condition, this.graphicsPreset);
     this.post.setSamples(q.samples);
     const shadow = this.sun.shadow;
     if (shadow.mapSize.x !== q.shadowSize) {
@@ -236,7 +240,8 @@ export class Game {
       this.sun.castShadow = q.castShadow;
       if (q.castShadow) shadow.needsUpdate = true;
     }
-    this.env.setFineTreeShadows(this.sun.shadow.camera, this.mobileLandscape && this.qualityTier > 0 && !this.photo);
+    this.env.setFineTreeShadows(this.sun.shadow.camera,
+      this.mobileLandscape && (this.qualityTier > 0 || this.graphicsPreset === 'low') && !this.photo);
     const reflection = this.env.reflection;
     reflection.updateInterval = q.reflectionInterval;
     if (reflection.visible !== q.reflectionVisible) {
@@ -245,13 +250,40 @@ export class Game {
     }
   }
 
+  /** Preferensi grafis langsung mengganti DPR/FBO, MSAA, bayangan dan refleksi,
+   * tanpa membangun ulang motor, lintasan, replay, maupun posisi balapan. */
+  setGraphicsQuality(value) {
+    const next = normalizeGraphicsQuality(value);
+    if (next === this.graphicsPreset) return;
+    this.graphicsPreset = next;
+    this.qualityTier = 0;
+    this.framePacer.reset();
+    if (this.phase === 'replay') this.raceScale = 1;
+    if (this.photo) this.photoScale = 1;
+    this.resize(1);
+    this.renderer.resetState();
+  }
+
+  setTrajectoryAssist(on) {
+    this.trajectoryEnabled = on === true;
+    if (this.trajectoryEnabled && !this.trajectory) this.trajectory = new TrajectoryAssist(this.scene, this.track);
+    if (!this.trajectory) return;
+    this.trajectory.root.visible = this.trajectoryEnabled && this.phase !== 'menu';
+    if (this.trajectoryEnabled)
+      this.trajectory.update(0, this.physics.loc.s, this.physics.v, this.condition, true);
+    this.post.valid = false;
+  }
+
   buildTrack(id) {
+    this.trajectory?.dispose();
+    this.trajectory = null;
     this.trackId = id;
     this.track = createTrack(id);
     if (this.kerbContact) this.kerbContact.track = this.track;
     this.renderer.resetState(); // cubemap/langit baru jangan mewarisi attachment target sebelumnya
     this.env = buildEnvironment(this.track, this.renderer, this.scene, this.mobileDevice);
     if (this.condition !== 'day') this.env.setCondition(this.condition);
+    if (this.trajectoryEnabled) this.trajectory = new TrajectoryAssist(this.scene, this.track);
     if (this.post) {
       this.post.reflection = this.env.reflection;
       this.applyGraphicsQuality();
@@ -289,6 +321,7 @@ export class Game {
     this.env.setCondition(condition);
     this.renderer.resetState();
     this.applyGraphicsQuality();
+    this.trajectory?.update(0, this.physics.loc.s, this.physics.v, condition, true);
     this.worldBackground = this.env.background;
     this.worldFog = this.env.fog;
     if (this.phase === 'menu') this.applyMenuStage(true);
@@ -344,6 +377,7 @@ export class Game {
   /** Menu memakai studio tertutup, bukan lintasan balapan. */
   applyMenuStage(on) {
     if (this.env?.root) this.env.root.visible = !on;
+    if (this.trajectory) this.trajectory.root.visible = this.trajectoryEnabled && !on;
     if (this.studio) this.studio.visible = on;
     if (on) {
       this.scene.background = MENU_BACKDROP;
@@ -838,6 +872,7 @@ export class Game {
     this.physics.placeAt(startDistance(this.track), 0);
     this.bike.resetAnimation();
     this.snapshot();
+    this.trajectory?.update(0, this.physics.loc.s, this.physics.v, this.condition, true);
   }
 
   /** R: kembalikan motor ke tengah lintasan di titik terdekat. Waktu lap terus berjalan. */
@@ -1126,6 +1161,7 @@ export class Game {
       this.wasPhase = 'replay';
       const blur = playbackDt && !cut && !this.mobileLandscape && rp.mode !== 'dolly'
         ? clamp((s.v * rp.speed - 12) / 45, 0, 1) : 0;
+      this.trajectory?.update(dt, s.s, s.v, this.condition, cut || force);
       this.updateEnvironmentOcclusion(this.camera);
       this.post.render(this.scene, this.camera, dt, blur);
       this.cb.onHud(this);
@@ -1198,6 +1234,8 @@ export class Game {
       this.audio.update(p, { kerb: kerb.active });
       if (this.race) this.updateRivalAudio();
     }
+    // Zona rem dihitung ulang hanya ketika sesi berjalan; menu/jeda tanpa kerja CPU.
+    if (running) this.trajectory?.update(dt, v.s, v.speed, this.condition);
     // Motion blur menutupi detail pada layar ponsel yang kecil; replay mobile
     // juga sudah mematikannya, sekaligus membebaskan GPU untuk resolusi 3D.
     const blur = running && !this.mobileLandscape ? clamp((v.v - 12) / 45, 0, 1) : 0;
@@ -1361,6 +1399,7 @@ export class Game {
     }
     this.post.dispose();
     this.fx.dispose();
+    this.trajectory?.dispose();
     this.env.dispose();
     this.scene.traverse((o) => {
       o.geometry?.dispose();

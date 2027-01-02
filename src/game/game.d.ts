@@ -3,6 +3,7 @@ import type { PhotoMode } from './photoMode.js';
 import type { Race, RaceOptions } from './race.js';
 import type { RacingClass } from './classes.js';
 import type { RaceCondition } from './raceConditions.js';
+import type { GraphicsPreset } from '../prefs.js';
 
 export type Phase = 'menu' | 'running' | 'paused' | 'replay';
 export type LapEvent = { type: 'start' | 'lap'; time?: number; best?: boolean; record?: boolean };
@@ -21,16 +22,19 @@ export class Game {
       onReplayLocked?: (mode: GameMode) => void;
       onRace?: (e: RaceEvent) => void;
     },
-    initial?: { trackId?: string; riderId?: string; classId?: RacingClass },
+    initial?: { trackId?: string; riderId?: string; classId?: RacingClass; graphicsQuality?: GraphicsPreset; trajectoryAssist?: boolean },
   );
   phase: Phase;
   returnPhase: Phase;
   mode: GameMode;
   condition: RaceCondition;
+  graphicsPreset: GraphicsPreset;
+  trajectoryEnabled: boolean;
   /** Quick Race yang sedang berjalan; null di Time Attack dan menu. */
   race: Race | null;
   input: {
     setTouch(action: 'left' | 'right' | 'throttle' | 'brake' | 'rearBrake' | 'wheelie', pressed: boolean): void;
+    setTouchAnalog(action: 'throttle' | 'brake', value: number): void;
     setTouchLook(angle: number | null): void;
     tap(action: string): void;
     clear(): void;
@@ -129,6 +133,8 @@ export class Game {
   startRace(options?: Partial<RaceOptions>, condition?: RaceCondition): Promise<boolean>;
   cancelRacePreparation(): void;
   setCondition(condition: RaceCondition): void;
+  setGraphicsQuality(quality: GraphicsPreset): void;
+  setTrajectoryAssist(enabled: boolean): void;
   pause(): void;
   resume(): void;
   restart(): void;

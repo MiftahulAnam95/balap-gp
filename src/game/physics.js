@@ -293,7 +293,7 @@ export class BikePhysics {
   }
 
   /**
-   * @param input { throttle:0|1, brake:0|1, rearBrake:0|1, wheelie?:0|1, steer:-1..1 (kanan positif) }
+   * @param input { throttle:0..1, brake:0..1, rearBrake:0|1, wheelie?:0|1, steer:-1..1 (kanan positif) }
    */
   step(dt, input) {
     this.time += dt;

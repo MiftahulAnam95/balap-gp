@@ -19,7 +19,7 @@ import { BrandWordmark } from "./menu/ui";
 import { findRider } from "./game/riders.js";
 import { trackPreview } from "./game/trackPreview.js";
 import { createMenuAssetGate, type MenuAssetStatus } from "./game/menuAssetGate.js";
-import { loadPrefs, savePrefs } from "./prefs";
+import { loadPrefs, savePrefs, type GraphicsPreset, type ControlMode } from "./prefs";
 import { Button, Controls, Panel, Segmented } from "./ui";
 import "./replay.css";
 
@@ -138,6 +138,9 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const [prefs] = useState(loadPrefs);
   const [auto, setAuto] = useState(prefs.auto);
   const [muted, setMuted] = useState(prefs.muted);
+  const [trajectoryAssist, setTrajectoryAssist] = useState(prefs.trajectoryAssist);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsPreset>(prefs.graphicsQuality);
+  const [controlMode, setControlMode] = useState<ControlMode>(prefs.controlMode);
   const [trackId, setTrackId] = useState(prefs.trackId);
   const [classId, setClassId] = useState<RacingClass>(prefs.classId);
   const [riderIds, setRiderIds] = useState(prefs.riderIds);
@@ -279,7 +282,8 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
               e.type === "start" ? "Waktu berjalan" : e.record ? "Rekor baru" : e.best ? "Best lap" : `Lap ${(g?.timer.lap ?? 2) - 1} selesai`;
             showToast(title, time, e.best ? "hot" : "plain", e.type === "start" ? 1600 : 4200);
           },
-        }, { trackId: prefs.trackId, classId: prefs.classId, riderId: prefs.riderIds[prefs.classId] });
+        }, { trackId: prefs.trackId, classId: prefs.classId, riderId: prefs.riderIds[prefs.classId],
+          graphicsQuality: prefs.graphicsQuality, trajectoryAssist: prefs.trajectoryAssist });
         g.setMuted(prefs.muted);
         gameInstance.current = g;
         if (location.hash === "#debug") (window as unknown as { game: Game }).game = g;
@@ -334,8 +338,12 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   }, [game, phase, blocked, immersive, finish]);
 
   useEffect(() => game?.setAuto(auto), [game, auto]);
+  useEffect(() => game?.setTrajectoryAssist(trajectoryAssist), [game, trajectoryAssist]);
+  useEffect(() => game?.setGraphicsQuality(graphicsQuality), [game, graphicsQuality]);
 
-  useEffect(() => savePrefs({ classId, riderIds, trackId, auto, muted, race }), [classId, riderIds, trackId, auto, muted, race]);
+  useEffect(() => savePrefs({ classId, riderIds, trackId, auto, muted, race,
+    trajectoryAssist, graphicsQuality, controlMode }),
+  [classId, riderIds, trackId, auto, muted, race, trajectoryAssist, graphicsQuality, controlMode]);
 
   // Membangun dunia 3D menahan main thread. Pilihan ditampilkan dulu, baru sirkuit dibangun.
   useEffect(() => {
@@ -497,16 +505,24 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
   const settings = (
     <div className="gp-settings-controls">
       <div className="gp-settings-control-group">
-        <span className="gp-settings-group-label">PENGATURAN BERKENDARA</span>
+        <span className="gp-settings-group-label">GAMEPLAY</span>
         <Segmented label="Transmisi" options={[["Otomatis", true], ["Manual", false]]} value={auto} onChange={setAuto} />
-        <p>Transmisi otomatis direkomendasikan saat memakai keyboard atau kontrol sentuh.</p>
+        <Segmented label="Trajectory Assist" options={[["Mati", false], ["Nyala", true]]} value={trajectoryAssist} onChange={setTrajectoryAssist} />
+        <Segmented label="Kontrol gas/rem" options={[["Current Controls", "current"], ["Slider Controls", "slider"]]}
+          value={controlMode} onChange={setControlMode} />
+        <p>Slider sentuh mengatur gas dan rem depan secara bertahap; kontrol keyboard dan rem belakang tetap tersedia.</p>
       </div>
       <div className="gp-settings-control-group">
-        <span className="gp-settings-group-label">AUDIO & TAMPILAN</span>
-        <Segmented label="Suara" options={[["Nyala", false], ["Mati", true]]} value={muted} onChange={(m) => game?.setMuted(m)} />
+        <span className="gp-settings-group-label">GRAPHICS</span>
+        <Segmented label="Kualitas grafis" options={[["Low", "low"], ["Medium", "medium"], ["High", "high"]]}
+          value={graphicsQuality} onChange={setGraphicsQuality} />
         {fullscreenAvailable && (
           <Segmented label="Layar penuh" options={[["Nyala", true], ["Mati", false]]} value={fullscreenActive} onChange={(on) => on !== fullscreenActive && fullscreen()} />
         )}
+      </div>
+      <div className="gp-settings-control-group">
+        <span className="gp-settings-group-label">AUDIO</span>
+        <Segmented label="Suara" options={[["Nyala", false], ["Mati", true]]} value={muted} onChange={(m) => game?.setMuted(m)} />
       </div>
     </div>
   );
@@ -588,7 +604,8 @@ function RacingGame({ blocked, onFullscreenGesture, onFullscreenExit }: {
             <ReplayOverlay game={game} ref={replayOverlay} />
       )}
 
-      {game && <TouchControls game={game} active={phase === "running" && !blocked && finish === null} isTouch={isTouch} />}
+      {game && <TouchControls game={game} active={phase === "running" && !blocked && finish === null}
+        isTouch={isTouch} mode={controlMode} />}
 
       {/* Tombol fullscreen selalu ada selama gameplay/replay, kecuali ketika HUD replay sengaja disembunyikan. */}
       {game && !fullscreenGateVisible && (

@@ -4,12 +4,17 @@ import { TRACK_IDS } from "./game/trackPreview.js";
 import { DEFAULT_RACE, LAP_CHOICES, RIVAL_COUNT, type RaceOptions } from "./game/race.js";
 
 const KEY = "balap-gp-prefs-v1";
+export type GraphicsPreset = "low" | "medium" | "high";
+export type ControlMode = "current" | "slider";
 export type Prefs = {
   classId: RacingClass;
   riderIds: Record<RacingClass, string>;
   trackId: string;
   auto: boolean;
   muted: boolean;
+  trajectoryAssist: boolean;
+  graphicsQuality: GraphicsPreset;
+  controlMode: ControlMode;
   race: RaceOptions;
 };
 
@@ -34,6 +39,10 @@ export function loadPrefs(): Prefs {
     trackId: TRACK_IDS.includes(saved.trackId ?? "") ? saved.trackId! : TRACK_IDS[0],
     auto: saved.auto !== false,
     muted: saved.muted === true,
+    trajectoryAssist: saved.trajectoryAssist === true, // default OFF, termasuk preferensi lama
+    graphicsQuality: saved.graphicsQuality === "low" || saved.graphicsQuality === "medium"
+      ? saved.graphicsQuality : "high", // High = jalur rendering adaptif proyek lama
+    controlMode: saved.controlMode === "slider" ? "slider" : "current",
     race: {
       difficulty: int(saved.race?.difficulty, 0, 100, DEFAULT_RACE.difficulty),
       laps: LAP_CHOICES.includes(saved.race?.laps ?? -1) ? saved.race!.laps : DEFAULT_RACE.laps,
