@@ -184,8 +184,8 @@ canvas {
 @media (orientation: landscape) {
   main.touch-device .hud:not(.replay-hud) .hud-left-stack {
     --map-width: clamp(88px, 32vh, 168px);
-    --turn-width: clamp(52px, 16vh, 80px);
-    --turn-height: clamp(48px, 18vh, 64px);
+    --turn-width: clamp(56px, 17vh, 84px);
+    --turn-height: clamp(46px, 18vh, 68px);
     --stack-gap: clamp(3px, 0.8vh, 7px);
     position: absolute;
     top: max(8px, env(safe-area-inset-top));
@@ -291,7 +291,7 @@ canvas {
     display: grid;
     width: max-content;
     grid-template-columns: repeat(2, var(--turn-width));
-    grid-template-rows: 44px var(--turn-height);
+    grid-template-rows: 48px var(--turn-height);
     gap: var(--stack-gap);
   }
 
@@ -310,9 +310,14 @@ canvas {
 
   main.touch-device .hud:not(.replay-hud) .touch-steering .touch-wheelie {
     grid-area: 1 / 1 / 2 / 3;
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
     justify-self: center;
+  }
+
+  main.touch-device .hud:not(.replay-hud) .touch-wheelie svg {
+    width: 25px;
+    height: 25px;
   }
 
   /* Kontrol kanan tetap di tempat semula; set belok lama hanya tampak di portrait. */
@@ -332,15 +337,22 @@ canvas {
   }
 }
 
+/* Ruang vertikal 420×280 rapat: sisakan jarak nyata tanpa mengecilkan peta,
+   tombol sesi, atau target Wheelie/belok yang baru. */
+@media (orientation: landscape) and (max-height: 310px) {
+  main.touch-device .hud:not(.replay-hud) .hud-left-stack { --stack-gap: 2px; }
+  main.touch-device .hud:not(.replay-hud) .hud-session-card { padding-block: 3px 4px; }
+}
+
 @media (orientation: landscape) and (max-height: 300px) {
   main.touch-device .hud:not(.replay-hud) .hud-left-stack {
     --map-width: clamp(80px, 29vh, 88px);
-    --turn-height: 44px;
+    --turn-height: 46px;
   }
 
   main.touch-device .hud:not(.replay-hud) .touch-steering :is(button[aria-label="KIRI"], button[aria-label="KANAN"]) svg {
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
   }
 }
 
@@ -351,9 +363,11 @@ canvas {
     padding-inline: 4px;
     font-size: 8.5px;
   }
+}
 
-  /* Lampu tetap di tengah; hanya panelnya diringkas agar tidak menutup
-     statistik lap di ujung header pada layar 420–480px. */
+/* Lampu tetap di tengah; ringkas panelnya agar tidak menutup ujung header
+   Quick Race pada layar pendek dan sempit (hingga 480×320). */
+@media (orientation: landscape) and (max-height: 320px) and (max-width: 520px) {
   main.touch-device .hud.hud-race .race-signals > [role="img"] {
     transform: scale(0.78);
     transform-origin: top center;

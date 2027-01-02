@@ -31,6 +31,16 @@ test('Replay kondisional memiliki slot tetap tanpa membungkus Reset/Jeda, nama s
   assert.match(css, /\.hud-session-title\s*\{[^}]*white-space: nowrap;/s);
 });
 
+test('Wheelie dan tombol belok sedikit lebih besar tanpa mengubah ukuran kontrol portrait', () => {
+  assert.match(css, /--turn-width: clamp\(56px, 17vh, 84px\);/);
+  assert.match(css, /--turn-height: clamp\(46px, 18vh, 68px\);/);
+  assert.match(css, /\.touch-steering\s*\{[^}]*grid-template-rows: 48px var\(--turn-height\);/s);
+  assert.match(css, /main\.touch-device \.hud:not\(\.replay-hud\) \.touch-steering \.touch-wheelie\s*\{[^}]*width: 48px;[^}]*height: 48px;/s);
+  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 300px\)\s*\{[^}]*--turn-height: 46px;/s);
+  assert.match(controls, /action="left" label="KIRI"[^\n]*className="h-20 w-20 max-\[700px\]:h-16 max-\[700px\]:w-16"/);
+  assert.match(controls, /action="wheelie" label="WHEELIE"[^\n]*iconOnly\s*className="touch-wheelie h-12 w-12 max-\[700px\]:h-11 max-\[700px\]:w-11"/);
+});
+
 test('ukuran mini map tidak bergantung rasio trek; kedua SVG diskalakan uniform dengan viewBox sama', () => {
   const viewBoxes = [...hud.matchAll(/<svg viewBox=\{map\.box\} preserveAspectRatio="xMidYMid meet"/g)];
   assert.equal(viewBoxes.length, 2, 'trek dan titik berbagi viewBox dan pusat yang sama');
